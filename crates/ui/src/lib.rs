@@ -1,3 +1,11 @@
+#![cfg_attr(
+    target_os = "android",
+    allow(
+        clippy::missing_const_for_thread_local,
+        reason = "clippy flags initializers that are already const on this target"
+    )
+)]
+
 mod arrow_ring;
 mod artwork;
 mod badge;
@@ -61,6 +69,7 @@ mod themed;
 mod time;
 mod toast;
 mod tooltip;
+pub mod touch;
 mod traffic_light_controls;
 mod unfold;
 mod vacancy;
@@ -168,6 +177,7 @@ pub use themed::Themed;
 pub use time::{clock, runtime, tabular};
 pub use toast::Toast;
 pub use tooltip::{Perch, Tipped, Tooltip};
+pub use touch::{Secondary, touch_first};
 pub use traffic_light_controls::TrafficLightControls;
 pub use unfold::{Cascade, Unfold};
 pub use vacancy::Vacancy;

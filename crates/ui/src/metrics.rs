@@ -6,6 +6,8 @@ const HEADER: f32 = 0.75;
 const DESIGN: f32 = 14.;
 
 pub const LEADING: f32 = 1.25;
+/// The smallest touch target, in logical pixels, which a theme may raise but not lower.
+pub const TOUCH_TARGET: Pixels = px(48.);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rounding {
@@ -124,6 +126,10 @@ pub struct Metrics {
     /// The widest a page grows, its side insets included. A wider content area centres the
     /// page and gives what is left to its side margins.
     pub page: Pixels,
+    /// The least height and width of anything a finger has to hit.
+    pub touch_target: Pixels,
+    /// The least space between two touch targets.
+    pub touch_gap: Pixels,
 }
 
 impl Default for Metrics {
@@ -159,6 +165,8 @@ impl Metrics {
             thumb: px(34.),
             cover: px(140.),
             page: px(1280.),
+            touch_target: TOUCH_TARGET,
+            touch_gap: px(8.),
         }
     }
 }
