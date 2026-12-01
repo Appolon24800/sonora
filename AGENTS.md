@@ -9,7 +9,7 @@ Cargo workspace, edition 2024, resolver 3.
 
 ```
 crates/
-  sonora/     binary: main, window, actions, asset registry, HTTP client shim, tray, dock
+  sonora/     library and binary: `run()`, window, actions, asset registry, HTTP client shim, tray, dock
   views/      screens, shells (Workspace, FullscreenView) and app chrome
   state/      GPUI entities holding app state, and all async orchestration
   logic/      what the app decides about listening: play order, station rules, lyrics lookup (no GPUI)
@@ -38,6 +38,8 @@ crates/
   embed/      build-script helper that walks a folder and writes include_bytes! literals
   webview/    a native browser window over a throwaway session, for cookie sign-ins and PO tokens
   widevine/   the Widevine CDM host, pssh and CENC fMP4 parsing, for any DRM'd provider
+  host/       what only the OS can do: capabilities, opening links, media, audio focus and files (no GPUI, no JNI)
+  android_host/ the JNI side of the Android app, behind the Kotlin host in `android/`
 ```
 
 Dependency direction is strict. Do not create a back edge:
@@ -54,12 +56,14 @@ sonora → views → state → logic → lyrics → music → sound
          state, local → storage
          state → webview
          music → widevine
+         music, state, webview, views → host
+         sonora → android_host → gpui-mobile  (Android only)
          all ui-side crates → ui, router, input → ui → gpui
          every ui-side crate → i18n, icons → gpui
 ```
 
 - `state` and `views` see only the traits and models of `music`, never a provider crate, so a
-  change to a provider rebuilds that provider and `sonora` alone. Only `sonora/src/main.rs` names
+  change to a provider rebuilds that provider and `sonora` alone. Only `sonora/src/lib.rs` names
   a concrete provider. Soloist, scrobbling, lyrics and cover lookup are not providers, so `state`
   and `views` reach them as the `soloist`, `scrobble`, `lyrics` and `artwork` crates.
 - A provider never depends on another provider. What two of them share goes into `music`, into
@@ -80,6 +84,12 @@ sonora → views → state → logic → lyrics → music → sound
   anything that touches every sample lives in `sound` behind a non-generic function.
 - `music::drm` is the only way `state` and `views` reach protected playback. The CDM is never
   shipped in any artefact or package.
+- `host` holds what only the operating system can do, and its desktop defaults keep desktop
+  behavior. Open a link or path with `host::open_url`, never the `open` crate. Views hide a
+  platform feature through `host::capabilities()`, never through `target_os`.
+- `android_host` is the only crate that uses JNI, except where a library brings its own. On
+  Android `sonora` is a library whose `NativeBridge.nativeStart` starts gpui-mobile's thread;
+  `scripts/android.py` builds it, and `docs/android/STATUS.md` says where the port stands.
 
 ## Rules
 
@@ -144,6 +154,11 @@ default package compiles the working tree. CI caches the `stable` branch, the `n
 main on sonora.cachix.org.
 `.cargo/config.toml` links with mold on `x86_64-unknown-linux-gnu`, so mold must be on PATH, or
 build with `RUSTFLAGS=""`. `crates/widevine` compiles C++, so a C++ compiler is needed too.
+
+Android: `python3 scripts/android.py check` type-checks both ABIs against the NDK (`ANDROID_NDK_HOME`),
+`build` makes the debug APK under `android/`, and `scripts/android-testserver.py` is a made-up
+Subsonic server to sign in against on an emulator. `docs/android/STATUS.md` says where the port
+stands and what is still unverified.
 `dx serve --hot-patch` patches a running debug build in about a second on every save. The first
 build is a full one into its own `desktop-dev` profile. `RUSTC_WRAPPER=` keeps sccache out, since a
 sccache server of another version fails the build. A changed struct layout, a dependency, gpui or
