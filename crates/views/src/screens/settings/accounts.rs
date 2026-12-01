@@ -755,11 +755,7 @@ impl SettingsView {
                             .tint(theme.muted_foreground)
                             .on_click({
                                 let path = path.clone();
-                                move |_, _, _| {
-                                    if let Err(error) = open::that_detached(&path) {
-                                        log::warn!("settings: cannot open {path}: {error}");
-                                    }
-                                }
+                                move |_, _, _| host::open_url(&path)
                             }),
                     ),
             )

@@ -107,7 +107,7 @@ impl Service for AudioScrobbler {
         let listener = TcpListener::bind(("127.0.0.1", PORT))
             .await
             .context("cannot listen for the scrobbling callback")?;
-        open::that_in_background(authorize_url(self.authorize, &key));
+        host::open_url(&authorize_url(self.authorize, &key));
 
         let token = token(listener).await?;
         let form = vec![

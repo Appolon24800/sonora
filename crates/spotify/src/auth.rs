@@ -60,7 +60,7 @@ impl Account {
                 success_message,
                 |url| {
                     prompt(SignInPrompt::Url(url.to_owned()));
-                    open::that_in_background(url);
+                    host::open_url(url);
                 },
             );
             (cached.generation, login)

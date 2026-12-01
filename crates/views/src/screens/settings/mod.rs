@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use gpui::accesskit::Role;
@@ -1311,6 +1312,13 @@ impl SettingsView {
     }
 
     /// Builds the slot's row or cards when its group is visible or needs measuring.
+    #[cfg_attr(
+        target_os = "android",
+        allow(
+            unused_variables,
+            reason = "only the window rounding row reads this, and Android has none"
+        )
+    )]
     fn slot_element(&self, slot: Slot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         match slot {
             Slot::Startup => self.startup_row(cx),
@@ -2075,4 +2083,32 @@ pub(super) fn beside(
         )
         .child(div().flex_1().min_w_0().child(body))
         .into_any_element()
+}
+
+/// Hands a local file or folder to the system's opener. `host::open_url` takes text, so a path
+/// that is not valid Unicode travels as a percent-encoded file URL.
+fn open_path(path: &Path) {
+    match path.to_str() {
+        Some(path) => host::open_url(path),
+        None => host::open_url(&file_url(path)),
+    }
+}
+
+#[cfg(unix)]
+fn file_url(path: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let mut url = String::from("file://");
+    for &byte in path.as_os_str().as_bytes() {
+        match byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
+            true => url.push(char::from(byte)),
+            false => url.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    url
+}
+
+#[cfg(not(unix))]
+fn file_url(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
 }

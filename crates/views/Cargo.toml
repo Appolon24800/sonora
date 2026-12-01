@@ -18,7 +18,7 @@ soloist.workspace = true
 ui.workspace = true
 state.workspace = true
 log.workspace = true
-open.workspace = true
+host.workspace = true
 dirs.workspace = true
 unicode-bidi.workspace = true
 [dev-dependencies]

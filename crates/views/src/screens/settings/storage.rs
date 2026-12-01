@@ -92,11 +92,11 @@ impl SettingsView {
             .disabled(provider.is_none())
             .on_click(move |_, _, _| {
                 let Some(provider) = provider else { return };
-                let opened = vault
-                    .downloads_of(provider)
-                    .and_then(|folder| open::that_detached(folder).map_err(Into::into));
-                if let Err(error) = opened {
-                    log::warn!("settings: cannot open the {provider} downloads: {error:#}");
+                match vault.downloads_of(provider) {
+                    Ok(folder) => super::open_path(&folder),
+                    Err(error) => {
+                        log::warn!("settings: cannot open the {provider} downloads: {error:#}");
+                    }
                 }
             })
             .into_any_element()

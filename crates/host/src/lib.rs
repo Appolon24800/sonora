@@ -1,0 +1,200 @@
+//! What only the operating system can do, behind one small seam. This crate knows neither GPUI
+//! nor JNI. A desktop build runs on the defaults here, and Android installs its services at start.
+
+use std::fs::File;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+static SERVICES: OnceLock<Services> = OnceLock::new();
+
+/// Opens a link or path somewhere outside the app.
+type Opener = Box<dyn Fn(&str) + Send + Sync>;
+
+/// What this platform can do. Views hide a feature from this, never from `target_os`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Capabilities {
+    pub updater: bool,
+    pub tray: bool,
+    pub window_controls: bool,
+    pub external_processes: bool,
+    pub discord_ipc: bool,
+    pub widevine: bool,
+    pub output_picker: bool,
+    pub reveal_in_files: bool,
+}
+
+impl Capabilities {
+    /// Everything a desktop build has always done.
+    const DESKTOP: Self = Self {
+        updater: true,
+        tray: true,
+        window_controls: true,
+        external_processes: true,
+        discord_ipc: true,
+        widevine: true,
+        output_picker: true,
+        reveal_in_files: true,
+    };
+
+    /// Nothing, until the Android host says otherwise.
+    pub const NONE: Self = Self {
+        updater: false,
+        tray: false,
+        window_controls: false,
+        external_processes: false,
+        discord_ipc: false,
+        widevine: false,
+        output_picker: false,
+        reveal_in_files: false,
+    };
+}
+
+/// The track a system media surface should show.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NowPlaying {
+    pub title: String,
+    pub artists: Vec<String>,
+    pub album: Option<String>,
+    pub artwork_url: Option<String>,
+    pub duration: Option<Duration>,
+}
+
+/// Where playback stands, for a system media surface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MediaState {
+    pub playing: bool,
+    pub position: Duration,
+    pub can_next: bool,
+    pub can_previous: bool,
+    pub can_seek: bool,
+}
+
+/// A folder the platform lets the local library read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LibraryRoot {
+    /// A path on desktop and a content URI on Android.
+    pub uri: String,
+    pub name: String,
+}
+
+/// A request from the system's media controls, buttons or audio focus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaCommand {
+    Play,
+    Pause,
+    Toggle,
+    Next,
+    Previous,
+    Seek(Duration),
+    /// Another app took audio focus for good.
+    FocusLost,
+    /// Audio focus came back after a `FocusLost` the listener paused for.
+    FocusReturned,
+    /// Headphones were unplugged.
+    Noisy,
+}
+
+/// Publishes playback to the system's media controls and carries their requests back.
+pub trait MediaHost: Send + Sync + 'static {
+    fn publish(&self, now_playing: NowPlaying);
+    fn playback(&self, state: MediaState);
+    fn stop(&self);
+    /// Where the controls' requests go. Call once, before anything publishes.
+    fn on_command(&self, handler: Box<dyn Fn(MediaCommand) + Send + Sync>);
+}
+
+/// Holds the system's audio focus while Sonora plays.
+pub trait AudioHost: Send + Sync + 'static {
+    /// Asks for focus and reports whether it was granted.
+    fn acquire_focus(&self) -> bool;
+    fn release_focus(&self);
+}
+
+/// Reaches music files the app cannot open by an ordinary path.
+pub trait FilesHost: Send + Sync + 'static {
+    fn music_roots(&self) -> Vec<LibraryRoot>;
+    fn open_read(&self, uri: &str) -> anyhow::Result<File>;
+}
+
+/// Keeps secrets across restarts, sealed by the system. A platform whose keychain this seam
+/// replaces installs one; elsewhere the platform's own keychain answers.
+pub trait Credentials: Send + Sync + 'static {
+    /// The secret stored under `url`, or `None` when there is none.
+    fn read(&self, url: &str) -> anyhow::Result<Option<Vec<u8>>>;
+    /// Replaces the secret stored under `url`.
+    fn write(&self, url: &str, secret: &[u8]) -> anyhow::Result<()>;
+}
+
+/// What a platform installs at start. Anything left unset keeps the default behavior.
+#[derive(Default)]
+pub struct Services {
+    pub capabilities: Option<Capabilities>,
+    pub opener: Option<Opener>,
+    pub media: Option<Arc<dyn MediaHost>>,
+    pub audio: Option<Arc<dyn AudioHost>>,
+    pub files: Option<Arc<dyn FilesHost>>,
+    pub credentials: Option<Arc<dyn Credentials>>,
+}
+
+/// Installs the platform's services. Call once, before anything reads them. A later call is
+/// ignored, so what the app has already read cannot change under it.
+pub fn install(services: Services) {
+    if SERVICES.set(services).is_err() {
+        log::warn!("host: services were already installed");
+    }
+}
+
+/// What this platform can do.
+pub fn capabilities() -> Capabilities {
+    SERVICES
+        .get()
+        .and_then(|services| services.capabilities)
+        .unwrap_or(match cfg!(target_os = "android") {
+            true => Capabilities::NONE,
+            false => Capabilities::DESKTOP,
+        })
+}
+
+/// Opens a link or a local path in whatever the system uses for it, without blocking the caller.
+/// A failure is logged, and the target is left out because a sign-in link carries secrets.
+pub fn open_url(url: &str) {
+    match SERVICES.get().and_then(|services| services.opener.as_ref()) {
+        Some(opener) => opener(url),
+        None => open_with_system(url),
+    }
+}
+
+/// The installed media controls, if this platform has any.
+pub fn media() -> Option<Arc<dyn MediaHost>> {
+    SERVICES.get()?.media.clone()
+}
+
+/// The installed audio focus, if this platform has any.
+pub fn audio() -> Option<Arc<dyn AudioHost>> {
+    SERVICES.get()?.audio.clone()
+}
+
+/// The installed file access, if this platform needs one.
+pub fn files() -> Option<Arc<dyn FilesHost>> {
+    SERVICES.get()?.files.clone()
+}
+
+/// The installed secret store, if this platform has one in place of a keychain.
+pub fn credentials() -> Option<Arc<dyn Credentials>> {
+    SERVICES.get()?.credentials.clone()
+}
+
+#[cfg(not(target_os = "android"))]
+fn open_with_system(url: &str) {
+    let target = url.to_owned();
+    std::thread::spawn(move || {
+        if let Err(error) = open::that(&target) {
+            log::warn!("host: cannot open a link or path: {error}");
+        }
+    });
+}
+
+#[cfg(target_os = "android")]
+fn open_with_system(_url: &str) {
+    log::warn!("host: no opener is installed");
+}

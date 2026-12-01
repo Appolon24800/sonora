@@ -106,9 +106,7 @@ impl SettingsView {
                 .on_click(move |_, _, cx| {
                     let path =
                         settings.update(cx, |settings, _| settings.ensure_themes_directory());
-                    if let Err(error) = open::that_detached(&path) {
-                        log::warn!("settings: cannot open {}: {error}", path.display());
-                    }
+                    super::open_path(&path);
                 })
                 .into_any_element(),
         );

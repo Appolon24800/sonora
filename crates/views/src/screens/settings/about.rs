@@ -225,11 +225,12 @@ impl SettingsView {
             .disabled(path.is_none())
             .on_click(move |_, _, _| {
                 let Some(path) = &path else { return };
-                if let Err(error) = snapshot(path).and_then(open::that_detached) {
-                    log::warn!(
+                match snapshot(path) {
+                    Ok(copy) => super::open_path(&copy),
+                    Err(error) => log::warn!(
                         "settings: cannot open a copy of {}: {error}",
                         path.display()
-                    );
+                    ),
                 }
             })
             .into_any_element()
