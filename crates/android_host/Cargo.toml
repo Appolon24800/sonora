@@ -1,0 +1,21 @@
+[package]
+name = "android_host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Everything sits behind the target so a desktop build of the workspace compiles an empty crate.
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger.workspace = true
+anyhow.workspace = true
+gpui.workspace = true
+gpui-mobile.workspace = true
+host.workspace = true
+jni.workspace = true
+log.workspace = true
+ndk.workspace = true
+ndk-context.workspace = true
+rustls-platform-verifier.workspace = true
+
+[lints]
+workspace = true

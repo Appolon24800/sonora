@@ -20,7 +20,7 @@ env_logger.workspace = true
 futures.workspace = true
 log.workspace = true
 gpui.workspace = true
-gpui_platform.workspace = true
+host.workspace = true
 i18n.workspace = true
 icons.workspace = true
 music = { workspace = true, features = ["widevine"] }
@@ -48,6 +48,14 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 interprocess.workspace = true
 image.workspace = true
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# gpui-mobile builds the application on Android, and this fork carries no backend there.
+gpui_platform.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_host.workspace = true
+rquickjs-sys = { workspace = true, features = ["bindgen"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc.workspace = true

@@ -1,0 +1,17 @@
+[versions]
+agp = "8.7.3"
+kotlin = "2.0.21"
+core = "1.13.1"
+browser = "1.8.0"
+media = "1.7.0"
+
+[libraries]
+androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
+androidx-media = { module = "androidx.media:media", version.ref = "media" }
+# Unversioned on purpose: app/build.gradle.kts takes the version from Cargo.lock.
+rustls-platform-verifier = { group = "org.rustls", name = "rustls-platform-verifier" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

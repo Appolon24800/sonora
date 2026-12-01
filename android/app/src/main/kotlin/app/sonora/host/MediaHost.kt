@@ -1,0 +1,143 @@
+package app.sonora.host
+
+import android.app.Application
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.view.KeyEvent
+import android.os.Looper
+import android.support.v4.media.MediaMetadataCompat
+import android.support.v4.media.session.PlaybackStateCompat
+import androidx.core.content.ContextCompat
+import java.lang.ref.WeakReference
+
+/**
+ * What the native player publishes, and the [PlaybackService] that keeps it alive without an
+ * Activity. Everything here runs on the main thread: the native side posts into it.
+ */
+internal object MediaHost {
+    private const val CHANNEL = "playback"
+    private const val NOTIFICATION = 0x536F
+
+    private val main = Handler(Looper.getMainLooper())
+    private var app: Application? = null
+
+    /** The service, while it exists. */
+    private var service: WeakReference<PlaybackService>? = null
+
+    /** What arrived before the service existed, for it to pick up in `onCreate`. */
+    private var metadata: MediaMetadataCompat? = null
+    private var artworkPath: String? = null
+    private var state: PlaybackStateCompat? = null
+    private var playing = false
+
+    /** Called from `nativeStart` with the process, which outlives every Activity. */
+    fun attach(context: Context) {
+        app = context.applicationContext as Application
+    }
+
+    @JvmStatic
+    fun publish(title: String, artists: String, album: String, artwork: String?, duration: Long) {
+        main.post {
+            metadata = MediaMetadataCompat.Builder()
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artists)
+                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, album)
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
+                .build()
+            // Only a file the cover cache holds can be shown; a link is still being fetched.
+            artworkPath = artwork?.takeIf { it.startsWith("/") }
+            service()?.show()
+        }
+    }
+
+    @JvmStatic
+    fun playback(playing: Boolean, position: Long, next: Boolean, previous: Boolean, seek: Boolean) {
+        main.post {
+            var actions = PlaybackStateCompat.ACTION_PLAY or
+                PlaybackStateCompat.ACTION_PAUSE or
+                PlaybackStateCompat.ACTION_PLAY_PAUSE
+            if (next) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+            if (previous) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+            if (seek) actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
+            state = PlaybackStateCompat.Builder()
+                .setState(
+                    if (playing) {
+                        PlaybackStateCompat.STATE_PLAYING
+                    } else {
+                        PlaybackStateCompat.STATE_PAUSED
+                    },
+                    position,
+                    1f,
+                )
+                .setActions(actions)
+                .build()
+            this.playing = playing
+            when {
+                playing && service() == null -> start()
+                playing -> service()?.playing()
+                else -> service()?.paused()
+            }
+        }
+    }
+
+    /** Playback ended, as at the end of a queue: the notification goes and the service stops. */
+    @JvmStatic
+    fun stop() {
+        main.post {
+            playing = false
+            service()?.stopped()
+        }
+    }
+
+    /** Starts the service in the foreground. It must show its notification at once. */
+    private fun start() {
+        val context = app ?: return
+        val intent = Intent(context, PlaybackService::class.java)
+        try {
+            ContextCompat.startForegroundService(context, intent)
+        } catch (error: Exception) {
+            // Android refuses a foreground service started from the background.
+            android.util.Log.w("sonora", "media: cannot start the playback service: $error")
+        }
+    }
+
+    /** The service takes what was published before it existed. */
+    fun attached(created: PlaybackService) {
+        service = WeakReference(created)
+        created.take(metadata, artworkPath, state, playing)
+    }
+
+    fun detached(gone: PlaybackService) {
+        if (service?.get() === gone) service = null
+    }
+
+    fun channel(): String = CHANNEL
+
+    fun notification(): Int = NOTIFICATION
+
+    /** Opens the player from the notification. */
+    fun open(created: PlaybackService): PendingIntent =
+        PendingIntent.getActivity(
+            created,
+            0,
+            Intent(created, SonoraActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    private fun service(): PlaybackService? = service?.get()
+
+    /** A button of the notification or a headset, as a broadcast the receiver hands to the session. */
+    fun button(context: Context, code: Int, request: Int): PendingIntent {
+        val intent = Intent(context, MediaButtons::class.java)
+            .setAction(Intent.ACTION_MEDIA_BUTTON)
+            .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, code))
+        return PendingIntent.getBroadcast(
+            context,
+            request,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+}
