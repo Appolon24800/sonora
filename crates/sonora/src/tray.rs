@@ -25,6 +25,10 @@ const CAPTION_LIMIT: usize = 26;
 /// measures, Windows and the status notifier hosts draw it at its own size.
 const COVER: u32 = 32;
 
+#[cfg_attr(
+    target_os = "android",
+    allow(dead_code, reason = "Android has no tray to send these")
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Show,
@@ -78,6 +82,27 @@ impl Shown {
             &self.repeat,
             self.repeat_on,
         )
+    }
+}
+
+/// Android has no tray. `new` answers `None`, so `install` stops there and nothing else runs.
+#[cfg(target_os = "android")]
+struct Icon;
+
+#[cfg(target_os = "android")]
+impl Icon {
+    fn new(_events: mpsc::UnboundedSender<Event>) -> Option<Self> {
+        None
+    }
+
+    fn hosted() -> bool {
+        false
+    }
+
+    fn show(&mut self, _shown: &Shown) {}
+
+    fn place(&mut self, _placed: bool) -> Result<()> {
+        Ok(())
     }
 }
 
