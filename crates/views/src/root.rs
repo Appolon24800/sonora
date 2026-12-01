@@ -657,8 +657,9 @@ impl Root {
 
     /// Escape that nothing on the page took. A focused text field lets go of the keyboard first,
     /// on any screen. Otherwise it leaves fullscreen, and on a settings page it closes an open
-    /// menu or dialog, then clears the search. It never leaves settings.
-    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// menu or dialog, then clears the search. It never leaves settings. The answer says whether
+    /// anything was open, which the system back action reads before it steps through history.
+    pub(crate) fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let typing = window
             .context_stack()
             .iter()
@@ -674,32 +675,30 @@ impl Root {
                     .fullscreen
                     .update(cx, |fullscreen, cx| fullscreen.focus(window, cx)),
             }
-            return;
+            return true;
         }
         if let RootView::Fullscreen = self.view {
             back(cx);
-            return;
+            return true;
         }
         match router::trail(cx).read(cx).current() {
-            Destination::Equalizer => {
-                self.screens.equalizer.update(cx, |view, cx| {
-                    if view.escape() {
-                        cx.notify();
-                    }
-                });
-            }
-            Destination::Settings(_) => {
-                self.screens.settings.update(cx, |view, cx| view.escape(cx));
-            }
-            Destination::Artist(_) => {
-                if let Some(artist) = self.screens.artist.clone() {
-                    artist.update(cx, |view, cx| view.escape(cx));
+            Destination::Equalizer => self.screens.equalizer.update(cx, |view, cx| {
+                let closed = view.escape();
+                if closed {
+                    cx.notify();
                 }
+                closed
+            }),
+            Destination::Settings(_) => {
+                self.screens.settings.update(cx, |view, cx| view.escape(cx))
             }
-            Destination::Song(_) => {
-                self.screens.song.update(cx, |view, cx| view.escape(cx));
-            }
-            _ => {}
+            Destination::Artist(_) => self
+                .screens
+                .artist
+                .clone()
+                .is_some_and(|artist| artist.update(cx, |view, cx| view.escape(cx))),
+            Destination::Song(_) => self.screens.song.update(cx, |view, cx| view.escape(cx)),
+            _ => false,
         }
     }
 
@@ -1433,6 +1432,9 @@ impl Render for Root {
             cx.set_global(swap);
         }
         let viewport = window.viewport_size();
+        // System bars, the cutout and the keyboard take the window's edges first. A desktop
+        // window reports none of them, so its page starts where it always did.
+        let edges = window.insets().effective();
         let reach = f32::from(viewport.width.max(viewport.height));
         // Below `Room::Wide` the player keeps its controls where the player bar has them, so it
         // only fades in, since a zoom would slide them off the bar's under the fade.
@@ -1603,6 +1605,10 @@ impl Render for Root {
             // the window's foot on it too, so the player bar draws the same at every height.
             .w(ui::snapped(viewport.width, window))
             .h(ui::snapped(viewport.height, window))
+            .pt(edges.top)
+            .pr(edges.right)
+            .pb(edges.bottom)
+            .pl(edges.left)
             .when_some(radius, |this, radius| {
                 this.rounded(radius).overflow_hidden()
             })
@@ -1656,7 +1662,9 @@ impl Render for Root {
             .on_action(|_: &MinimizeWindow, window, _| window.minimize_window())
             .on_action(|_: &ZoomWindow, window, _| window.zoom_window())
             .on_action(|_: &ToggleWindowFullscreen, window, _| window.toggle_fullscreen())
-            .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.dismiss(window, cx)))
+            .on_action(cx.listener(|this, _: &Dismiss, window, cx| {
+                this.dismiss(window, cx);
+            }))
             .on_action(
                 cx.listener(|this, _: &ToggleQueue, _, cx| this.show_side(SideTab::Queue, cx)),
             )
