@@ -64,9 +64,9 @@ pub(crate) fn unlock(vault: Arc<Vault>, cx: &mut App) -> Task<()> {
 /// moved into the keychain. Any other keychain error is taken as passing, so with no key file
 /// the vault stays locked rather than sealing tracks under a key the next launch will not find.
 async fn master(vault: &Arc<Vault>, cx: &mut AsyncApp) -> Result<Vec<u8>> {
-    let read = cx.update(|cx| cx.read_credentials(KEYCHAIN_URL)).await;
+    let read = read(cx).await;
     match read {
-        Ok(Some((_, master))) if master.len() == MASTER => Ok(master),
+        Ok(Some(master)) if master.len() == MASTER => Ok(master),
         Ok(Some(_)) => bail!("the keychain holds a key of the wrong length"),
         Ok(None) => {
             if let Some(master) = cx.background_spawn(async { from_file() }).await? {
@@ -112,9 +112,7 @@ async fn fresh(vault: &Arc<Vault>, keychain: bool, cx: &mut AsyncApp) -> Result<
     }
     let master = Vault::new_master()?;
     if keychain {
-        let written = cx
-            .update(|cx| cx.write_credentials(KEYCHAIN_URL, KEYCHAIN_USER, &master))
-            .await;
+        let written = write(master.to_vec(), cx).await;
         match written {
             Ok(()) => return Ok(master.to_vec()),
             Err(error) => {
@@ -131,9 +129,7 @@ async fn fresh(vault: &Arc<Vault>, keychain: bool, cx: &mut AsyncApp) -> Result<
 /// Moves a key found in the key file into the keychain, and removes the file once the keychain
 /// holds it. A keychain that will not store it leaves the file where it is.
 async fn into_keychain(master: &[u8], cx: &mut AsyncApp) {
-    let written = cx
-        .update(|cx| cx.write_credentials(KEYCHAIN_URL, KEYCHAIN_USER, master))
-        .await;
+    let written = write(master.to_vec(), cx).await;
     if let Err(error) = written {
         log::warn!("vault: the keychain will not store the key, keeping the file: {error:#}");
         return;
@@ -147,6 +143,35 @@ async fn into_keychain(master: &[u8], cx: &mut AsyncApp) {
     match removed {
         Ok(()) => log::info!("vault: moved the key from its file into the keychain"),
         Err(error) => log::warn!("vault: the key is in the keychain, but {error:#}"),
+    }
+}
+
+/// The keychain's secret for the master key, from the platform's keychain or from the store the
+/// host installed where the platform has none that survives a restart.
+async fn read(cx: &mut AsyncApp) -> Result<Option<Vec<u8>>> {
+    match host::credentials() {
+        Some(store) => {
+            cx.background_spawn(async move { store.read(KEYCHAIN_URL) })
+                .await
+        }
+        None => Ok(cx
+            .update(|cx| cx.read_credentials(KEYCHAIN_URL))
+            .await?
+            .map(|(_, master)| master)),
+    }
+}
+
+/// Stores the master key where [`read`] finds it.
+async fn write(master: Vec<u8>, cx: &mut AsyncApp) -> Result<()> {
+    match host::credentials() {
+        Some(store) => {
+            cx.background_spawn(async move { store.write(KEYCHAIN_URL, &master) })
+                .await
+        }
+        None => {
+            cx.update(|cx| cx.write_credentials(KEYCHAIN_URL, KEYCHAIN_USER, &master))
+                .await
+        }
     }
 }
 

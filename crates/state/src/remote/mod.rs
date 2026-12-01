@@ -10,17 +10,29 @@ use tokio::sync::mpsc;
 
 use crate::{Cover, Io, Playback, PlaybackState, Queue, Repeat, Sonora, join};
 
+#[cfg(target_os = "android")]
+mod android;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 mod mpris;
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
 mod souvlaki;
 
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(target_os = "android")]
+use self::android::Controls;
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
 use self::souvlaki::Controls;
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use mpris::Controls;
 
+#[cfg_attr(
+    target_os = "android",
+    allow(dead_code, reason = "Android's host names itself")
+)]
 const BUS_NAME: &str = "sonora";
+#[cfg_attr(
+    target_os = "android",
+    allow(dead_code, reason = "Android's host names itself")
+)]
 const DISPLAY_NAME: &str = "Sonora";
 /// How far the position may stray from where steady playback would have put it before the
 /// widget is told the track was seeked.
@@ -41,6 +53,10 @@ impl Global for Attached {}
 
 /// A request from the desktop's media widget or media keys, in the terms `Playback` and
 /// `Queue` understand.
+#[cfg_attr(
+    target_os = "android",
+    allow(dead_code, reason = "Android's session sends no seek steps or volume")
+)]
 enum Command {
     Play,
     Pause,
@@ -56,6 +72,13 @@ enum Command {
     Shuffle(bool),
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     Repeat(Repeat),
+    /// Android's audio focus and headphone changes, which pause and resume the player.
+    #[cfg(target_os = "android")]
+    FocusLost,
+    #[cfg(target_os = "android")]
+    FocusReturned,
+    #[cfg(target_os = "android")]
+    Noisy,
 }
 
 /// Publishes what plays to the system media controls and carries their requests back. The
@@ -101,6 +124,9 @@ pub struct Remote {
     shuffle: Option<bool>,
     repeat: Option<Repeat>,
     artwork: Option<Task<()>>,
+    /// Whether a focus loss paused playback, so its return resumes it.
+    #[cfg(target_os = "android")]
+    resume_on_gain: bool,
     _events: Task<()>,
 }
 
@@ -147,11 +173,42 @@ impl Remote {
             shuffle: None,
             repeat: None,
             artwork: None,
+            #[cfg(target_os = "android")]
+            resume_on_gain: false,
             _events,
         }
     }
 
     fn act(&mut self, command: Command, cx: &mut Context<Self>) {
+        #[cfg(target_os = "android")]
+        match command {
+            Command::FocusLost => {
+                self.resume_on_gain = matches!(
+                    self.playback.read(cx).state(),
+                    PlaybackState::Playing | PlaybackState::Loading
+                );
+                self.playback
+                    .clone()
+                    .update(cx, |playback, cx| playback.pause(cx));
+                return;
+            }
+            Command::FocusReturned => {
+                if std::mem::take(&mut self.resume_on_gain) {
+                    self.playback
+                        .clone()
+                        .update(cx, |playback, cx| playback.resume(cx));
+                }
+                return;
+            }
+            Command::Noisy => {
+                self.resume_on_gain = false;
+                self.playback
+                    .clone()
+                    .update(cx, |playback, cx| playback.pause(cx));
+                return;
+            }
+            _ => {}
+        }
         self.playback
             .clone()
             .update(cx, |playback, cx| match command {
@@ -172,6 +229,9 @@ impl Remote {
                 Command::Repeat(repeat) => playback.set_repeat(repeat, cx),
                 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
                 Command::Shuffle(on) => playback.set_shuffle(on, cx),
+                // Handled above, before the player is touched.
+                #[cfg(target_os = "android")]
+                Command::FocusLost | Command::FocusReturned | Command::Noisy => {}
             });
     }
 
