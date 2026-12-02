@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """A made-up Subsonic server for testing Sonora on an emulator.
 
-Every answer is generated: a handful of artists, albums and songs, a sine tone per song, a
-cover per album. Nothing is read from disk and no real account is involved. The account is
+Every answer is generated: artists, albums and songs, a sine tone per song, a cover per album.
+Nothing is read from disk and no real account is involved. The account is
 `tester` with the password `tester`, and the server answers both the token and the password
 forms of the Subsonic authentication.
 
 Run it on the machine that hosts the emulator, and sign in to `http://10.0.2.2:<port>` from the
 emulator, which reaches the host's loopback through that address.
+Use `--albums 128` for a library with 512 tracks, enough to exercise Sonora's second Songs page.
 """
 
+import argparse
 import hashlib
+import itertools
 import json
 import math
 import struct
@@ -24,14 +27,20 @@ from urllib.parse import parse_qs, urlparse
 USER = "tester"
 PASSWORD = "tester"
 VERSION = "1.16.1"
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 4567
 LOG = threading.Lock()
 
 ARTISTS = ["Aurora Lights", "Quiet Harbour", "Neon Fields"]
-ALBUMS = [("First Light", ARTISTS[0]), ("Northern Rain", ARTISTS[0]), ("Still Water", ARTISTS[1]), ("Night Drive", ARTISTS[2])]
+SMOKE_ALBUMS = [
+    ("First Light", ARTISTS[0]),
+    ("Northern Rain", ARTISTS[0]),
+    ("Still Water", ARTISTS[1]),
+    ("Night Drive", ARTISTS[2]),
+]
+ALBUMS = SMOKE_ALBUMS.copy()
 SONGS = ["Opening", "Second Track", "Third Track", "Closing"]
 SECONDS = 90
 RATE = 44100
+FADE_SAMPLES = 1000
 
 
 def song_ids(album_index):
@@ -39,7 +48,6 @@ def song_ids(album_index):
 
 
 def song(song_id, album_index, n):
-    tone = 220 * (2 ** (n / 12))
     return {
         "id": song_id,
         "parent": f"al-{album_index}",
@@ -53,7 +61,7 @@ def song(song_id, album_index, n):
         "year": 2024,
         "genre": "Tone",
         "coverArt": f"al-{album_index}",
-        "size": 44100 * 2 * 2 * SECONDS,
+        "size": RATE * 2 * 2 * SECONDS + 44,
         "contentType": "audio/wav",
         "suffix": "wav",
         "duration": SECONDS,
@@ -94,23 +102,36 @@ def artist(artist_index):
 
 
 def tone(n):
-    """A WAV of a sine wave, a different note per track, with a short fade so ends click less."""
+    """Builds a WAV from a repeating second of PCM with a fade at each end of the track."""
+    # Whole Hertz frequencies make each second end at the same phase where it started.
+    frequency = round(220 * (2 ** (n / 12)))
+    samples = [
+        int(32767 * 0.3 * math.sin(math.tau * frequency * i / RATE))
+        for i in range(RATE)
+    ]
+
+    def stereo(samples):
+        return b"".join(struct.pack("<hh", sample, sample) for sample in samples)
+
+    first = stereo(
+        int(sample * min(1, i / FADE_SAMPLES)) for i, sample in enumerate(samples)
+    )
+    middle = stereo(samples)
+    last = stereo(
+        int(sample * min(1, (RATE - 1 - i) / FADE_SAMPLES))
+        for i, sample in enumerate(samples)
+    )
+
     frames = BytesIO()
     with wave.open(frames, "wb") as wav:
         wav.setnchannels(2)
         wav.setsampwidth(2)
         wav.setframerate(RATE)
-        frequency = 220 * (2 ** (n / 12))
-        chunks = []
-        for second in range(SECONDS):
-            samples = bytearray()
-            for i in range(RATE):
-                level = 0.3 * min(1.0, i / 1000, (RATE - i) / 1000)
-                value = int(32767 * level * math.sin(2 * math.pi * frequency * (second * RATE + i) / RATE))
-                samples += struct.pack("<hh", value, value)
-            chunks.append(bytes(samples))
-        for chunk in chunks:
-            wav.writeframes(chunk)
+        wav.setnframes(SECONDS * RATE)
+        wav.writeframesraw(first)
+        for _ in range(SECONDS - 2):
+            wav.writeframesraw(middle)
+        wav.writeframesraw(last)
     return frames.getvalue()
 
 
@@ -144,6 +165,35 @@ def songs_of(album_index):
     return [song(song_id, album_index, n) for n, song_id in enumerate(song_ids(album_index))]
 
 
+def song_rows(album_indices):
+    """Yields tracks in album and track order."""
+    for album_index in album_indices:
+        yield from songs_of(album_index)
+
+
+def page(rows, query, *, count_key="size", offset_key="offset"):
+    """Returns the requested page with the same ordering on every request."""
+    offset = max(0, int(query.get(offset_key, ["0"])[0]))
+    count = max(0, int(query.get(count_key, ["10"])[0]))
+    return list(itertools.islice(rows, offset, offset + count))
+
+
+def search(query):
+    """Filters the catalog, then applies the separate page controls for each result kind."""
+    term = query.get("query", [""])[0].strip().casefold()
+    result = {}
+    for kind, rows, fields in (
+        ("artist", (artist(i) for i in range(len(ARTISTS))), ("name",)),
+        ("album", (album(i) for i in range(len(ALBUMS))), ("name", "artist")),
+        ("song", song_rows(range(len(ALBUMS))), ("title", "album", "artist")),
+    ):
+        matches = (row for row in rows if any(term in row[key].casefold() for key in fields))
+        result[kind] = page(
+            matches, query, count_key=f"{kind}Count", offset_key=f"{kind}Offset"
+        )
+    return result
+
+
 def answer(endpoint, query):
     """The JSON body of a successful answer, or `None` for an endpoint this server does not know."""
     if endpoint in ("ping", "getLicenses"):
@@ -157,7 +207,9 @@ def answer(endpoint, query):
     if endpoint == "getArtists":
         return {"artists": {"ignoredArticles": "The El La Los Las Le Les", "index": [{"name": "A", "artist": [artist(i) for i in range(len(ARTISTS))]}]}}
     if endpoint == "getGenres":
-        return {"genres": {"genre": [{"songCount": 16, "albumCount": 4, "value": "Tone"}]}}
+        return {"genres": {"genre": [{
+            "songCount": len(ALBUMS) * len(SONGS), "albumCount": len(ALBUMS), "value": "Tone",
+        }]}}
     if endpoint == "getArtist":
         index = next(i for i, name in enumerate(ARTISTS) if f"ar-{i}" == query.get("id", [""])[0])
         return {"artist": dict(artist(index), album=[album(a) for a, (_, al) in enumerate(ALBUMS) if al == ARTISTS[index]])}
@@ -169,23 +221,28 @@ def answer(endpoint, query):
         _, a, n = song_id.split("-")
         return {"song": song(song_id, int(a), int(n))}
     if endpoint == "getAlbumList" or endpoint == "getAlbumList2":
-        size = int(query.get("size", ["10"])[0])
-        return {"albumList2" if endpoint.endswith("2") else "albumList": {"album": [album(a) for a in range(min(size, len(ALBUMS)))]}}
+        albums = (album(i) for i in range(len(ALBUMS)))
+        key = "albumList2" if endpoint == "getAlbumList2" else "albumList"
+        return {key: {"album": page(albums, query)}}
     if endpoint == "getSongList" or endpoint == "getRandomSongs":
-        size = int(query.get("size", ["10"])[0])
-        return {"songList" if endpoint == "getSongList" else "randomSongs": {"song": [song(song_id, a, n) for a in range(len(ALBUMS)) for n, song_id in enumerate(song_ids(a))][:size]}}
+        key = "songList" if endpoint == "getSongList" else "randomSongs"
+        return {key: {"song": page(song_rows(range(len(ALBUMS))), query)}}
+    if endpoint == "getSongsByGenre":
+        rows = song_rows(range(len(ALBUMS))) if query.get("genre") == ["Tone"] else ()
+        return {"songsByGenre": {"song": page(rows, query, count_key="count")}}
     if endpoint == "getStarred" or endpoint == "getStarred2":
         return {"starred2": {"song": [song("s-0-0", 0, 0)], "album": [album(0)], "artist": [artist(0)]}}
     if endpoint == "getTopSongs":
-        index = next(i for i, name in enumerate(ARTISTS) if f"ar-{i}" == query.get("artistId", ["ar-0"])[0])
-        return {"topSongs": {"song": songs_of(index)}}
+        name = query.get("artist", [""])[0]
+        indices = (i for i, (_, artist_name) in enumerate(ALBUMS) if artist_name == name)
+        return {"topSongs": {"song": page(song_rows(indices), query, count_key="count")}}
     if endpoint == "search2" or endpoint == "search3":
-        return {"searchResult3": {"song": [song("s-1-0", 1, 0), song("s-2-1", 2, 1)], "album": [album(1), album(2)], "artist": [artist(1), artist(2)]}}
+        return {f"searchResult{endpoint[-1]}": search(query)}
     if endpoint == "getPlaylists":
         return {"playlists": {"playlist": [{"id": "pl-1", "name": "Test Mix", "comment": "every tone once", "owner": USER, "public": False, "songCount": 4, "duration": 4 * SECONDS, "created": "2026-01-01T10:00:00.000Z", "coverArt": "pl-1"}]}}
     if endpoint == "getPlaylist":
         playlist = answer("getPlaylists", query)["playlists"]["playlist"][0]
-        playlist["entry"] = [song(f"s-{n}-{n}", n, n) for n in range(len(ALBUMS))]
+        playlist["entry"] = [song(f"s-{n}-{n}", n, n) for n in range(len(SMOKE_ALBUMS))]
         return {"playlist": playlist}
     if endpoint == "getLyrics":
         return {"lyrics": {"artist": ARTISTS[0], "title": SONGS[0], "value": "A tone begins\nand goes on"}}
@@ -265,6 +322,20 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print(f"mock subsonic on port {PORT}, account {USER}/{PASSWORD}", flush=True)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("port", type=int, nargs="?", default=4567)
+    parser.add_argument("--albums", type=int, default=len(SMOKE_ALBUMS))
+    args = parser.parse_args()
+    if args.albums < len(SMOKE_ALBUMS):
+        parser.error(f"--albums must be at least {len(SMOKE_ALBUMS)}")
+    ALBUMS.extend(
+        (f"Fixture Album {i + 1:04d}", ARTISTS[i % len(ARTISTS)])
+        for i in range(len(SMOKE_ALBUMS), args.albums)
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(
+        f"mock subsonic on port {server.server_port}, account {USER}/{PASSWORD}, "
+        f"{len(ALBUMS)} albums and {len(ALBUMS) * len(SONGS)} songs",
+        flush=True,
+    )
     server.serve_forever()
