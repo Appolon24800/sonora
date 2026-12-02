@@ -207,6 +207,7 @@ impl Remote {
                     .update(cx, |playback, cx| playback.pause(cx));
                 return;
             }
+            Command::Pause | Command::Toggle => self.resume_on_gain = false,
             _ => {}
         }
         self.playback

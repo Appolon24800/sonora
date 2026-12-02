@@ -1,10 +1,10 @@
 package app.sonora.host
 
-import android.content.BroadcastReceiver
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -14,7 +14,6 @@ import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.app.PendingIntent
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -37,7 +36,8 @@ import app.sonora.R
  *
  * It is a mirror of the native player. The native side publishes metadata and playback state and
  * receives the session's requests back through [NativeBridge.nativeMedia]. It runs in the
- * foreground only while playing: a paused track keeps a notification the listener can dismiss.
+ * foreground while playing or waiting for audio focus to return. A regular pause leaves a
+ * notification the listener can dismiss.
  */
 class PlaybackService : Service() {
     private lateinit var session: MediaSessionCompat
@@ -48,7 +48,6 @@ class PlaybackService : Service() {
     private var metadata: MediaMetadataCompat = MediaMetadataCompat.Builder().build()
     private var artworkPath: String? = null
     private var artwork: Bitmap? = null
-    private var artworkLoading: String? = null
     private var state: PlaybackStateCompat? = null
     private var foreground = false
     private var focus: AudioFocusRequest? = null
@@ -65,59 +64,87 @@ class PlaybackService : Service() {
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Sonora:playback")
             .apply { setReferenceCounted(false) }
-        MediaHost.attached(this)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     /** A headset button or the notification reached the service, possibly starting it. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        intent?.let { MediaButtonReceiver.handleIntent(session, it) }
-        // Whoever started the service asked for a foreground one, which Android crashes unless
-        // it shows its notification at once. With nothing to play, it then steps down again.
-        if (!foreground) {
-            becomeForeground()
-            if (state == null) stopped()
-        }
+        MediaHost.attached(this)
+        // A foreground start must post the notification before a paused service can step down.
+        if (!becomeForeground()) return START_NOT_STICKY
+        intent?.let { dispatchButton(it) }
+        if (state == null) stopped() else syncPlayback()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         MediaHost.detached(this)
+        artworkPath = null
         release()
         session.release()
         super.onDestroy()
     }
 
-    /** Takes what was published before the service existed. */
-    fun take(metadata: MediaMetadataCompat?, artworkPath: String?, state: PlaybackStateCompat?, playing: Boolean) {
-        metadata?.let { this.metadata = it }
-        this.artworkPath = artworkPath
-        state?.let { this.state = it }
-        if (playing) becomeForeground() else if (this.state != null) paused()
+    /** Routes a media-button intent through the session's active controls. */
+    fun dispatchButton(intent: Intent) {
+        MediaButtonReceiver.handleIntent(session, intent)
     }
 
-    /** The track changed. */
-    fun show() {
-        session.setMetadata(metadata)
-        loadArtwork()
-        notifyListeners()
+    /** Receives the latest player state before handling a service start. */
+    fun take(metadata: MediaMetadataCompat?, artworkPath: String?, state: PlaybackStateCompat?) {
+        this.state = state
+        session.setPlaybackState(state)
+        show(metadata ?: MediaMetadataCompat.Builder().build(), artworkPath)
     }
 
-    fun playing() {
-        state?.let { session.setPlaybackState(it) }
-        becomeForeground()
-        notifyListeners()
+    /** Replaces the track and loads its artwork if the file changed. */
+    fun show(track: MediaMetadataCompat, path: String?) {
+        metadata = track
+        if (artworkPath != path) {
+            artworkPath = path
+            artwork = null
+            path?.let { loadArtwork(it) }
+        }
+        publishMetadata()
     }
 
-    fun paused() {
-        state?.let { session.setPlaybackState(it) }
-        if (foreground) dropForeground(ServiceCompat.STOP_FOREGROUND_DETACH)
-        release()
-        notifyListeners()
+    /** Publishes every position update. The notification only needs updates when controls change. */
+    fun playback(next: PlaybackStateCompat) {
+        val controlsChanged = state?.actions != next.actions || state?.state != next.state
+        if (!isPlaying() && next.state == PlaybackStateCompat.STATE_PLAYING && resumeOnGain) {
+            // An explicit play during an interruption needs a fresh focus request.
+            abandonFocus()
+        }
+        state = next
+        session.setPlaybackState(next)
+        syncPlayback()
+        if (controlsChanged) notifyListeners()
     }
+
+    /** Keeps focus through a transient pause so Android can tell us when to resume. */
+    private fun syncPlayback() {
+        if (isPlaying()) {
+            if (!becomeForeground()) return
+            if (!holdFocus()) {
+                NativeBridge.nativeMedia("pause", 0)
+                return
+            }
+            if (!wake.isHeld) wake.acquire(3 * 60 * 60 * 1000L)
+            if (noisy == null) listenForNoisy()
+        } else {
+            if (wake.isHeld) wake.release()
+            if (!resumeOnGain) {
+                if (foreground) dropForeground(ServiceCompat.STOP_FOREGROUND_DETACH)
+                release()
+            }
+        }
+    }
+
+    private fun isPlaying() = state?.state == PlaybackStateCompat.STATE_PLAYING
 
     fun stopped() {
+        MediaHost.detached(this)
         state = PlaybackStateCompat.Builder()
             .setState(PlaybackStateCompat.STATE_STOPPED, 0, 0f)
             .build()
@@ -127,8 +154,8 @@ class PlaybackService : Service() {
         stopSelf()
     }
 
-    private fun becomeForeground() {
-        if (foreground) return
+    private fun becomeForeground(): Boolean {
+        if (foreground) return true
         try {
             ServiceCompat.startForeground(
                 this,
@@ -143,15 +170,12 @@ class PlaybackService : Service() {
         } catch (error: Exception) {
             // Android 12 refuses a foreground service started from the background.
             android.util.Log.w("sonora", "media: cannot run in the foreground: $error")
+            if (isPlaying()) NativeBridge.nativeMedia("pause", 0)
             stopSelf()
-            return
+            return false
         }
         foreground = true
-        holdFocus()
-        // Three hours covers an album and is renewed at every track, so a forgotten lock cannot
-        // outlive the music by more than that.
-        wake.acquire(3 * 60 * 60 * 1000L)
-        listenForNoisy()
+        return true
     }
 
     private fun dropForeground(reason: Int) {
@@ -161,27 +185,39 @@ class PlaybackService : Service() {
 
     /** Gives up what only playing needs: audio focus, the wake lock and the headset watch. */
     private fun release() {
-        focus?.let { audio.abandonAudioFocusRequest(it) }
-        focus = null
-        resumeOnGain = false
+        abandonFocus()
         if (wake.isHeld) wake.release()
         noisy?.let { runCatching { unregisterReceiver(it) } }
         noisy = null
     }
 
-    private fun holdFocus() {
-        if (focus != null) return
-        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+    private fun abandonFocus() {
+        val request = focus
+        focus = null
+        resumeOnGain = false
+        request?.let { audio.abandonAudioFocusRequest(it) }
+    }
+
+    /** Requests focus after foreground promotion. Android can reject it. */
+    private fun holdFocus(): Boolean {
+        if (focus != null) return true
+        lateinit var request: AudioFocusRequest
+        request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build(),
             )
-            .setOnAudioFocusChangeListener { change ->
+            .setOnAudioFocusChangeListener({ change ->
+                if (focus !== request) return@setOnAudioFocusChangeListener
                 when (change) {
-                    AudioManager.AUDIOFOCUS_LOSS -> NativeBridge.nativeMedia("focus-lost", 0)
-                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    AudioManager.AUDIOFOCUS_LOSS -> {
+                        cancelFocusResume()
+                        NativeBridge.nativeMedia("pause", 0)
+                    }
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (!resumeOnGain) {
                         resumeOnGain = true
                         NativeBridge.nativeMedia("focus-lost", 0)
                     }
@@ -191,10 +227,19 @@ class PlaybackService : Service() {
                             NativeBridge.nativeMedia("focus-gain", 0)
                         }
                 }
-            }
+            }, main)
             .build()
         focus = request
-        audio.requestAudioFocus(request)
+        if (audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return true
+        focus = null
+        android.util.Log.w("sonora", "media: audio focus was denied")
+        return false
+    }
+
+    /** Ends a focus interruption when the system or listener cancels automatic resume. */
+    private fun cancelFocusResume() {
+        abandonFocus()
+        if (!isPlaying()) syncPlayback()
     }
 
     /** Headphones unplugged pause the music, as every player does. */
@@ -202,6 +247,7 @@ class PlaybackService : Service() {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                    if (resumeOnGain) cancelFocusResume()
                     NativeBridge.nativeMedia("noisy", 0)
                 }
             }
@@ -215,20 +261,26 @@ class PlaybackService : Service() {
         noisy = receiver
     }
 
-    private fun loadArtwork() {
-        val path = artworkPath ?: run { artwork = null; return }
-        if (path == artworkLoading) return
-        artworkLoading = path
-        artwork = null
+    private fun loadArtwork(path: String) {
         Thread {
             val bitmap = BitmapFactory.decodeFile(path)
             main.post {
-                if (artworkLoading == path) {
+                if (artworkPath == path) {
                     artwork = bitmap
-                    notifyListeners()
+                    publishMetadata()
                 }
             }
         }.start()
+    }
+
+    /** Android's system player reads artwork from the session metadata. */
+    private fun publishMetadata() {
+        session.setMetadata(artwork?.let {
+            MediaMetadataCompat.Builder(metadata)
+                .putBitmap(MediaMetadataCompat.METADATA_KEY_ART, it)
+                .build()
+        } ?: metadata)
+        notifyListeners()
     }
 
     private fun channel() {
@@ -249,7 +301,7 @@ class PlaybackService : Service() {
     }
 
     private fun notification(): Notification {
-        val playing = state?.state == PlaybackStateCompat.STATE_PLAYING
+        val playing = isPlaying()
         val toggle = if (playing) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY
         val style = androidx.media.app.NotificationCompat.MediaStyle()
             .setMediaSession(session.sessionToken)
@@ -279,8 +331,11 @@ class PlaybackService : Service() {
     /** The session's requests, handed to the native player, which publishes the result. */
     private inner class Buttons : MediaSessionCompat.Callback() {
         override fun onPlay() = NativeBridge.nativeMedia("play", 0)
-        override fun onPause() = NativeBridge.nativeMedia("pause", 0)
-        override fun onStop() = NativeBridge.nativeMedia("pause", 0)
+        override fun onPause() {
+            if (resumeOnGain) cancelFocusResume()
+            NativeBridge.nativeMedia("pause", 0)
+        }
+        override fun onStop() = onPause()
         override fun onSkipToNext() = NativeBridge.nativeMedia("next", 0)
         override fun onSkipToPrevious() = NativeBridge.nativeMedia("previous", 0)
         override fun onSeekTo(pos: Long) = NativeBridge.nativeMedia("seek", pos)
@@ -289,7 +344,7 @@ class PlaybackService : Service() {
     @Deprecated("Deprecated in Java")
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Swiping the app from Recents keeps the music playing; a paused app has nothing to keep.
-        if (state?.state != PlaybackStateCompat.STATE_PLAYING) stopSelf()
+        if (!isPlaying()) stopSelf()
         super.onTaskRemoved(rootIntent)
     }
 }

@@ -10,6 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Import playlist… opens M3U and M3U8 files again on Windows and Linux, and Playlist from folder… turns a folder of music into a playlist.
+- Android media controls update when the song or playback state changes, and playback can resume after a temporary audio interruption.
 
 ## [0.51.1] - 2026-12-01
 

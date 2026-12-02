@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 class MediaButtons : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MEDIA_BUTTON) return
+        if (MediaHost.dispatchButton(intent)) return
         val pending = goAsync()
         val service = Intent(context, PlaybackService::class.java)
             .setAction(Intent.ACTION_MEDIA_BUTTON)

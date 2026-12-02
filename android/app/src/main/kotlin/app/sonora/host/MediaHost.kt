@@ -30,7 +30,6 @@ internal object MediaHost {
     private var metadata: MediaMetadataCompat? = null
     private var artworkPath: String? = null
     private var state: PlaybackStateCompat? = null
-    private var playing = false
 
     /** Keeps the application context for the media service. */
     fun attach(application: Application) {
@@ -40,15 +39,16 @@ internal object MediaHost {
     @JvmStatic
     fun publish(title: String, artists: String, album: String, artwork: String?, duration: Long) {
         main.post {
-            metadata = MediaMetadataCompat.Builder()
+            val track = MediaMetadataCompat.Builder()
                 .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artists)
                 .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, album)
                 .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, duration)
                 .build()
+            metadata = track
             // Only a file the cover cache holds can be shown; a link is still being fetched.
             artworkPath = artwork?.takeIf { it.startsWith("/") }
-            service()?.show()
+            service()?.show(track, artworkPath)
         }
     }
 
@@ -57,11 +57,12 @@ internal object MediaHost {
         main.post {
             var actions = PlaybackStateCompat.ACTION_PLAY or
                 PlaybackStateCompat.ACTION_PAUSE or
-                PlaybackStateCompat.ACTION_PLAY_PAUSE
+                PlaybackStateCompat.ACTION_PLAY_PAUSE or
+                PlaybackStateCompat.ACTION_STOP
             if (next) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_NEXT
             if (previous) actions = actions or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
             if (seek) actions = actions or PlaybackStateCompat.ACTION_SEEK_TO
-            state = PlaybackStateCompat.Builder()
+            val playback = PlaybackStateCompat.Builder()
                 .setState(
                     if (playing) {
                         PlaybackStateCompat.STATE_PLAYING
@@ -69,16 +70,13 @@ internal object MediaHost {
                         PlaybackStateCompat.STATE_PAUSED
                     },
                     position,
-                    1f,
+                    if (playing) 1f else 0f,
                 )
                 .setActions(actions)
                 .build()
-            this.playing = playing
-            when {
-                playing && service() == null -> start()
-                playing -> service()?.playing()
-                else -> service()?.paused()
-            }
+            state = playback
+            val service = service()
+            if (service != null) service.playback(playback) else if (playing) start()
         }
     }
 
@@ -86,7 +84,7 @@ internal object MediaHost {
     @JvmStatic
     fun stop() {
         main.post {
-            playing = false
+            state = null
             service()?.stopped()
         }
     }
@@ -100,17 +98,25 @@ internal object MediaHost {
         } catch (error: Exception) {
             // Android refuses a foreground service started from the background.
             android.util.Log.w("sonora", "media: cannot start the playback service: $error")
+            NativeBridge.nativeMedia("pause", 0)
         }
     }
 
     /** The service takes what was published before it existed. */
     fun attached(created: PlaybackService) {
         service = WeakReference(created)
-        created.take(metadata, artworkPath, state, playing)
+        created.take(metadata, artworkPath, state)
     }
 
     fun detached(gone: PlaybackService) {
         if (service?.get() === gone) service = null
+    }
+
+    /** Sends a button to the live session without promoting a paused service. */
+    fun dispatchButton(intent: Intent): Boolean {
+        val service = service() ?: return false
+        service.dispatchButton(intent)
+        return true
     }
 
     fun channel(): String = CHANNEL
