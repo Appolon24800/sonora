@@ -1,0 +1,27 @@
+2026-12-02T01:24:55+01:00
+API 36 AVD sonora_api36, Google APIs x86_64 image revision 7.
+T3 device_open: The emulator process for "sonora_api36" exited with code 1 before coming online.
+
+getent group kvm and current supplementary groups
+kvm:x:991:appolon
+appolon adm cdrom sudo dip plugdev users lpadmin lxd
+
+/dev/kvm ACL
+# file: /dev/kvm
+# owner: root
+# group: kvm
+user::rw-
+group::rw-
+mask::rw-
+other::---
+
+
+KVM open check
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import os; os.close(os.open("/dev/kvm", os.O_RDWR))
+                        ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+PermissionError: [Errno 13] Permission denied: '/dev/kvm'
+
+T3 device hub supplementary group IDs
+Groups:	4 24 27 30 46 100 111 114 1000 

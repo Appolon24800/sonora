@@ -1,0 +1,32 @@
+Ubuntu VM appolon-truenas-vm, Sonora bfb2dcbc, gpui-mobile 9768b56.
+Rust 1.100.0. Android NDK 28.2.13676358. Cargo runs behind .link.lock with four jobs.
+
+x86_64 native library and debug APK
++ flock -w 900 /home/appolon/android-port/.link.lock timeout 3000 ionice -c 3 nice -n 10 cargo rustc -p sonora --lib --crate-type cdylib --target x86_64-linux-android --locked
+   Compiling gpui-mobile v0.1.0 (https://github.com/Appolon24800/gpui-mobile?branch=sonora%2Fandroid#9768b56b)
+   Compiling android_host v0.51.1 (/home/appolon/android-port/sonora/crates/android_host)
+   Compiling sonora v0.51.1 (/home/appolon/android-port/sonora/crates/sonora)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.30s
++ /home/appolon/android-port/sonora/android/gradlew --max-workers=2 --no-daemon assembleDebug
+> Task :app:stripDebugDebugSymbols
+> Task :app:compileDebugKotlin
+> Task :app:assembleDebug
+BUILD SUCCESSFUL in 15s
+
+Host check
+RUSTFLAGS="" RUSTC_WRAPPER= cargo +1.100.0 check --workspace --locked
+    Checking lyric-sources v0.51.1 (/home/appolon/android-port/sonora/crates/lyric-sources)
+    Checking gpui_platform v0.1.0 (https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f)
+    Checking jellyfin v0.51.1 (/home/appolon/android-port/sonora/crates/jellyfin)
+    Checking tidal v0.51.1 (/home/appolon/android-port/sonora/crates/tidal)
+    Checking plex v0.51.1 (/home/appolon/android-port/sonora/crates/plex)
+    Checking apple v0.51.1 (/home/appolon/android-port/sonora/crates/apple)
+    Checking embed v0.51.1 (/home/appolon/android-port/sonora/crates/embed)
+    Checking android_host v0.51.1 (/home/appolon/android-port/sonora/crates/android_host)
+    Checking probe v0.51.1 (/home/appolon/android-port/sonora/crates/probe)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 26s
+
+Exported x86_64 entry symbols and AAudio link
+  0x0000000000000001 (NEEDED)       Shared library: [libaaudio.so]
+   335: 000000000447560e     1 FUNC    GLOBAL DEFAULT    13 android_main
+   341: 0000000002944300    34 FUNC    GLOBAL DEFAULT    13 Java_app_sonora_host_NativeBridge_nativeStart

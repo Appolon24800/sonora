@@ -1,7 +1,6 @@
 # Sonora on mobile: status
 
-Updated 2026-12-02 01:15 CET by the 22:20 Lane A run, on handing the checkout to the 01:00 Lane A
-run, which was still editing `crates/android_host` and `android/` at that moment.
+Updated 2026-12-02 by the integration run on the Ubuntu VM.
 
 ## Done
 
@@ -14,7 +13,7 @@ run, which was still editing `crates/android_host` and `android/` at that moment
   `host::open_url` everywhere.
 - `sonora/src/main.rs` is a binary over `sonora::run()` in `sonora/src/lib.rs`; on Android
   `NativeBridge.nativeStart` starts GPUI's thread through `android_host::entry!`.
-- gpui-mobile `sonora/android` is a git dependency with default features off. No `[patch]`.
+- Sonora uses gpui-mobile `9768b56` from `sonora/android`, with default features off.
 - `state/src/remote` publishes to the Android media session through `host::MediaHost` and answers
   focus loss, focus return and headphone loss; the vault's master key is sealed with AES-GCM under
   an Android Keystore key through `host::Credentials`.
@@ -22,50 +21,57 @@ run, which was still editing `crates/android_host` and `android/` at that moment
   closes, steps back through history, and at the root moves the task to the background; the
   title bar hides Sonora's window controls when `host::capabilities().window_controls` is false.
 - Contract entries under "Needed by application" in [PLATFORM-CONTRACT.md](PLATFORM-CONTRACT.md).
-- Observed: `cargo check -p sonora` clean for `x86_64-linux-android`; `cargo clippy -p sonora
-  --all-targets` for that target clean after one `redundant_clone` fix; `cargo clippy -p host -p
-  i18n --all-targets` clean on the host; the APK builds and installs; the process starts, GPUI's
-  thread comes up, fonts load, the window opens and wgpu finds its adapter. See
-  [evidence/2026-12-02-first-launch](evidence/2026-12-02-first-launch/README.md).
+- The prior Lane A run built and installed the x86_64 APK. It recorded the missing
+  `android_main` symbol, startup ANR and invalid JNI global reference on API 35.
+  [First launch evidence](evidence/2026-12-02-first-launch/README.md)
+- `bfb2dcbc` keeps the application context alive for AAudio, loads app classes with the
+  application class loader and prepares the process on a worker before GPUI starts.
+- Cold-start link and appearance updates wait for GPUI. The local Subsonic fixture responds
+  to both ping endpoint variants and returns playlist entries and both lyrics formats.
+  [Fixture HTTP checks](evidence/2026-12-02-integration/README.md#subsonic-fixture)
+- The x86_64 debug build and Linux `cargo check --workspace --locked` passed. On API 35,
+  Sonora stayed resumed, AAudio opened a stream, and SurfaceFlinger recorded GPUI's
+  SurfaceView buffers. [Integration evidence](evidence/2026-12-02-integration/README.md)
 
 ## In progress
 
-- The 01:00 Lane A run: keeping the application context for the process (`ndk_context` holds it;
-  dropping it aborts with a JNI error), loading app classes through the application's class
-  loader, attaching the media host from `SonoraApplication`, and a newer gpui-mobile rev.
+- The aarch64-linux-android debug build runs behind the VM's cargo lock. Its log is
+  `/home/appolon/android-port/target/sonora/integration-arm64-build.log`.
+- The API 36 Google APIs x86_64 image is installed and the `sonora_api36` Pixel 7 AVD
+  exists. The T3 device hub could not boot it after KVM access reverted.
 
 ## Next
 
-1. Launch again on the emulator and capture the first frame of the real root view.
-2. Sign in against `scripts/android-testserver.py` (account `tester`/`tester`, server
-   `http://10.0.2.2:4567` from the emulator; the debug manifest allows cleartext).
-3. Playback, notification controls, screen-off and the queue and lyrics pages; record evidence.
-4. `python3 scripts/android.py check` for `aarch64-linux-android` (x86_64 passes).
-5. Touch targets, the keyboard, settings rows hidden through `host::capabilities()`.
+1. Finish the ARM64 build and verify both native libraries in the debug APK.
+2. Restore the T3 hub's KVM access, open `sonora_api36` with the device tools, and
+   capture the Sonora root view.
+3. Scroll a long list and exercise navigation and back. Sign in to the local Subsonic
+   fixture at `http://10.0.2.2:4567` using the fixture's test account.
+4. Play a fixture song, verify queue and lyrics, and exercise the notification controls
+   and playback with the screen off. Reopen Sonora to verify credential persistence.
+5. Check safe areas, input and touch targets. Confirm the
+   [desktop feature comparison](FEATURES.md) on the device and close verified gaps.
+6. Measure cold start to the first Sonora buffer, scrolling and player animations, and
+   the number of submitted buffers during a minute at idle. Record the test conditions.
 
 ## Blockers
 
-- **The desktop check cannot run on this VM.** There is no `pkg-config`, no ALSA, fontconfig or
-  Wayland development files and no nix, and no system package may be installed, so `cargo check
-  --workspace` fails in the `alsa-sys` build script before reaching any Sonora crate. The desktop
-  path of the split (`sonora/src/lib.rs`) is reviewed by reading only.
-- **The old Android work's playback and shell sources are gone from this machine.** The commits the
-  evidence reports cite (`ec48531c` to `281a6d6e`, `8cf30c9e`, `43551207`) exist in no repository
-  or worktree here (checked with `git cat-file -t`, `git fsck --unreachable` and a grep for
-  `AAudio`, `MediaSession`, `KeyGenParameterSpec` over every Kotlin and Rust file). The worktree the
-  brief names holds the batch-1 stubs only. Everything the reports proved after batch 1 was
-  rewritten from the reports.
-- **No KVM for the `appolon` user.** `device_open` fails to boot an AVD; the emulator the device
-  hub started at 01:00 works. A manual `-accel off` emulator takes 24 minutes to boot and crashed in
-  SwiftShader.
-- **Two Lane A sessions shared this checkout from 01:00 to 01:15 CET.** The later one merged
-  `origin/android/mobile` into the branch (`e73e1e3b`) and continues on the uncommitted fixes.
+- The API 36 boot failed before the emulator came online. The ACL on `/dev/kvm`
+  lost the `appolon` entry, and the running T3 device hub lacks group 991 even though
+  `getent group kvm` shows `appolon` as a member. Root can restore access to the
+  running hub with `setfacl -m u:appolon:rw /dev/kvm`. A hub started from a fresh login
+  with the `kvm` group would inherit access through the group.
+  [KVM diagnostics](evidence/2026-12-02-integration/api36-kvm.txt)
+- The API 35 screenshot tool returned `The device hub could not complete the request`
+  twice. The snapshot helper returned `adb timed out after 30000ms`.
+- The prior Android playback and shell commits listed in the November reports are
+  absent from both repositories and the old worktrees. Lane A rebuilt those pieces
+  from the reports. [Earlier handoff](evidence/2026-12-02-first-launch/README.md)
 
 ## Unverified
 
-- No frame seen on screen yet; touch, scrolling, navigation, sign-in, playback, the notification,
-  screen-off, the queue and lyrics pages, the keyboard and safe areas have not been observed.
-- aarch64-linux-android has not been checked or built.
-- The Kotlin host compiled with Gradle (`compileDebugKotlin`, `assembleDebug` pass) but only
-  `SonoraApplication`, `NativeBridge` and the Activity's `onCreate` path ran on the device.
-- The desktop build, tests and clippy of the whole workspace (see Blockers).
+- Root view content, touch, scroll, back, sign-in, playback, queue, lyrics, notification
+  controls, screen-off playback, screen reader tree and keyboard on the integrated APK.
+- ARM64 debug build and API 36 runtime.
+- Time to the first Sonora frame. The 664 ms Activity display metric on API 35 includes
+  Android's startup window and precedes GPUI's initialization.

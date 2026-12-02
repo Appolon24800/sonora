@@ -16,7 +16,7 @@ back, insets, keyboard, labelled buttons, one log line per frame). Its debug APK
 
 ## Provided by platform
 
-Baseline: gpui-mobile `sonora/android` at `d15749b`, which type-checks against the gpui rev Sonora
+Baseline: gpui-mobile `sonora/android` at `9768b56`, which builds against the gpui rev Sonora
 pins (`d5f5fe3f`). Every hook below is reached through `gpui_mobile` (`gpui_mobile::android::...`);
 the gpui crate is the one Sonora pins, so `gpui::AppLifecyclePhase` and friends are the same types.
 
@@ -78,7 +78,7 @@ thread unless stated, and never touch GPUI state there.
 
 | Name | Signature | Semantics | Status |
 | --- | --- | --- | --- |
-| tree | `PlatformWindow::a11y_init(A11yCallbacks)`, `a11y_tree_update(accesskit::TreeUpdate)`, `a11y_update_window_bounds()` | gpui calls these itself at window creation and after every frame while a screen reader is active. gpui-mobile (Cargo feature `a11y`, off by default; Sonora enables it) bridges them to Android through `accesskit_android` 0.7 with its embedded delegate, injected into the Activity's decor view. Node bounds are already physical px in GPUI's tree, and the delegate adds the decor view's screen position. Nodes need `.id()` and `.role()` and an `aria_label`. No deactivation signal: after a reader turns off, updates are ignored. | available |
+| tree | `PlatformWindow::a11y_init(A11yCallbacks)`, `a11y_tree_update(accesskit::TreeUpdate)`, `a11y_update_window_bounds()` | gpui calls these itself at window creation and after every frame while a screen reader is active. gpui-mobile (Cargo feature `a11y`, off by default and pending in Sonora) bridges them to Android through `accesskit_android` 0.7 with its embedded delegate, injected into the Activity's decor view. Node bounds are already physical px in GPUI's tree, and the delegate adds the decor view's screen position. Nodes need `.id()` and `.role()` and an `aria_label`. No deactivation signal: after a reader turns off, updates are ignored. | available |
 
 ### Surface loss and recreation
 
