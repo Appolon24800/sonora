@@ -29,6 +29,8 @@ Updated 2026-12-02 by the integration run on the Ubuntu VM.
 - Cold-start link and appearance updates wait for GPUI. The local Subsonic fixture responds
   to both ping endpoint variants and returns playlist entries and both lyrics formats.
   [Fixture HTTP checks](evidence/2026-12-02-integration/README.md#subsonic-fixture)
+- The Subsonic fixture can provide a 512-track library for scrolling and pagination checks.
+  [Fixture setup and HTTP results](evidence/2026-12-02-library-fixture.md)
 - The x86_64 debug build and Linux `cargo check --workspace --locked` passed. On API 35,
   Sonora stayed resumed, AAudio opened a stream, and SurfaceFlinger recorded GPUI's
   SurfaceView buffers. [Integration evidence](evidence/2026-12-02-integration/README.md)
