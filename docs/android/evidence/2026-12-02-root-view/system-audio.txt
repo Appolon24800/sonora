@@ -1,0 +1,13 @@
+# adb shell dumpsys media.audio_flinger (excerpt): the primary output thread's active track
+Output thread 0x76913d9328e0, name AudioOut_D, tid 561, type 0 (MIXER):
+  Standby: no
+  Sample rate: 48000 Hz
+    Type     Id Active Client Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+             70    yes  20298     473      30 A  0x000 00000005 00000003  48000  3   1  2   -33     0     0     0  000490C0   4360    3820 A         0        0      false        false  169.97 t
+Output thread 0x76913d8c28e0, name AudioOut_15, tid 563, type 0 (MIXER):
+  Standby: yes
+  Sample rate: 48000 Hz
+
+# adb shell dumpsys audio (excerpt): focus and the AAudio player
+  source:android.os.BinderProxy@1efc779 -- pack: app.sonora -- client: android.media.AudioManager@8c85b81app.sonora.host.PlaybackService$$ExternalSyntheticLambda0@2d8fbda -- gain: GAIN -- flags:  -- loss: none -- notified: true -- limbofalse -- uid: 10209 -- attr: AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_MUSIC flags=0x800 tags= bundle=null -- sdk:36
+  AudioPlaybackConfiguration piid:463 deviceId:2 type:AAudio u/pid:10209/20298 state:started attr:AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_UNKNOWN source=DEFAULT flags=0x0 tags= bundle=null sessionId:-1 mutedState:none  FormatInfo{isSpatialized=false, channelMask=0x3, sampleRate=48000}

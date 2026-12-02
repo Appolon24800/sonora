@@ -1,0 +1,106 @@
+# llvm-objdump -d of /vendor/lib64/hw/vulkan.ranchu.so from sonora_api36 (API 36, BuildId 2382e7136b40a899db31be33fce20645)
+# vk_common_SetDebugUtilsObjectNameEXT is at 0xf5400 (symbol from .gnu_debugdata). The faulting pc is 0xf551b.
+# r14 = pInfo->objectHandle when the else branch starts at 0xf54d4; r13 = *(r14+0x10) or *(r14+0x18); 0xf551b loads *(r13+0x40).
+   f5400:      	pushq	%rbp
+   f5401:      	movq	%rsp, %rbp
+   f5404:      	pushq	%r15
+   f5406:      	pushq	%r14
+   f5408:      	pushq	%r13
+   f540a:      	pushq	%r12
+   f540c:      	pushq	%rbx
+   f540d:      	pushq	%rax
+   f540e:      	movq	%rsi, %r15
+   f5411:      	movq	%rdi, %r14
+   f5414:      	movl	0x10(%rsi), %eax
+   f5417:      	cmpl	$0x3b9acde8, %eax       # imm = 0x3B9ACDE8
+   f541c:      	je	0xf5429 <vk_icdGetPhysicalDeviceProcAddr+0xf99>
+   f541e:      	cmpl	$0x3b9aca00, %eax       # imm = 0x3B9ACA00
+   f5423:      	jne	0xf54d4 <vk_icdGetPhysicalDeviceProcAddr+0x1044>
+   f5429:      	leaq	0x1558(%r14), %r13
+   f5430:      	movq	%r13, %rdi
+   f5433:      	callq	0x133ce0 <pthread_mutex_lock@plt>
+   f5438:      	cmpq	$0x0, 0x1580(%r14)
+   f5440:      	je	0xf557a <vk_icdGetPhysicalDeviceProcAddr+0x10ea>
+   f5446:      	movq	0x20(%r15), %rbx
+   f544a:      	movl	$0xffffffff, %r12d      # imm = 0xFFFFFFFF
+   f5450:      	testq	%rbx, %rbx
+   f5453:      	je	0xf5550 <vk_icdGetPhysicalDeviceProcAddr+0x10c0>
+   f5459:      	movq	%r13, -0x30(%rbp)
+   f545d:      	movq	%rbx, %rdi
+   f5460:      	callq	0x133600 <strlen@plt>
+   f5465:      	movq	%rax, %r13
+   f5468:      	incq	%r13
+   f546b:      	movq	0x40(%r14), %rdi
+   f546f:      	movl	$0x1, %edx
+   f5474:      	movq	%r13, %rsi
+   f5477:      	movl	$0x1, %ecx
+   f547c:      	callq	*0x48(%r14)
+   f5480:      	testq	%rax, %rax
+   f5483:      	je	0xf554c <vk_icdGetPhysicalDeviceProcAddr+0x10bc>
+   f5489:      	movq	%rax, %r12
+   f548c:      	movq	%rax, %rdi
+   f548f:      	movq	%rbx, %rsi
+   f5492:      	movq	%r13, %rdx
+   f5495:      	callq	0x133d60 <memcpy@plt>
+   f549a:      	movq	0x1580(%r14), %rdi
+   f54a1:      	movq	0x18(%r15), %rsi
+   f54a5:      	callq	0x12ed10 <_ZN9gfxstream23kumquatCreateSyncHelperEv+0x150>
+   f54aa:      	testq	%rax, %rax
+   f54ad:      	je	0xf5599 <vk_icdGetPhysicalDeviceProcAddr+0x1109>
+   f54b3:      	movq	%rax, %rbx
+   f54b6:      	movq	0x10(%rax), %rsi
+   f54ba:      	testq	%rsi, %rsi
+   f54bd:      	movq	-0x30(%rbp), %r13
+   f54c1:      	je	0xf54cb <vk_icdGetPhysicalDeviceProcAddr+0x103b>
+   f54c3:      	movq	0x40(%r14), %rdi
+   f54c7:      	callq	*0x58(%r14)
+   f54cb:      	movq	%r12, 0x10(%rbx)
+   f54cf:      	xorl	%r12d, %r12d
+   f54d2:      	jmp	0xf5550 <vk_icdGetPhysicalDeviceProcAddr+0x10c0>
+   f54d4:      	movq	0x18(%r15), %r14
+   f54d8:      	movq	0x10(%r14), %r13
+   f54dc:      	testq	%r13, %r13
+   f54df:      	jne	0xf54e5 <vk_icdGetPhysicalDeviceProcAddr+0x1055>
+   f54e1:      	movq	0x18(%r14), %r13
+   f54e5:      	movq	0x38(%r14), %rsi
+   f54e9:      	testq	%rsi, %rsi
+   f54ec:      	je	0xf54fe <vk_icdGetPhysicalDeviceProcAddr+0x106e>
+   f54ee:      	movq	0x40(%r13), %rdi
+   f54f2:      	callq	*0x58(%r13)
+   f54f6:      	movq	$0x0, 0x38(%r14)
+   f54fe:      	movq	0x20(%r15), %rbx
+   f5502:      	xorl	%r12d, %r12d
+   f5505:      	testq	%rbx, %rbx
+   f5508:      	je	0xf5558 <vk_icdGetPhysicalDeviceProcAddr+0x10c8>
+   f550a:      	movq	%r14, %r15
+   f550d:      	movq	%rbx, %rdi
+   f5510:      	callq	0x133600 <strlen@plt>
+   f5515:      	movq	%rax, %r14
+   f5518:      	incq	%r14
+   f551b:      	movq	0x40(%r13), %rdi
+   f551f:      	movl	$0x1, %edx
+   f5524:      	movq	%r14, %rsi
+   f5527:      	movl	$0x1, %ecx
+   f552c:      	callq	*0x48(%r13)
+   f5530:      	testq	%rax, %rax
+   f5533:      	je	0xf556a <vk_icdGetPhysicalDeviceProcAddr+0x10da>
+   f5535:      	movq	%rax, %rdi
+   f5538:      	movq	%rbx, %rsi
+   f553b:      	movq	%r14, %rdx
+   f553e:      	movq	%rax, %rbx
+   f5541:      	callq	0x133d60 <memcpy@plt>
+   f5546:      	movq	%rbx, 0x38(%r15)
+   f554a:      	jmp	0xf5558 <vk_icdGetPhysicalDeviceProcAddr+0x10c8>
+   f554c:      	movq	-0x30(%rbp), %r13
+   f5550:      	movq	%r13, %rdi
+   f5553:      	callq	0x133cf0 <pthread_mutex_unlock@plt>
+   f5558:      	movl	%r12d, %eax
+   f555b:      	addq	$0x8, %rsp
+   f555f:      	popq	%rbx
+   f5560:      	popq	%r12
+   f5562:      	popq	%r13
+   f5564:      	popq	%r14
+   f5566:      	popq	%r15
+   f5568:      	popq	%rbp
+   f5569:      	retq
+   f556a:      	movq	$0x0, 0x38(%r15)

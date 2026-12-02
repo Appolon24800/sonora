@@ -1,0 +1,26 @@
+# scripts/android-testserver.py 4567 --albums 128, request log, trimmed to the first request of each endpoint and the first playback
+# (the t= and s= parameters are the md5 token and salt of the fixture password)
+/rest/ping.view?u=tester&p=tester&v=1.16.1&c=sonora&f=json
+/rest/getAlbumList2.view?u=tester&p=tester&v=1.16.1&c=sonora&f=json&type=alphabeticalByName&size=5&offset=0
+/rest/ping?u=tester&t=a17da07c92510af3121b9973c732eb5b&s=d69ac02900ed&v=1.16.1&c=sonora&f=json
+/rest/ping?u=tester&t=24d538d74f3f07c6f8b8b9f83c947f79&s=f136761fe231&v=1.16.1&c=sonora&f=json
+/rest/search3?u=tester&t=0eb840976df74701aeb1a065c321b6c8&s=224140528453&v=1.16.1&c=sonora&f=json&query=&artistCount=0&albumCount=0&songCount=500&songOffset=0
+/rest/getStarred2?u=tester&t=8e48c60d61d96b3465f1aff97d8adaa7&s=9796c0a22e93&v=1.16.1&c=sonora&f=json
+/rest/getAlbumList2?u=tester&t=5dba1bcfe474efbb21b9c789b393c058&s=40934748d40a&v=1.16.1&c=sonora&f=json&type=alphabeticalByName&size=500&offset=0
+/rest/getPlaylists?u=tester&t=e068797e6fc651e90b1b08c99b2538be&s=8541776bac15&v=1.16.1&c=sonora&f=json
+/rest/getStarred2?u=tester&t=ace730d01bb5a3cc3a8969e7797b711c&s=51d73b170e49&v=1.16.1&c=sonora&f=json
+/rest/getRandomSongs?u=tester&t=6df2963489dbf411251de31a5144e4ea&s=614088ee5633&v=1.16.1&c=sonora&f=json&size=25
+/rest/getStarred2?u=tester&t=fdd07d4295b43261953d84068739c3b6&s=98d376e362d9&v=1.16.1&c=sonora&f=json
+/rest/getArtists?u=tester&t=2eee971f63968554528644eab41f2015&s=58478cb83451&v=1.16.1&c=sonora&f=json
+/rest/getAlbumList2?u=tester&t=b95b034c14b8665f926426ce3ae2fcb0&s=9e14aa0c6043&v=1.16.1&c=sonora&f=json&type=newest&size=12
+/rest/getAlbumList2?u=tester&t=f3540db671256751ddb51d90c706b308&s=2148b775c7a1&v=1.16.1&c=sonora&f=json&type=alphabeticalByName&size=500&offset=128
+/rest/search3?u=tester&t=16593b3c274ee9fd113533a2ad99420d&s=2e12aed14007&v=1.16.1&c=sonora&f=json&query=&artistCount=0&albumCount=0&songCount=500&songOffset=500
+/rest/getAlbumList2?u=tester&t=c1f5725f7f13b123d5e783e73fb913a3&s=d1d8f0670218&v=1.16.1&c=sonora&f=json&type=byYear&size=12&fromYear=2026&toYear=1900
+/rest/getAlbumList2?u=tester&t=84b6b75c08d3b0d6966d0226cdc2e2f3&s=cc7a759c9727&v=1.16.1&c=sonora&f=json&type=frequent&size=12
+/rest/getPlaylist?u=tester&t=0ead6b2c40a075e0cd43fae16ba1a594&s=93a3376a0ee5&v=1.16.1&c=sonora&f=json&id=pl-1
+/rest/getCoverArt?u=tester&t=24d538d74f3f07c6f8b8b9f83c947f79&s=f136761fe231&v=1.16.1&c=sonora&f=json&id=al-0&size=300
+/rest/getCoverArt?u=tester&t=24d538d74f3f07c6f8b8b9f83c947f79&s=f136761fe231&v=1.16.1&c=sonora&f=json&id=al-2&size=300
+/rest/getCoverArt?u=tester&t=24d538d74f3f07c6f8b8b9f83c947f79&s=f136761fe231&v=1.16.1&c=sonora&f=json&id=al-1&size=300
+/rest/getCoverArt?u=tester&t=24d538d74f3f07c6f8b8b9f83c947f79&s=f136761fe231&v=1.16.1&c=sonora&f=json&id=al-3&size=300
+/rest/getCoverArt?u=tester&t=24d538d74f3f07c6f8b8b9f83c947f79&s=f136761fe231&v=1.16.1&c=sonora&f=json&id=al-4&size=300
+/rest/getCoverArt?u=tester&t=24d538d74f3f07c6f8b8b9f83c947f79&s=f136761fe231&v=1.16.1&c=sonora&f=json&id=al-5&size=300

@@ -1,0 +1,14 @@
+# adb shell dumpsys media_session (excerpt), app.sonora playing, 2026-12-02 08:49 CET
+      ownerPid=20298, ownerUid=10209, userId=0
+      package=app.sonora
+      launchIntent=null
+      mediaButtonReceiver=MBR {pi=PendingIntent{63d1c3c: PendingIntentRecord{9077dc5 app.sonora broadcastIntent}}, componentName=ComponentInfo{app.sonora/app.sonora.host.MediaButtons}, type=1, pkg=app.sonora}
+      active=true
+      flags=3
+      rating type=0
+      controllers: 9
+      state=PlaybackState {state=PLAYING(3), position=6134, buffered position=0, speed=1.0, updated=3326319, actions=823, custom actions=[], active item id=-1, error=null}
+      audioAttrs=AudioAttributes: usage=USAGE_MEDIA content=CONTENT_TYPE_UNKNOWN flags=0x800 tags= bundle=null
+      volumeType=LOCAL, controlType=ABSOLUTE, max=0, current=0, volumeControlId=null
+      metadata: size=5, description=Second Track, Quiet Harbour, Fixture Album 0041
+      queueTitle=null, size=0

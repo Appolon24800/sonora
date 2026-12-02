@@ -1,0 +1,14 @@
+<wgpu_hal::vulkan::Device as wgpu_hal::Device>::create_bind_group_layout
+wgpu_hal.6e3b05566e76d0f9-cgu.01:0
+<wgpu_hal::vulkan::Device as wgpu_hal::dynamic::device::DynDevice>::create_bind_group_layout
+wgpu_core.36a0df2a025d9a5f-cgu.11:0
+<wgpu_core::indirect_validation::dispatch::Dispatch>::new
+wgpu_core.36a0df2a025d9a5f-cgu.11:0
+<wgpu_core::indirect_validation::IndirectValidation>::new
+wgpu_core.36a0df2a025d9a5f-cgu.15:0
+<wgpu_core::device::resource::Device>::new
+wgpu_core.36a0df2a025d9a5f-cgu.00:0
+<wgpu_core::instance::Adapter>::create_device_and_queue_from_hal
+wgpu_core.36a0df2a025d9a5f-cgu.15:0
+<wgpu_core::instance::Adapter>::request_device
+wgpu_core.36a0df2a025d9a5f-cgu.15:0

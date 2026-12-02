@@ -16,7 +16,7 @@ back, insets, keyboard, labelled buttons, one log line per frame). Its debug APK
 
 ## Provided by platform
 
-Baseline: gpui-mobile `sonora/android` at `9768b56`, which builds against the gpui rev Sonora
+Baseline: gpui-mobile `sonora/android` at `6cfc2b5`, which builds against the gpui rev Sonora
 pins (`d5f5fe3f`). Every hook below is reached through `gpui_mobile` (`gpui_mobile::android::...`);
 the gpui crate is the one Sonora pins, so `gpui::AppLifecyclePhase` and friends are the same types.
 
@@ -32,12 +32,14 @@ thread unless stated, and never touch GPUI state there.
 | start | `host::start(assets: impl AssetSource, launch: impl FnOnce(&mut App) + Send + 'static)` | Spawns the render thread once. `launch` runs on it when the first surface exists, with the `App` of an `Application::run_embedded`. `host::start_with_assets` is the same function. | available |
 | surface in | `host::surface_created(window: ndk::native_window::NativeWindow, scale: f32)` | Call from `surfaceCreated` and `surfaceChanged`. `scale` is density (physical px per logical px). A repeat of the surface already held is a resize. | available |
 | surface out | `host::surface_destroyed()` | Call from `surfaceDestroyed`. Blocks at most 2 s until the render thread released the surface. The renderer and its atlas stay alive for the next surface. | available |
+| start before a surface | `host::start_before_surface_with_assets(assets: impl AssetSource, launch: impl FnOnce(&mut App) + Send + 'static)` | For a process the system starts with no Activity (media button, widget, job). Same as `start`, but `launch` runs on the render thread at once, with no window: `cx.open_window` answers `Err` until a surface exists. The first call to either entry point starts the thread; later calls are no-ops. | available |
+| surface ready | `host::on_surface_ready(f: impl FnOnce(&mut App) + Send + 'static)` | Queues `f` to run once on GPUI's thread as soon as the first surface opened the native window, outside any window update: the app opens its window there. A call made after the window exists runs `f` at the next loop iteration. | available |
 | resume / pause | `host::resumed()`, `host::paused()` | Map to `AppLifecyclePhase::Active` and `Inactive`, and toggle window activity. | available |
 | touch | `host::motion_event(action: u32, action_index: usize, pointers: &[Pointer]) -> bool` | `action` is `getActionMasked()`. Returns `false` when the touch lands on a platform view. | available |
 | key | `host::key(key_code: i32, action: i32, meta_state: i32)` | `action` 0 is down, 1 is up. | available |
-| IME edit | `host::ime_event(session: u64, kind: i32, text: String, start: usize, end: usize)` | Queues an edit from a host `InputConnection`; applied on the next frame. `kind`: 0 composing, 1 commit, 2 delete-surrounding, 3 delete in code points, 4 done. | available |
+| IME edit | `host::ime_event(session: u64, kind: i32, text: String, start: usize, end: usize)` | Queues an edit from a host `InputConnection` for the next frame. Kinds are 0 composing, 1 commit, 2 delete-surrounding, 3 delete in code points, 4 dismiss, 5 set selection and 6 submit. | available |
 | lifecycle phase | `host::lifecycle(phase: gpui::AppLifecyclePhase)` | Report every `Activity` phase: `onStart` → `Foreground`, `onResume` → `Active`, `onPause` → `Inactive`, `onStop` → `Background`, `onDestroy` → `Disconnected`. A repeat of the current phase does nothing. Drives `cx.on_app_lifecycle`. | available |
-| memory warning | `host::trim_memory(level: u32)` | `onTrimMemory(level)`. Fires `cx.on_memory_warning` when `level >= 10` (`TRIM_MEMORY_RUNNING_LOW`, which includes every later level). | available |
+| memory warning | `host::trim_memory(level: u32)` | Forwards `onTrimMemory(level)` to `cx.on_memory_warning` at levels of 10 and above, excluding `TRIM_MEMORY_UI_HIDDEN` (20). | available |
 | system back | `host::back()` | The user performed the system back action (`OnBackInvokedCallback`, `onBackPressed`). See "System back". | available |
 | insets changed | `host::insets_changed()` | Call from `onApplyWindowInsets` on the content view. The platform reads the root insets itself (system bars, cutout, IME) and fires `on_insets_changed` when they changed. Also run on surface in and on resume. | available |
 
@@ -53,17 +55,26 @@ thread unless stated, and never touch GPUI state there.
 
 | Name | Signature | Semantics | Status |
 | --- | --- | --- | --- |
-| lifecycle | `cx.on_app_lifecycle(\|phase, cx\| ...) -> Subscription` (gpui `App` API) | gpui-mobile implements `Platform::on_app_lifecycle` from the host's `host::lifecycle`, `resumed` and `paused`, and on the `android-activity` path from `Start`, `Resume`, `Pause`, `Stop` and `Destroy`. Callbacks run on the GPUI thread outside any window update. Keep the `Subscription`. | available |
+| lifecycle | `cx.on_app_lifecycle(\|phase, cx\| ...) -> Subscription` (gpui `App` API) | gpui-mobile implements `Platform::on_app_lifecycle` from the host's `host::lifecycle`, `resumed` and `paused`, and on the `android-activity` path from `Start`, `Resume`, `Pause`, `Stop` and `Destroy`. Callbacks run on the GPUI thread outside any window update. A phase the host reported before GPUI registered its callback, as `Foreground` and `Active` before the first surface, is delivered once GPUI registers. Keep the `Subscription`. | available |
 | memory | `cx.on_memory_warning(\|cx\| ...) -> Subscription` (gpui `App` API) | From `host::trim_memory` and, on the `android-activity` path, from `MainEvent::LowMemory`. | available |
 
 ### Insets
 
 | Name | Signature | Semantics | Status |
 | --- | --- | --- | --- |
-| read | `window.insets() -> gpui::WindowInsets` | `safe_area` is the larger, per edge, of what the content rect leaves free and the system bars plus cutout. `ime` is the keyboard (`WindowInsets.Type.ime()` on API 30+; before that the keyboard is part of the system window insets, so it lands in `safe_area.bottom`). Both in logical px. | available |
+| read | `window.insets() -> gpui::WindowInsets` | `safe_area` is the larger, per edge, of what the content rect leaves free and the system bars plus cutout (`getInsets(systemBars() \| displayCutout())` on API 30+, so the keyboard never raises it). `ime` is the keyboard (`WindowInsets.Type.ime()` on API 30+; before that the keyboard is part of the system window insets, so it lands in `safe_area.bottom`). Both in logical px. | available |
 | change | `window.on_insets_changed(\|insets\| ...)` (gpui `Window` API, `PlatformWindow::on_insets_changed`) | Fires when `safe_area` or `ime` changes, with the new value. Exact at rest. | available |
+| host report | `host::set_insets(safe_area, ime)` | Each parameter is `(left, top, right, bottom)` in physical pixels. The render thread applies the latest report, including when a surface first attaches. | available |
 | visible viewport | `window.visual_viewport_bounds()` | Full window, shrunk by the `ime` edges while the keyboard shows. Not shrunk when the window itself resized for the keyboard (`adjustResize`): open, see "Unverified". | available |
 | keyboard height | `gpui_mobile::keyboard_height() -> f32` | Logical px of the keyboard's bottom edge; `0.0` when hidden. Set whenever the `ime` inset changes. | available |
+
+### Configuration changes
+
+For a host that handles a configuration change without recreating its Activity. One that recreates it needs nothing here: a new surface arrives with its density, and the app reads dark mode, font scale and locale itself at launch.
+
+| Name | Signature | Semantics | Status |
+| --- | --- | --- | --- |
+| configuration change | `host::configuration_changed(Configuration { dark, density, font_scale, locale })`, every field an `Option` | Call on the Java UI thread from `onConfigurationChanged`. `dark` reaches `Window::on_appearance_changed`. `density` (physical px per logical px) becomes the window's scale factor, and GPUI lays the window out again as for a resize. `font_scale` is kept for `gpui_mobile::font_scale()` and `locale` (a language tag such as `en-US`) for `gpui_mobile::locale()` and a keyboard layout change; both come with one forced frame, so views that read them in `render` pick the change up. The example's `GpuiHostActivity.onConfigurationChanged` is the reference. | available |
 
 ### Soft keyboard
 
@@ -72,13 +83,19 @@ thread unless stated, and never touch GPUI state there.
 | show / hide | `gpui_mobile::show_keyboard()`, `gpui_mobile::hide_keyboard()`, and `window.request_virtual_keyboard()`, `window.dismiss_virtual_keyboard()` | Show calls `gpuiShowKeyboard(int kind, long session)` on the Activity; hide calls `gpuiHideKeyboard(long session)`. Requires an Activity with those methods (`GpuiInputActivity` in the example is the reference). | available |
 | focus | automatic | `PlatformWindow::text_input_state_changed` shows the keyboard when a GPUI text input gains focus and hides it when focus is lost. | available |
 | keyboard options | `gpuiConfigureIme(int autocorrect, int autocapitalize, int suggestions, int action)` on the Activity | Called when the focused input's `TextInputConfiguration` changes (`PlatformWindow::set_text_input_configuration`). `autocapitalize`: 0 none, 1 words, 2 sentences, 3 characters. `action`: 0 unspecified, 1 enter, 2 done, 3 go, 4 next, 5 previous, 6 search, 7 send. `GpuiInputActivity` maps them onto the editor's input type and IME options; an Activity without the method keeps its defaults. | available |
-| document access | `gpuiPublishImeState(String text, int selStart, int selEnd, int composingStart, int composingEnd)` on the Activity | After every frame while a text input is focused, the platform reads the document from GPUI's input handler (`text_for_range(0..)`, `selected_text_range`, `marked_text_range`) and calls this when it changed. Offsets are UTF-16 units in `text`, the whole document. `GpuiInputActivity`'s `InputConnection` answers `getTextBeforeCursor`, `getTextAfterCursor` and `getSelectedText`, the initial selection and the caps mode from it, so keyboards get the context they need for suggestions and composing. | available |
+| document access | `gpuiPublishImeState(String text, int selStart, int selEnd, int composingStart, int composingEnd)` on the Activity | After drawing, the platform reads the focused document through the input handler and publishes changes. Offsets are in UTF-16 units. Both composing offsets are -1 when no composition is active. The platform publishes the document again when the keyboard opens a new connection. | available |
 
 ### Accessibility
 
 | Name | Signature | Semantics | Status |
 | --- | --- | --- | --- |
-| tree | `PlatformWindow::a11y_init(A11yCallbacks)`, `a11y_tree_update(accesskit::TreeUpdate)`, `a11y_update_window_bounds()` | gpui calls these itself at window creation and after every frame while a screen reader is active. gpui-mobile (Cargo feature `a11y`, off by default and pending in Sonora) bridges them to Android through `accesskit_android` 0.7 with its embedded delegate, injected into the Activity's decor view. Node bounds are already physical px in GPUI's tree, and the delegate adds the decor view's screen position. Nodes need `.id()` and `.role()` and an `aria_label`. No deactivation signal: after a reader turns off, updates are ignored. | available |
+| tree | `PlatformWindow::a11y_init(A11yCallbacks)`, `a11y_tree_update(accesskit::TreeUpdate)`, `a11y_update_window_bounds()` | gpui calls these itself at window creation and after every frame while a screen reader is active. gpui-mobile (Cargo feature `a11y`, off by default and pending in Sonora) bridges them to Android through `accesskit_android` 0.7 with its embedded delegate, injected into the Activity's decor view. Node bounds are already physical px in GPUI's tree, and the delegate adds the decor view's screen position. Nodes need `.id()` and `.role()` and an `aria_label`. The bridge lives as long as the GPUI window and follows a recreated Activity: a new decor view gets a new delegate, GPUI is told the reader deactivated, and the reader's next query activates the new one. No deactivation signal from Android: after a reader turns off, updates are ignored until a query comes. | available |
+
+### Clipboard
+
+| Name | Signature | Semantics | Status |
+| --- | --- | --- | --- |
+| Android clipboard | `Platform::read_from_clipboard`, `Platform::write_to_clipboard` | Reads and writes text through Android's `ClipboardManager` when an Activity is registered. Without an Activity, GPUI uses its in-memory clipboard. The optional clipboard package shares the same system implementation. | used |
 
 ### Surface loss and recreation
 
@@ -114,13 +131,10 @@ whenever the system reclaims its Activity.
 
 ### Insets
 
-- Signature: `host::insets_changed(safe_area: Edges, ime: Edges)`, physical pixels, both from
-  `WindowInsetsCompat`, with `ime` apart so the page can keep its bottom bar under the keyboard.
-- Semantics: forwards to `AndroidWindow::update_safe_area` on GPUI's thread, which fires
-  `Window::on_insets_changed`. Today Sonora's `InsetsHost` calls it through
-  `jni::platform().primary_window()`, and merges the keyboard into the bottom edge, so GPUI sees
-  one safe area and a page cannot tell the keyboard from the navigation bar.
-- Status: `proposed`. Workaround in use: the direct call above.
+- Signature: `host::set_insets(safe_area, ime)`. Sonora reports each set of physical edges from
+  `WindowInsetsCompat`, including animation progress. GPUI lays out the page with both insets.
+- Status: `used`. The page keeps clear of the status bar, the cutout and the gesture bar on
+  API 35; keyboard open and close still need a check on API 29.
 
 ### Configuration changes
 
@@ -141,10 +155,9 @@ whenever the system reclaims its Activity.
 
 ### Memory warnings
 
-- Signature: `host::low_memory()` delivered to `App::on_memory_warning`.
-- Semantics: the host path has no `MainEvent::LowMemory`, so Sonora's caches are never asked to
-  shrink. The `android-activity` path logs it and does nothing either.
-- Status: `proposed`. Workaround: none.
+- Signature: `host::trim_memory(level)` delivered to `App::on_memory_warning`.
+- Status: `used`. The Android application forwards `onTrimMemory` and the Activity forwards
+  its lifecycle phases through `host::lifecycle`, `host::resumed` and `host::paused`.
 
 ### Credential store
 
@@ -157,18 +170,42 @@ whenever the system reclaims its Activity.
 
 ### Accessibility
 
-- Signature: a tree bridge to TalkBack, as `accesskit_android` would give.
-- Status: `proposed`. Workaround: none; the app is invisible to screen readers.
+- Signature: a tree bridge to TalkBack, as `accesskit_android` gives, that survives Android
+  switching accessibility off and on again while the app runs.
+- Semantics: with the `a11y` feature on, Sonora panics 3.5 s after launch on an emulator with no
+  reader. The device tool's snapshot runs through UiAutomation, which turns accessibility on for
+  its instrumentation and queries the decor view's delegate; AccessKit then queues a
+  `WINDOW_CONTENT_CHANGED` event whose `QueuedEvents::raise` unwraps
+  `ViewParent.requestSendAccessibilityEvent`, and that throws `IllegalStateException:
+  Accessibility off` once the instrumentation has ended. The same happens on a device when a
+  reader is switched off. The bridge must skip `update_if_active` while
+  `AccessibilityManager.isEnabled()` is false and re-create the adapter when a reader returns;
+  since the raise runs on the UI thread inside AccessKit's own `post`, an
+  `AccessibilityStateChangeListener` that drops the adapter on "off" is needed to close the race.
+- Status: `proposed`. Workaround: `android_host` keeps the `a11y` feature off.
+  [Evidence](evidence/2026-12-02-a11y-access-off/README.md)
 
-### Open links and clipboard
+### Renderer flags for a debug build
 
-- Semantics: `AndroidPlatform::open_url` logs, and the clipboard is a process-local string.
+- Signature: a way to leave `InstanceFlags::DEBUG` out of the wgpu instance on Android, for
+  example `InstanceFlags::from_env_or_default()` in `gpui_wgpu` (then `WGPU_DEBUG=0` set before
+  the renderer starts) or a flag gpui-mobile hands to the renderer.
+- Semantics: `DEBUG` enables `VK_EXT_debug_utils`, and `wgpu-hal` then names every object it
+  creates. The API 36 emulator image's Vulkan driver takes `SIGSEGV` inside
+  `vkSetDebugUtilsObjectNameEXT`, so every GPUI debug build dies before its first window there.
+  API 35 and devices are fine, and a release build does not set the flag.
+- Status: `proposed`. Workaround: device checks on `sonora_core` (API 35).
+  [Evidence](evidence/2026-12-02-api36-vulkan-crash.md)
+
+### Open links
+
+- Semantics: `AndroidPlatform::open_url` logs.
 - Status: `open_url` worked around through `host::open_url` with an `ACTION_VIEW` intent.
-  Clipboard: `proposed`, no workaround.
 
 ### Soft keyboard
 
-- Semantics: Sonora ships the `InputProxy` from the example's `GpuiInputActivity` on a plain
-  Activity, and routes its `nativeIme` through `host::ime_event`. Rich text input (surrounding
-  text, selection handles, composing across activities) stays as the README lists it: not done.
-- Status: `used` as is.
+- Semantics: The Activity passes the focused document and UTF-16 selection to its
+  `InputConnection`. Sonora's masked fields publish substitute characters that preserve Unicode
+  boundaries. The keyboard's return action dispatches a GPUI Enter key so shared forms can submit.
+- Status: `used`. Composing across Activity recreation, native selection handles and
+  reconversion of already committed text still need device work.

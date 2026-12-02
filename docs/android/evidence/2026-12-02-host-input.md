@@ -34,3 +34,12 @@ Once the emulator boots, test a composing keyboard in search and a sign-in form.
 supplementary Unicode characters, selection, backspace, return-key submission and dismissal.
 Repeat with TalkBack, rotate with the keyboard open, and verify that the keyboard and
 system-bar insets report distinct values. Repeat the keyboard check on API 29.
+
+## Device check, 08:10 CET
+
+On `sonora_core` (API 35) with the x86_64 debug APK of this host: `agent-device type` filled the
+server, username and password fields of the Subsonic form through the IME (the device tool's
+`com.callstack.agentdevice.imehelper`), the password masked, and the page kept clear of the status
+bar and the gesture bar. Lifecycle, memory and the separated keyboard insets produced no visible
+effect to observe; none crashed. The `a11y` feature this run switched on was turned back off
+after it panicked: [a11y-access-off](2026-12-02-a11y-access-off/README.md).

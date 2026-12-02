@@ -1,0 +1,27 @@
+# adb logcat -v threadtime -v monotonic -v usec, excerpt: Sonora with gpui-mobile's a11y feature on,
+# launched with agent-device open app.sonora, API 35 (sonora_core), 2026-12-02 08:04 CET.
+   639.580235   617   916 ActivityManager: Process com.google.android.apps.safetyhub (pid 2936) has died: cch+65 CEM 
+   639.634397   617   689 ActivityManager: Process com.google.android.apps.messaging (pid 1965) has died: cch+25 CEM 
+   640.910679   617  1634 ActivityManager: Force stopping com.callstack.agentdevice.snapshothelper appid=10211 user=0: start instr
+   641.965732   617  1272 ActivityManager: Force stopping com.callstack.agentdevice.snapshothelper appid=10211 user=0: finished inst
+   641.994275   617  1272 ActivityManager: Killing 5367:com.callstack.agentdevice.snapshothelper/u0a211 (adj 0): stop com.callstack.agentdevice.snapshothelper due to finished inst
+   642.526481  5168  5168 E sonora  : panic: panicked at /home/appolon/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_android-0.7.5/src/event.rs:64:6:
+   642.526526  5168  5168 E sonora  : called `Result::unwrap()` on an `Err` value: JavaException on the unnamed thread
+   642.526531  5168  5168 E sonora  :    0: <unknown>
+   642.526535  5168  5168 E sonora  :    1: <unknown>
+   642.526539  5168  5168 E sonora  :    2: <unknown>
+   642.526543  5168  5168 E sonora  :    3: <unknown>
+   642.526547  5168  5168 E sonora  :    4: <unknown>
+
+# The same calls from a diagnostic in SonoraActivity (SonoraA11y tag), on the UI thread, with
+# accessibility off (settings: accessibility_enabled=0, enabled_accessibility_services=null):
+   639.054280  5168  5168 SonoraA11y: host=com.android.internal.policy.DecorView parent=android.view.ViewRootImpl
+   639.085392  5168  5168 SonoraA11y: requestSendAccessibilityEvent failed for com.android.internal.policy.DecorView
+   639.085392  5168  5168 SonoraA11y: java.lang.IllegalStateException: Accessibility off. Did you forget to check that?
+   639.085392  5168  5168 SonoraA11y: 	at android.view.accessibility.AccessibilityManager.sendAccessibilityEvent(AccessibilityManager.java:713)
+   639.085392  5168  5168 SonoraA11y: 	at android.view.ViewRootImpl.requestSendAccessibilityEvent(ViewRootImpl.java:10824)
+   639.085602  5168  5168 SonoraA11y: host=android.widget.FrameLayout parent=android.widget.FrameLayout
+   639.086365  5168  5168 SonoraA11y: requestSendAccessibilityEvent failed for android.widget.FrameLayout
+   639.086365  5168  5168 SonoraA11y: java.lang.IllegalStateException: Accessibility off. Did you forget to check that?
+   639.086365  5168  5168 SonoraA11y: 	at android.view.accessibility.AccessibilityManager.sendAccessibilityEvent(AccessibilityManager.java:713)
+   639.086365  5168  5168 SonoraA11y: 	at android.view.ViewRootImpl.requestSendAccessibilityEvent(ViewRootImpl.java:10824)

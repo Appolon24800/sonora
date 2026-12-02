@@ -1,87 +1,114 @@
 # Sonora on mobile: status
 
-Updated 2026-12-02 by the integration run on the Ubuntu VM.
+Updated 2026-12-02 09:05 CET on the Ubuntu VM.
 
 ## Done
 
-- Branch `android/mobile` carries the application side onto `upstream/main` `4159e754` (commits
-  `0d29ba7b` to `aba44f15`): `crates/host` (capabilities, `open_url`, media, credentials seams),
-  `crates/android_host` on gpui-mobile's host-driven entry point, the Kotlin host under `android/`
-  (plain `Activity` with a `SurfaceView`, input proxy, insets, Keystore, `PlaybackService` with
-  `MediaSessionCompat`, notification, audio focus and wake lock), `scripts/android.py`,
-  `scripts/android-testserver.py` (a made-up Subsonic server), and `open::` replaced by
-  `host::open_url` everywhere.
+- Branch `android/mobile` carries the application side onto `upstream/main` `4159e754`: `crates/host`
+  (capabilities, `open_url`, media, credentials seams), `crates/android_host` on gpui-mobile's
+  host-driven entry point, the Kotlin host under `android/` (plain `Activity` with a `SurfaceView`,
+  input proxy, insets, Keystore, `PlaybackService` with `MediaSessionCompat`, notification, audio
+  focus and wake lock), `scripts/android.py`, `scripts/android-testserver.py` (a made-up Subsonic
+  server), and `open::` replaced by `host::open_url` everywhere.
 - `sonora/src/main.rs` is a binary over `sonora::run()` in `sonora/src/lib.rs`; on Android
   `NativeBridge.nativeStart` starts GPUI's thread through `android_host::entry!`.
-- Sonora uses gpui-mobile `9768b56` from `sonora/android`, with default features off.
+- Sonora uses gpui-mobile `7960682` from `sonora/android`, default features off. `a9c9dc5c` adds the
+  host hooks: `host::set_insets` with the keyboard apart from the system bars, `host::lifecycle`
+  and `host::trim_memory` from the Activity and Application, the focused document, selection and
+  keyboard options for the IME (`gpuiConfigureIme`, `gpuiPublishImeState`), and masked text for
+  password fields. Typed text reached the Subsonic form on the emulator.
+  [Host input checks](evidence/2026-12-02-host-input.md)
 - `state/src/remote` publishes to the Android media session through `host::MediaHost` and answers
   focus loss, focus return and headphone loss; the vault's master key is sealed with AES-GCM under
   an Android Keystore key through `host::Credentials`.
-- `views::Root` pads its page by `window.insets()`; `views::system_back` closes what Escape
-  closes, steps back through history, and at the root moves the task to the background; the
-  title bar hides Sonora's window controls when `host::capabilities().window_controls` is false.
-- Contract entries under "Needed by application" in [PLATFORM-CONTRACT.md](PLATFORM-CONTRACT.md).
-- The prior Lane A run built and installed the x86_64 APK. It recorded the missing
-  `android_main` symbol, startup ANR and invalid JNI global reference on API 35.
-  [First launch evidence](evidence/2026-12-02-first-launch/README.md)
-- `bfb2dcbc` keeps the application context alive for AAudio, loads app classes with the
-  application class loader and prepares the process on a worker before GPUI starts.
-- Cold-start link and appearance updates wait for GPUI. The local Subsonic fixture responds
-  to both ping endpoint variants and returns playlist entries and both lyrics formats.
-  [Fixture HTTP checks](evidence/2026-12-02-integration/README.md#subsonic-fixture)
-- The Subsonic fixture can provide a 512-track library for scrolling and pagination checks.
-  [Fixture setup and HTTP results](evidence/2026-12-02-library-fixture.md)
-- The x86_64 debug build and Linux `cargo check --workspace --locked` passed. On API 35,
-  Sonora stayed resumed, AAudio opened a stream, and SurfaceFlinger recorded GPUI's
-  SurfaceView buffers. [Integration evidence](evidence/2026-12-02-integration/README.md)
-
-
-- The debug APK includes the Android document picker with the JNI method GPUI calls. The package
-  contains both native libraries and passed signature and alignment checks.
-  [Document picker package check](evidence/2026-12-02-document-picker.md)
+- `views::Root` pads its page by `window.insets()`; the title bar hides Sonora's window controls
+  when `host::capabilities().window_controls` is false. Contract entries under "Needed by
+  application" in [PLATFORM-CONTRACT.md](PLATFORM-CONTRACT.md).
+- `1c83dfa9` and `4e98581d` make system back work: the Kotlin entry point links in every build
+  variant, and back closes what the page closes, a covering sidebar, a menu or a form, then steps
+  through history, and moves the task to the background at the root.
+  [Back checks](evidence/2026-12-02-system-back/README.md)
+- **The real root view ran on the API 35 emulator** (`sonora_core`, x86_64 debug APK): Home with
+  covers, the sidebar drawer, settings, sign-in to the local Subsonic fixture through the IME, the
+  512-track Songs page scrolled by flings, playback with an active AAudio track, the media session
+  and its system media card (pause, play, next), the foreground notification, 97 s of playback with
+  the screen off and the track advancing, the fullscreen player's synced lyrics and queue, an
+  album page, landscape, and the stored session after a relaunch.
+  [Device checks and screenshots](evidence/2026-12-02-root-view/README.md)
+- Performance of the debug build on that emulator, with the method: cold start to the first GPUI
+  buffer 1817 ms median over five launches, scrolling about every 50 ms, fullscreen opening and
+  closing, **0 buffers in 67 s idle with playback paused** and one every 500 ms while playing.
+  [Measurements](evidence/2026-12-02-api35-performance.md)
+- The debug APK bundles both ARM64 and x86_64, the adaptive launcher icon, the Android system
+  clipboard, the document picker entry point and a home-screen media widget.
+- The x86_64 and aarch64 Android checks and the Linux `cargo check --workspace --locked` pass at
+  `4e98581d`.
 
 ## In progress
 
-- The aarch64-linux-android debug build runs behind the VM's cargo lock. Its log is
-  `/home/appolon/android-port/target/sonora/integration-arm64-build.log`.
-- The API 36 Google APIs x86_64 image is installed and the `sonora_api36` Pixel 7 AVD
-  exists. The T3 device hub could not boot it after KVM access reverted.
+- Nothing uncommitted.
 
 ## Next
 
-1. Finish the ARM64 build and verify both native libraries in the debug APK.
-2. Restore the T3 hub's KVM access, open `sonora_api36` with the device tools, and
-   capture the Sonora root view.
-3. Scroll a long list and exercise navigation and back. Sign in to the local Subsonic
-   fixture at `http://10.0.2.2:4567` using the fixture's test account.
-4. Play a fixture song, verify queue and lyrics, and exercise the notification controls
-   and playback with the screen off. Reopen Sonora to verify credential persistence.
-5. Check safe areas, input and touch targets. Confirm the
-   [desktop feature comparison](FEATURES.md) on the device and close verified gaps.
-6. Measure cold start to the first Sonora buffer, scrolling and player animations, and
-   the number of submitted buffers during a minute at idle. Record the test conditions.
+1. A single tap plays a song: `ui::table` only emits `DoubleClicked` at `click_count >= 2`, so a
+   phone needs a double tap. Clear the hover highlight a fling leaves on the row where it lifted.
+2. Touch targets on a phone: list rows are about 30 dp and the transport and bar buttons about
+   32 dp across. Read the minimum hit size from `Room` and the metrics; hide the dev badge of the
+   title bar over the fullscreen player.
+3. Adopt gpui-mobile `3212347` (`host::start_before_surface`, `host::on_surface_ready`, the bridge
+   across Activity recreation) and start playback from the widget after process death, the
+   "`start` before a surface" entry of the contract.
+4. Device checks still open on `sonora_core`: long press on a row, Albums, Artists, Playlists,
+   Search and History, artist, song and playlist details and their position on back, the queue's
+   reorder, transient and permanent audio focus loss (`agent-device telephony call`), headphone
+   loss, the widget in the launcher, and choosing and cancelling a file in the document picker.
+5. A visible keyboard: the emulator's IME is the device tool's headless helper, so keyboard
+   insets, composition and the return action need an AVD with a on-screen keyboard, ideally API 29.
+   The system clipboard in both directions.
+6. Repeat the measurements on the ARM64 build and on a device with a GPU; the first buffer waits
+   640 ms on the first shaders and layout after the device exists, and a release build is the
+   first thing to measure there.
+7. Turn the `a11y` feature back on once the platform lane guards its bridge against Android
+   switching accessibility off, then walk the app with TalkBack.
+8. Document export and persistent music folder grants through Android's Storage Access Framework.
+9. State-dependent predictive back: register the `OnBackInvokedCallback` only while the app
+   handles back ("System back state" in the contract).
 
 ## Blockers
 
-- The API 36 boot failed before the emulator came online. The ACL on `/dev/kvm`
-  lost the `appolon` entry, and the running T3 device hub lacks group 991 even though
-  `getent group kvm` shows `appolon` as a member. Root can restore access to the
-  running hub with `setfacl -m u:appolon:rw /dev/kvm`. A hub started from a fresh login
-  with the `kvm` group would inherit access through the group.
-  [KVM diagnostics](evidence/2026-12-02-integration/api36-kvm.txt)
-- The API 35 screenshot tool returned `The device hub could not complete the request`
-  twice. The snapshot helper returned `adb timed out after 30000ms`.
-- The prior Android playback and shell commits listed in the November reports are
-  absent from both repositories and the old worktrees. Lane A rebuilt those pieces
-  from the reports. [Earlier handoff](evidence/2026-12-02-first-launch/README.md)
+- **A GPUI debug build cannot render on `sonora_api36`.** The API 36 image's Vulkan driver
+  (`vulkan.ranchu.so`) takes `SIGSEGV` inside `vkSetDebugUtilsObjectNameEXT`, which `wgpu-hal`
+  calls for every object once `InstanceFlags::DEBUG` is set, as it is in any debug build. The
+  process dies 3.4 s after start, before the first window. Use `sonora_core` (API 35); a fix needs
+  `gpui_wgpu` to read `InstanceFlags::from_env_or_default()` (then `WGPU_DEBUG=0` on Android) or a
+  release build. [Crash analysis](evidence/2026-12-02-api36-vulkan-crash.md)
+- **The screen reader bridge panics with accessibility off.** With gpui-mobile's `a11y` feature
+  on, `accesskit_android` unwraps `requestSendAccessibilityEvent`, which throws
+  `IllegalStateException: Accessibility off` once the device tool's snapshot has switched
+  accessibility off again after querying the delegate; a reader switched off on a device does the
+  same. `android_host` keeps the feature off. The fix belongs to the platform lane.
+  [Crash analysis](evidence/2026-12-02-a11y-access-off/README.md)
+- `agent-device` has no media button, power or working orientation command for a phone emulator:
+  `tv-remote` is refused, so media buttons went untested, and the screen was put off and rotated
+  with `adb shell input keyevent 223`/`224` and `adb emu rotate`.
+- Resolved, kept for the record: the API 36 boot failed twice because `/dev/kvm` lost the
+  `appolon` ACL entry. `/etc/udev/rules.d/99-kvm-appolon.rules` now gives the device to group
+  `appolon`; every process of the user opens it. The API 35 screenshot tool also failed before
+  this session and works now.
+  [Latest KVM diagnostics](evidence/2026-12-02-media-clipboard/README.md#api-36-device)
+- The prior Android playback and shell commits listed in the November reports are absent from both
+  repositories and the old worktrees. Lane A rebuilt those pieces from the reports.
+  [Earlier handoff](evidence/2026-12-02-first-launch/README.md)
 
 ## Unverified
 
-- Document selection, cancellation and import through Android's system picker. Local folder
-  access and document export still need an Android implementation.
-
-- Root view content, touch, scroll, back, sign-in, playback, queue, lyrics, notification
-  controls, screen-off playback, screen reader tree and keyboard on the integrated APK.
-- ARM64 debug build and API 36 runtime.
-- Time to the first Sonora frame. The 664 ms Activity display metric on API 35 includes
-  Android's startup window and precedes GPUI's initialization.
+- API 36 runtime, ARM64 runtime, and every measurement on a device with a GPU. The ARM64 library
+  type-checks and was never run.
+- Headphone and media buttons, resume when audio focus returns, and the pause when Android denies
+  focus. A composing keyboard, the return key's submit action, keyboard insets and the clipboard in
+  both directions.
+- The home-screen widget in the launcher and after process death. Document selection, cancellation
+  and import through Android's system picker. Local folder access and document export still need
+  an Android implementation.
+- The screen reader tree, memory warnings and the lifecycle phases beyond the app surviving them:
+  none of the three produced a visible effect on the emulator.

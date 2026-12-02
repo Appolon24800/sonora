@@ -1,0 +1,9 @@
+# adb shell dumpsys notification --noredact (excerpt)
+    NotificationRecord(0x0a412e4b: pkg=app.sonora user=UserHandle{0} id=21359 tag=null importance=2 key=0|app.sonora|21359|null|10209: Notification(channel=playback shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE|NO_DISMISS color=0x00000000 category=transport actions=3 vis=PUBLIC))
+      uid=10209 userId=0
+      opPkg=app.sonora
+      icon=Icon(typ=RESOURCE pkg=app.sonora id=0x7f040007)
+
+# adb shell dumpsys activity services app.sonora (excerpt)
+  * ServiceRecord{c87d95 u0 app.sonora/.host.PlaybackService c:app.sonora}
+    isForeground=true foregroundId=21359 types=0x00000002 foregroundNoti=Notification(channel=playback shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONGOING_EVENT|ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE|NO_DISMISS color=0x00000000 category=transport actions=3 vis=PUBLIC)

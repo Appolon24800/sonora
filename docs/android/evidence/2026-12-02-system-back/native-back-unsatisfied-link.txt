@@ -1,0 +1,15 @@
+# adb logcat -v threadtime -v monotonic -v usec, excerpt: the first system back press on API 35 (sonora_core) with
+# the debug APK built from 5eb0bcc9, 2026-12-02 08:20 CET. The press reached the Activity's
+# OnBackInvokedCallback and the process died.
+  1606.146434  6377  6377 E MessageQueue-JNI: java.lang.UnsatisfiedLinkError: No implementation found for void app.sonora.host.SonoraActivity.nativeBack$app_debug() (tried Java_app_sonora_host_SonoraActivity_nativeBack_00024app_1debug and Java_app_sonora_host_SonoraActivity_nativeBack_00024app_1debug__) - is the library loaded, e.g. System.loadLibrary?
+  1606.146434  6377  6377 E MessageQueue-JNI: 	at app.sonora.host.SonoraActivity.nativeBack$app_debug(Native Method)
+  1606.146434  6377  6377 E MessageQueue-JNI: 	at app.sonora.host.ActivityBridge.back(SonoraActivity.kt:583)
+  1606.146434  6377  6377 E MessageQueue-JNI: 	at app.sonora.host.SonoraActivity.registerBack$lambda$1(SonoraActivity.kt:172)
+  1606.146434  6377  6377 E MessageQueue-JNI: 	at app.sonora.host.SonoraActivity$$ExternalSyntheticLambda6.onBackInvoked(D8$$SyntheticClass:0)
+FATAL EXCEPTION: main
+java.lang.UnsatisfiedLinkError: No implementation found for void app.sonora.host.SonoraActivity.nativeBack$app_debug() (tried Java_app_sonora_host_SonoraActivity_nativeBack_00024app_1debug and Java_app_sonora_host_SonoraActivity_nativeBack_00024app_1debug__) - is the library loaded, e.g. System.loadLibrary?
+	at app.sonora.host.SonoraActivity.nativeBack$app_debug(Native Method)
+	at app.sonora.host.ActivityBridge.back(SonoraActivity.kt:583)
+	at app.sonora.host.SonoraActivity.registerBack$lambda$1(SonoraActivity.kt:172)
+	at app.sonora.host.SonoraActivity$$ExternalSyntheticLambda6.onBackInvoked(D8$$SyntheticClass:0)
+  1606.173994   617   911 W ActivityTaskManager:   Force finishing activity app.sonora/.host.SonoraActivity
