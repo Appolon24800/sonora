@@ -15,6 +15,7 @@ impl SettingsView {
     /// The General page: how Sonora starts, how its window lives on the desktop, and how its
     /// menus behave. How things look is on the Appearance tab.
     pub(super) fn general_groups(&self) -> Vec<Group> {
+        let platform = host::capabilities();
         vec![
             Group::new("settings-group-startup").rows([
                 Slot::Startup,
@@ -22,7 +23,14 @@ impl SettingsView {
                 Slot::Language,
             ]),
             Group::new("settings-group-window")
-                .rows([Slot::Tray, Slot::TrayIcon, Slot::NowPlayingOnFileOpen])
+                .rows(
+                    platform
+                        .tray
+                        .then_some([Slot::Tray, Slot::TrayIcon])
+                        .into_iter()
+                        .flatten(),
+                )
+                .rows([Slot::NowPlayingOnFileOpen])
                 .rows(taskbar_slots())
                 .rows([Slot::Saver]),
             Group::new("settings-group-context-menus").rows([Slot::AdaptiveMenu]),

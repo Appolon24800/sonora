@@ -9,6 +9,7 @@ use gpui::{AnyElement, App, Div, Entity, Global, Pixels, SharedString, Window, d
 use router::{Destination, SettingsPage};
 use ui::{ActiveTheme as _, Button, Room, Scrollbar, Scroller, effects, heading};
 
+use super::tab_lead;
 use crate::chrome::Chrome;
 
 /// How wide the content column grows at most.
@@ -111,7 +112,7 @@ fn title(
         Destination::Equalizer => (Some(SettingsPage::Sound), "settings-equalizer"),
         Destination::Settings(page) => match page.parent() {
             Some(parent) => (Some(parent), page.key()),
-            None => (None, page.tab().lead().key()),
+            None => (None, tab_lead(page.tab()).key()),
         },
         _ => (None, "nav-settings"),
     };

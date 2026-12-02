@@ -19,9 +19,9 @@ impl SettingsView {
         let failed = self.outputs.read(cx).failure().is_some();
         // with nothing open there is no rate or buffer to show
         let output = match failed {
-            true => vec![Slot::OutputDevice, Slot::OutputFailure],
+            true => vec![Slot::OutputFailure],
             false => {
-                let mut rows = vec![Slot::OutputDevice, Slot::SampleRate];
+                let mut rows = vec![Slot::SampleRate];
                 if match_rate {
                     rows.push(Slot::MatchRate);
                 }
@@ -30,7 +30,13 @@ impl SettingsView {
             }
         };
         vec![
-            Group::new("settings-group-output").rows(output),
+            Group::new("settings-group-output")
+                .rows(
+                    host::capabilities()
+                        .output_picker
+                        .then_some(Slot::OutputDevice),
+                )
+                .rows(output),
             Group::new("settings-equalizer").rows([Slot::Equalizer]),
         ]
     }

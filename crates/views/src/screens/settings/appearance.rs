@@ -36,7 +36,7 @@ impl SettingsView {
     /// The Appearance page: the theme, the icons and corners as cards, then how the interface
     /// reads and moves, and how the window looks on the desktop.
     pub(super) fn appearance_groups(&self) -> Vec<Group> {
-        vec![
+        let mut groups = vec![
             Group::new("settings-theme")
                 .cards(Slot::Theme)
                 .rows([Slot::Adaptive, Slot::CommunityThemes]),
@@ -49,12 +49,17 @@ impl SettingsView {
                 Slot::Pace,
                 Slot::Entries,
             ]),
-            Group::new("settings-group-window").rows(
-                [Slot::Opacity, Slot::Blur]
-                    .into_iter()
-                    .chain(Self::decoration_slots()),
-            ),
-        ]
+        ];
+        if host::capabilities().window_controls {
+            groups.push(
+                Group::new("settings-group-window").rows(
+                    [Slot::Opacity, Slot::Blur]
+                        .into_iter()
+                        .chain(Self::decoration_slots()),
+                ),
+            );
+        }
+        groups
     }
 
     /// The look the theme is drawn from now, with the tint the adaptive theme put on it.

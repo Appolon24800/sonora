@@ -46,6 +46,9 @@ pub(crate) fn attach(
     io: Io,
     cx: &mut App,
 ) {
+    if !host::capabilities().discord_ipc {
+        return;
+    }
     let discord = cx.new(|cx| Discord::new(playback, settings, session, cover, devices, io, cx));
     cx.set_global(Attached { _discord: discord });
 }

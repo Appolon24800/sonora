@@ -75,14 +75,23 @@ const MEMBERS: [Member; 5] = [
 
 impl SettingsView {
     pub(super) fn about_groups(&self) -> Vec<Group> {
-        let itself = state::updates_itself()
-            .then_some([Slot::AutoUpdate, Slot::Channel])
-            .into_iter()
-            .flatten();
+        let platform = host::capabilities();
+        let version = match platform.updater {
+            true => Group::new("settings-group-updates")
+                .rows([Slot::Version, Slot::Updates])
+                .rows(
+                    state::updates_itself()
+                        .then_some([Slot::AutoUpdate, Slot::Channel])
+                        .into_iter()
+                        .flatten(),
+                ),
+            false => Group::untitled().rows([Slot::Version]),
+        };
         vec![
-            Group::new("settings-group-updates")
-                .rows([Slot::Version, Slot::Updates].into_iter().chain(itself)),
-            Group::new("settings-group-project").rows([Slot::Log, Slot::License, Slot::Source]),
+            version,
+            Group::new("settings-group-project")
+                .rows(platform.reveal_in_files.then_some(Slot::Log))
+                .rows([Slot::License, Slot::Source]),
         ]
     }
 
@@ -97,6 +106,10 @@ impl SettingsView {
             ),
             None => state::version().into(),
         };
+        let title = t!("settings-version-title", version = version.as_ref());
+        if !host::capabilities().updater {
+            return Row::new(title, div().into_any_element()).into_any_element();
+        }
         let updates = self.updates.read(cx);
         let checking = updates.checking();
         let status = match (updates.state(), checking) {
@@ -156,12 +169,9 @@ impl SettingsView {
                 this.updates.update(cx, |updates, cx| updates.check(cx));
             }));
 
-        Row::new(
-            t!("settings-version-title", version = version.as_ref()),
-            check.into_any_element(),
-        )
-        .status(status)
-        .into_any_element()
+        Row::new(title, check.into_any_element())
+            .status(status)
+            .into_any_element()
     }
 
     pub(super) fn updates_row(&self, cx: &mut Context<Self>) -> AnyElement {

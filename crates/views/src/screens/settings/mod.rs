@@ -578,6 +578,10 @@ impl SettingsView {
     /// down, and a route to the page already on show keeps the tab where it was scrolled. A
     /// drill-in going back to its tab returns to where the tab was scrolled when it opened.
     pub(crate) fn select(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
+        let page = match page_available(page) {
+            true => page,
+            false => tab_lead(page.tab()),
+        };
         if self.page != page {
             let back = self
                 .drilled_from
@@ -614,7 +618,7 @@ impl SettingsView {
                 {
                     Some(Reveal::Slot(slot))
                 }
-                _ => (back.is_none() && page.parent().is_none() && page != page.tab().lead())
+                _ => (back.is_none() && page.parent().is_none() && page != tab_lead(page.tab()))
                     .then_some(Reveal::Section(page)),
             };
         }
@@ -958,6 +962,7 @@ impl SettingsView {
     fn found(&self, query: &str, cx: &App) -> Vec<(SettingsPage, Slot)> {
         let mut hits: Vec<(u32, SettingsPage, Slot)> = SettingsPage::ALL
             .into_iter()
+            .filter(|&page| page_available(page))
             .flat_map(|page| {
                 self.groups(page, cx)
                     .into_iter()
@@ -1569,7 +1574,7 @@ impl SettingsView {
     fn tab(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let pages = match self.page.parent() {
             Some(_) => vec![self.page],
-            None => self.page.tab().sections().to_vec(),
+            None => tab_pages(self.page.tab()).collect(),
         };
         let parts = pages
             .iter()
@@ -1957,7 +1962,7 @@ impl Render for SettingsView {
                 named: None,
                 trailing: match self.page.parent() {
                     Some(_) => None,
-                    None => self.title_control(self.page.tab().lead(), cx),
+                    None => self.title_control(tab_lead(self.page.tab()), cx),
                 },
             },
         };
@@ -2015,6 +2020,24 @@ impl Render for SettingsView {
             this.child(self.library_modal(cx).into_any_element())
         })
     }
+}
+
+/// Whether this platform can use the feature a settings page controls.
+fn page_available(page: SettingsPage) -> bool {
+    page != SettingsPage::Discord || host::capabilities().discord_ipc
+}
+
+/// The sections a tab can show on this platform.
+fn tab_pages(tab: SettingsTab) -> impl Iterator<Item = SettingsPage> {
+    tab.sections()
+        .iter()
+        .copied()
+        .filter(|&page| page_available(page))
+}
+
+/// The first available section of a tab, which supplies its title and opens at the top.
+fn tab_lead(tab: SettingsTab) -> SettingsPage {
+    tab_pages(tab).next().unwrap_or_else(|| tab.lead())
 }
 
 /// What tells one search result from another, as its element id and across the panel's frames.

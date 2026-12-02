@@ -113,7 +113,7 @@ pub fn commit() -> Option<&'static str> {
 /// Whether this copy of Sonora installs its own updates, which is when a channel can be chosen.
 /// A copy a package manager installed, or a portable one, does not.
 pub fn updates_itself() -> bool {
-    Install::current().updates_itself()
+    host::capabilities().updater && Install::current().updates_itself()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -203,14 +203,17 @@ impl Updates {
                 (true, None) => {}
             }
         });
-        let poll = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(POLL).await;
-                if this.update(cx, |this, cx| this.look(false, cx)).is_err() {
-                    break;
+        let poll = match host::capabilities().updater {
+            true => cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(POLL).await;
+                    if this.update(cx, |this, cx| this.look(false, cx)).is_err() {
+                        break;
+                    }
                 }
-            }
-        });
+            }),
+            false => Task::ready(()),
+        };
         let mut updates = Self {
             state: UpdateState::Quiet,
             settings,
@@ -286,7 +289,7 @@ impl Updates {
     /// Whether this copy can look for updates at all. A nightly a package manager installed
     /// follows the package manager instead.
     pub fn can_check(&self) -> bool {
-        updates_itself() || Channel::running() == Channel::Stable
+        host::capabilities().updater && (updates_itself() || Channel::running() == Channel::Stable)
     }
 
     /// Looks for a newer build now because the listener asked, even with update checks turned
@@ -461,6 +464,9 @@ impl Updates {
     /// background and only shown once it is ready. A look while another runs, or while an
     /// update waits for the next start, does nothing.
     fn look(&mut self, asked: bool, cx: &mut Context<Self>) {
+        if !host::capabilities().updater {
+            return;
+        }
         let channel = match updates_itself() {
             true => self.channel,
             false if Channel::running() == Channel::Stable => Channel::Stable,

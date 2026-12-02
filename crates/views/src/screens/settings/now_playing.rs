@@ -40,7 +40,13 @@ impl SettingsView {
                         .into_iter()
                         .flatten(),
                 ),
-            Group::untitled().rows([Slot::FullscreenControlsAutohide, Slot::OsFullscreen]),
+            Group::untitled()
+                .rows([Slot::FullscreenControlsAutohide])
+                .rows(
+                    host::capabilities()
+                        .window_controls
+                        .then_some(Slot::OsFullscreen),
+                ),
         ]
     }
 
