@@ -146,7 +146,7 @@ def songs_of(album_index):
 
 def answer(endpoint, query):
     """The JSON body of a successful answer, or `None` for an endpoint this server does not know."""
-    if endpoint == "ping.view" or endpoint == "getLicenses":
+    if endpoint in ("ping", "getLicenses"):
         return {}
     if endpoint == "getMusicFolders":
         return {"musicFolders": {"musicFolder": [{"id": 1, "name": "Music"}]}}
@@ -184,8 +184,12 @@ def answer(endpoint, query):
     if endpoint == "getPlaylists":
         return {"playlists": {"playlist": [{"id": "pl-1", "name": "Test Mix", "comment": "every tone once", "owner": USER, "public": False, "songCount": 4, "duration": 4 * SECONDS, "created": "2026-01-01T10:00:00.000Z", "coverArt": "pl-1"}]}}
     if endpoint == "getPlaylist":
-        return {"playlist": {"id": "pl-1", "name": "Test Mix", "comment": "every tone once", "owner": USER, "public": False, "songCount": 4, "duration": 4 * SECONDS, "created": "2026-01-01T10:00:00.000Z", "coverArt": "pl-1", "song": [song("s-0-0", 0, 0), song("s-1-1", 1, 1), song("s-2-2", 2, 2), song("s-3-3", 3, 3)]}}
-    if endpoint == "getLyrics" or endpoint == "getLyricsBySongId":
+        playlist = answer("getPlaylists", query)["playlists"]["playlist"][0]
+        playlist["entry"] = [song(f"s-{n}-{n}", n, n) for n in range(len(ALBUMS))]
+        return {"playlist": playlist}
+    if endpoint == "getLyrics":
+        return {"lyrics": {"artist": ARTISTS[0], "title": SONGS[0], "value": "A tone begins\nand goes on"}}
+    if endpoint == "getLyricsBySongId":
         return {"lyricsList": {"structuredLyrics": [{"lang": "en", "synced": True, "displayArtist": ARTISTS[0], "displayTitle": SONGS[0], "line": [{"start": 0, "value": "A tone begins"}, {"start": 10000, "value": "and goes on"}]}]}}
     if endpoint in ("scrobble", "star", "unstar", "star2", "unstar2", "setRating"):
         return {}
@@ -193,7 +197,11 @@ def answer(endpoint, query):
 
 
 def failed(code, message):
-    return {"subsonic-response": {"status": "failed", "version": VERSION, "code": code, "message": message}}
+    return {"subsonic-response": {
+        "status": "failed",
+        "version": VERSION,
+        "error": {"code": code, "message": message},
+    }}
 
 
 def authenticated(query):
@@ -229,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_bytes(b"<html><body>mock subsonic</body></html>", "text/html")
         if not parsed.path.startswith("/rest/"):
             return self.send_bytes(json.dumps(failed(0, "not here")).encode(), "application/json")
-        endpoint = parsed.path[len("/rest/"):]
+        endpoint = parsed.path[len("/rest/"):].removesuffix(".view")
         query = parse_qs(parsed.query)
         if not authenticated(query):
             return self.send_bytes(json.dumps(failed(40, "Wrong username or password")).encode(), "application/json")
@@ -248,12 +256,15 @@ class Handler(BaseHTTPRequestHandler):
         if body is None:
             with LOG:
                 sys.stderr.write("UNKNOWN %s %s\n" % (endpoint, parsed.query))
-            body = failed(0, "not implemented by the test server")
+            return self.send_bytes(
+                json.dumps(failed(0, "not implemented by the test server")).encode(),
+                "application/json",
+            )
         payload = {"subsonic-response": dict(body, status="ok", version=VERSION, type="sonora-test", serverVersion=VERSION, openSubsonic=True)}
         self.send_bytes(json.dumps(payload).encode(), "application/json")
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"mock subsonic on port {PORT}, account {USER}/{PASSWORD}", flush=True)
     server.serve_forever()
