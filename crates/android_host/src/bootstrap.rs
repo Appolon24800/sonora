@@ -4,15 +4,18 @@ mod jvm;
 mod paths;
 mod roots;
 
-use std::ffi::{OsStr, c_void};
+use std::ffi::OsStr;
 use std::fmt::Arguments;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use android_logger::{AndroidLogger, Config};
+use jni::Env;
+use jni::JavaVM;
 use jni::errors::Result;
-use jni::objects::JObject;
-use jni::{Env, EnvUnowned, JValue, jni_sig, jni_str};
+use jni::objects::{JClass, JObject};
+use jni::refs::{Global, LoaderContext};
+use jni::strings::JNIStr;
 use log::{Level, LevelFilter, Log as _, Record};
 
 use paths::Folders;
@@ -32,62 +35,48 @@ static EARLY: LazyLock<AndroidLogger> = LazyLock::new(|| {
     )
 });
 
-/// Prepares the process. Runs on the thread that called `nativeStart`, before `gpui-main` exists.
-/// A step that fails is logged and the rest still run, so one failure cannot take down the others.
-///
-/// # Safety
-/// `env` and `context` must be the live JNI environment and application context of that call.
-pub(crate) unsafe fn prepare(env: *mut c_void, context: *mut c_void) {
+/// The application context outlives each Activity. The NDK stores its raw JNI reference.
+static CONTEXT: OnceLock<Global<JObject<'static>>> = OnceLock::new();
+
+/// Prepares the process before GPUI starts. Reading the system certificates runs on a worker so
+/// Android can finish creating the application on its main thread.
+pub(crate) fn prepare(vm: JavaVM, context: Global<JObject<'static>>) {
     catch_panics();
-    // SAFETY: the caller passes the live environment of this native call.
-    let mut unowned = unsafe { EnvUnowned::from_raw(env.cast()) };
-    // A panic is logged by the hook above and stops here instead of unwinding into the JVM.
-    let _ = unowned
-        .with_env(|env| -> Result<()> {
-            let raw = context.cast();
-            // SAFETY: `context` is a live local reference for the length of this native call.
-            let context = unsafe { JObject::from_raw(env, raw) };
-
-            let folders = step(env, "cannot read the app folders", |env| {
-                jvm::private_folders(env, &context)
-            })
-            .map(|(files, cache)| Folders::inside(&files, &cache));
-            if let Some(folders) = &folders {
-                use_folders(folders);
-            }
-            trust_system_roots(env, folders.as_ref());
-
-            step(env, "cannot initialize ndk_context", |env| {
-                let vm = env.get_java_vm()?;
-                // The context stays valid for the life of the process, so this reference is
-                // never released.
-                let global = env.new_global_ref(&context)?.into_raw();
-                // SAFETY: `Once` in `start` makes this the only call, and both pointers stay valid
-                // until the process ends.
-                unsafe {
-                    ndk_context::initialize_android_context(vm.get_raw().cast(), global.cast())
-                };
-                Ok(())
-            });
-            step(env, "cannot initialize the certificate verifier", |env| {
-                // SAFETY: the same live local reference as above.
-                let context = unsafe { JObject::from_raw(env, raw) };
-                rustls_platform_verifier::android::init_with_env(env, context)
-            });
-            step(env, "cannot reach the media host", |env| {
-                // SAFETY: the same live local reference as above.
-                let context = unsafe { JObject::from_raw(env, raw) };
-                env.call_static_method(
-                    jni_str!("app/sonora/host/MediaHost"),
-                    jni_str!("attach"),
-                    jni_sig!("(Landroid/content/Context;)V"),
-                    &[JValue::Object(&context)],
-                )?;
-                Ok(())
-            });
-            Ok(())
+    let context = CONTEXT.get_or_init(|| context).as_ref();
+    // SAFETY: `Once` in `start` makes this the only call. CONTEXT retains the global reference
+    // and Android retains the JVM until the process exits.
+    unsafe {
+        ndk_context::initialize_android_context(vm.get_raw().cast(), context.as_raw().cast());
+    }
+    let prepared = vm.attach_current_thread(|env| -> Result<()> {
+        let folders = step(env, "cannot read the app folders", |env| {
+            jvm::private_folders(env, context)
         })
-        .into_outcome();
+        .map(|(files, cache)| Folders::inside(&files, &cache));
+        if let Some(folders) = &folders {
+            use_folders(folders);
+        }
+        trust_system_roots(env, folders.as_ref());
+        step(env, "cannot initialize the certificate verifier", |env| {
+            let context = env.new_local_ref(context)?;
+            rustls_platform_verifier::android::init_with_env(env, context)
+        });
+        Ok(())
+    });
+    if let Err(error) = prepared {
+        early(
+            Level::Error,
+            format_args!("android: cannot attach the preparing thread: {error}"),
+        );
+    }
+}
+
+/// Loads an app class from a native thread, where JNI's `FindClass` uses the system class loader.
+pub(crate) fn app_class<'local>(env: &mut Env<'local>, name: &JNIStr) -> Result<JClass<'local>> {
+    let context = CONTEXT
+        .get()
+        .ok_or(jni::errors::Error::NullPtr("the application context"))?;
+    LoaderContext::FromObject(context.as_ref()).load_class(env, name, true)
 }
 
 /// Sends a panic to logcat for as long as the app's logger is not installed. Android discards
@@ -186,7 +175,7 @@ fn set(name: &str, value: Option<&Path>) {
 }
 
 /// Writes one line to logcat without going through the global logger.
-fn early(level: Level, message: Arguments) {
+pub(crate) fn early(level: Level, message: Arguments) {
     EARLY.log(
         &Record::builder()
             .args(message)

@@ -2915,7 +2915,7 @@ dependencies = [
 [[package]]
 name = "gpui-mobile"
 version = "0.1.0"
-source = "git+https://github.com/Appolon24800/gpui-mobile?branch=sonora%2Fandroid#d15749b8af02c008ff6faa9f9e598cbf2f09f329"
+source = "git+https://github.com/Appolon24800/gpui-mobile?branch=sonora%2Fandroid#9768b56b39cda5bb753cc03413204617fb532c20"
 dependencies = [
  "android-activity",
  "android_logger",

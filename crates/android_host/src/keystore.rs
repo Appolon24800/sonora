@@ -48,7 +48,7 @@ impl host::Credentials for Keystore {
 fn kotlin(method: &jni::strings::JNIStr, bytes: &[u8]) -> Result<Vec<u8>> {
     let answer = gpui_jni::with_env(|env| {
         let mut run = || -> jni::errors::Result<Option<Vec<u8>>> {
-            let class = env.find_class(jni_str!("app/sonora/host/KeystoreHost"))?;
+            let class = crate::bootstrap::app_class(env, jni_str!("app.sonora.host.KeystoreHost"))?;
             let array = env.byte_array_from_slice(bytes)?;
             let answer = env
                 .call_static_method(

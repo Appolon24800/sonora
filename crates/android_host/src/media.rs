@@ -24,7 +24,7 @@ pub(super) fn host() -> Arc<dyn host::MediaHost> {
 impl host::MediaHost for Media {
     fn publish(&self, now_playing: NowPlaying) {
         let published = java(|env| {
-            let class = env.find_class(jni_str!("app/sonora/host/MediaHost"))?;
+            let class = crate::bootstrap::app_class(env, jni_str!("app.sonora.host.MediaHost"))?;
             let title = env.new_string(now_playing.title)?;
             let artists = env.new_string(now_playing.artists.join(", "))?;
             let album = env.new_string(now_playing.album.unwrap_or_default())?;
@@ -58,7 +58,7 @@ impl host::MediaHost for Media {
 
     fn playback(&self, state: MediaState) {
         let published = java(|env| {
-            let class = env.find_class(jni_str!("app/sonora/host/MediaHost"))?;
+            let class = crate::bootstrap::app_class(env, jni_str!("app.sonora.host.MediaHost"))?;
             let position = i64::try_from(state.position.as_millis()).unwrap_or(i64::MAX);
             env.call_static_method(
                 &class,
@@ -82,7 +82,7 @@ impl host::MediaHost for Media {
 
     fn stop(&self) {
         if let Err(error) = java(|env| {
-            let class = env.find_class(jni_str!("app/sonora/host/MediaHost"))?;
+            let class = crate::bootstrap::app_class(env, jni_str!("app.sonora.host.MediaHost"))?;
             env.call_static_method(&class, jni_str!("stop"), jni_sig!("()V"), &[])?
                 .v()?;
             Ok(())

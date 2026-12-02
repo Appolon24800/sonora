@@ -32,9 +32,9 @@ internal object MediaHost {
     private var state: PlaybackStateCompat? = null
     private var playing = false
 
-    /** Called from `nativeStart` with the process, which outlives every Activity. */
-    fun attach(context: Context) {
-        app = context.applicationContext as Application
+    /** Keeps the application context for the media service. */
+    fun attach(application: Application) {
+        app = application
     }
 
     @JvmStatic

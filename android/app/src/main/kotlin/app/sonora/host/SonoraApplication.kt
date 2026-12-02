@@ -6,6 +6,7 @@ import android.app.Application
 class SonoraApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        MediaHost.attach(this)
         NativeBridge.nativeStart(this)
     }
 }

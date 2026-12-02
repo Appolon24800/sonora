@@ -19,6 +19,7 @@ use std::sync::Once;
 
 use gpui::{App, AssetSource};
 use gpui_mobile::android::host;
+use jni::{EnvUnowned, objects::JObject, refs::Global};
 
 pub use lifecycle::{apply_insets, leave, on_back, on_open_urls};
 
@@ -50,9 +51,14 @@ macro_rules! entry {
     };
 }
 
-/// Prepares the process, then starts GPUI's thread, which runs `launch` once a surface exists.
-/// Runs once per process, so a recreated Activity changes nothing.
-///
+/// The entry `android-activity` links against and would call from `ANativeActivity_onCreate`. This
+/// app is host-driven and never loads through a `NativeActivity`, but the symbol has to exist for
+/// the library to load at all, so it does nothing.
+#[unsafe(no_mangle)]
+extern "C" fn android_main(_app: *mut c_void) {}
+
+/// Prepares the process on a worker thread before starting GPUI. The host queues surface and
+/// lifecycle events that arrive during preparation.
 /// # Safety
 /// `env` and `context` must be the live JNI environment and application context of this call.
 pub unsafe fn start(
@@ -62,9 +68,53 @@ pub unsafe fn start(
     launch: fn() -> Launch,
 ) {
     STARTED.call_once(|| {
-        // SAFETY: the caller upholds this for the length of the call.
-        unsafe { bootstrap::prepare(env, context) };
-        services::install();
-        host::start_with_assets(assets, launch());
+        // SAFETY: the caller passes the live JNI references for this call.
+        let kept = unsafe { keep(env.cast(), context.cast()) };
+        let (vm, context) = match kept {
+            Ok(kept) => kept,
+            Err(error) => {
+                bootstrap::early(
+                    log::Level::Error,
+                    format_args!("android: cannot keep the application context: {error}"),
+                );
+                return;
+            }
+        };
+        if let Err(error) = std::thread::Builder::new()
+            .name("sonora-prepare".into())
+            .spawn(move || {
+                bootstrap::prepare(vm, context);
+                services::install();
+                host::start_with_assets(assets, launch());
+            })
+        {
+            bootstrap::early(
+                log::Level::Error,
+                format_args!("android: cannot start the preparing thread: {error}"),
+            );
+        }
     });
+}
+
+/// Keeps the VM and a global reference to the context for the thread that prepares the process.
+///
+/// # Safety
+/// `env` and `context` must be the live JNI environment and context of the current native call.
+unsafe fn keep(
+    env: *mut jni::sys::JNIEnv,
+    context: jni::sys::jobject,
+) -> Result<(jni::JavaVM, Global<JObject<'static>>), String> {
+    use jni::errors::LogErrorAndDefault;
+    let mut kept = None;
+    // SAFETY: the caller passes the live environment of this native call.
+    let mut unowned = unsafe { EnvUnowned::from_raw(env) };
+    unowned
+        .with_env(|env| -> jni::errors::Result<()> {
+            // SAFETY: `context` is a live local reference for the length of this native call.
+            let context = unsafe { JObject::from_raw(env, context) };
+            kept = Some((env.get_java_vm()?, env.new_global_ref(&context)?));
+            Ok(())
+        })
+        .resolve::<LogErrorAndDefault>();
+    kept.ok_or_else(|| "the JNI call failed".to_owned())
 }
