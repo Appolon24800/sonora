@@ -34,6 +34,7 @@ internal object MediaHost {
     /** Keeps the application context for the media service. */
     fun attach(application: Application) {
         app = application
+        main.post { refreshWidget(application) }
     }
 
     @JvmStatic
@@ -49,6 +50,7 @@ internal object MediaHost {
             // Only a file the cover cache holds can be shown; a link is still being fetched.
             artworkPath = artwork?.takeIf { it.startsWith("/") }
             service()?.show(track, artworkPath)
+            app?.let(::refreshWidget)
         }
     }
 
@@ -74,9 +76,11 @@ internal object MediaHost {
                 )
                 .setActions(actions)
                 .build()
+            val controlsChanged = state?.state != playback.state || state?.actions != actions
             state = playback
             val service = service()
             if (service != null) service.playback(playback) else if (playing) start()
+            if (controlsChanged) app?.let(::refreshWidget)
         }
     }
 
@@ -86,6 +90,7 @@ internal object MediaHost {
         main.post {
             state = null
             service()?.stopped()
+            app?.let(::refreshWidget)
         }
     }
 
@@ -123,14 +128,19 @@ internal object MediaHost {
 
     fun notification(): Int = NOTIFICATION
 
-    /** Opens the player from the notification. */
-    fun open(created: PlaybackService): PendingIntent =
+    /** Opens Sonora from the notification or widget. */
+    fun open(context: Context): PendingIntent =
         PendingIntent.getActivity(
-            created,
+            context,
             0,
-            Intent(created, SonoraActivity::class.java),
+            Intent(context, SonoraActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+
+    /** Refreshes the widget with the last metadata and transport state the player published. */
+    fun refreshWidget(context: Context) {
+        MediaWidget.update(context, metadata, state)
+    }
 
     private fun service(): PlaybackService? = service?.get()
 

@@ -10,6 +10,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Sonora uses its own Android launcher icon and adapts to themed icons.
+- Add the Sonora home-screen widget to see the current track and control playback.
 
 ### Fixed
 
