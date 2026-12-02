@@ -76,8 +76,12 @@ pub(crate) fn bundle<'a>(certificates: impl IntoIterator<Item = &'a [u8]>) -> St
     out
 }
 
-/// Replaces `path` in one step, so a process killed midway leaves the previous file whole.
+/// Keeps an identical bundle in place. Otherwise replaces it in one step, so a process killed
+/// midway leaves the previous file whole.
 pub(crate) fn write(path: &Path, text: &str) -> io::Result<()> {
+    if matches!(fs::read(path), Ok(existing) if existing == text.as_bytes()) {
+        return Ok(());
+    }
     let partial = path.with_extension("partial");
     let mut file = OpenOptions::new()
         .write(true)
