@@ -8,9 +8,10 @@ use std::ops::{Range, RangeInclusive};
 use gpui::prelude::*;
 use gpui::{
     AbsoluteLength, AnyElement, App, Context, Corners, Div, DragMoveEvent, Empty, Entity,
-    EventEmitter, FocusHandle, Focusable, FontWeight, Global, Interactivity, MouseButton,
-    MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollHandle, SharedString, Stateful,
-    StyleRefinement, TextAlign, Window, actions, div, point, px, rems, svg,
+    EventEmitter, FocusHandle, Focusable, FontWeight, Global, HitboxBehavior, Interactivity,
+    LongPressEvent, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollHandle,
+    SharedString, Stateful, StyleRefinement, TextAlign, TouchPhase, Window, actions, canvas, div,
+    point, px, rems, svg,
 };
 
 use i18n::t;
@@ -1179,10 +1180,44 @@ impl<S: TableSource> TableState<S> {
         let Some(row) = self.delegate.selected else {
             return;
         };
-        let Some(display) = self.delegate.display_of(row) else {
+        self.activate_row(row, cx);
+    }
+
+    /// Activates a source row at its current position in the table.
+    fn activate_row(&self, row: usize, cx: &mut Context<Self>) {
+        if let Some(display) = self.delegate.display_of(row) {
+            cx.emit(TableEvent::Activated(display));
+        }
+    }
+
+    /// Opens the same row menu for a right click and a touch hold.
+    fn open_row_menu(
+        &mut self,
+        row: usize,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.delegate.holds(row) {
+            self.delegate.pick(row, false, false);
+        }
+        let rows = self.delegate.picked();
+        let visible = self.delegate.visible();
+        if self
+            .delegate
+            .source
+            .context_menu(&rows, &visible, cx)
+            .is_none()
+        {
             return;
-        };
-        cx.emit(TableEvent::Activated(display));
+        }
+        self.delegate.source.context_menu_will_open(&rows, cx);
+        window.focus(&self.focus, cx);
+        window.prevent_default();
+        cx.stop_propagation();
+        self.column_menu = None;
+        self.context_menu = Some(OpenMenu::new(rows, at, &self.delegate.source, cx));
+        cx.notify();
     }
 
     fn fire_remove(&mut self, cx: &mut Context<Self>) {
@@ -1897,6 +1932,7 @@ impl<S: TableSource> TableState<S> {
                 let selected = marked.contains(&row);
                 let playing = self.delegate.source.playing(row, cx);
                 let stacked = self.delegate.stacked();
+                let tip = self.delegate.source.tip(row, cx);
                 let cells: Vec<AnyElement> = (0..self.delegate.columns.len())
                     .map(|ix| {
                         let column = &self.delegate.columns[ix];
@@ -1943,7 +1979,9 @@ impl<S: TableSource> TableState<S> {
                     })
                     .when(playing, |this| this.bg(theme.muted))
                     .when(selected, |this| this.bg(theme.table_active))
-                    .when(!selected, |this| this.glow(theme.table_hover, window, cx))
+                    .when(!selected && !window.last_input_was_touch(), |this| {
+                        this.glow(theme.table_hover, window, cx)
+                    })
                     .when_some(self.delegate.source.pin(row, cx), |this, pin| match moves {
                         RowMoves::Off => this.pin(pin),
                         // Rows only move in the source's order, where a displayed row is its
@@ -1959,12 +1997,14 @@ impl<S: TableSource> TableState<S> {
                                 this.land(dragged, display, cx)
                             })),
                     })
-                    .when_some(self.delegate.source.tip(row, cx), |this, text| {
-                        this.tip_label(text, Perch::Follow)
-                    })
+                    .when(tip.is_none(), |this| this.child(row_hold(row, cx)))
+                    .when_some(tip, |this, text| this.tip_label(text, Perch::Follow))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            if window.last_input_was_touch() {
+                                return;
+                            }
                             window.focus(&this.focus.clone(), cx);
                             this.delegate.pick(
                                 row,
@@ -1977,33 +2017,21 @@ impl<S: TableSource> TableState<S> {
                             cx.notify();
                         }),
                     )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if window.last_input_was_touch() {
+                            this.activate_row(row, cx);
+                        }
+                    }))
+                    .on_a11y_action(gpui::accesskit::Action::Click, {
+                        let table = cx.weak_entity();
+                        move |_, _, cx| {
+                            table.update(cx, |this, cx| this.activate_row(row, cx)).ok();
+                        }
+                    })
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            if !this.delegate.holds(row) {
-                                this.delegate.pick(row, false, false);
-                            }
-                            let rows = this.delegate.picked();
-                            let visible = this.delegate.visible();
-                            if this
-                                .delegate
-                                .source
-                                .context_menu(&rows, &visible, cx)
-                                .is_some()
-                            {
-                                this.delegate.source.context_menu_will_open(&rows, cx);
-                                window.focus(&this.focus.clone(), cx);
-                                window.prevent_default();
-                                cx.stop_propagation();
-                                this.column_menu = None;
-                                this.context_menu = Some(OpenMenu::new(
-                                    rows,
-                                    event.position,
-                                    &this.delegate.source,
-                                    cx,
-                                ));
-                                cx.notify();
-                            }
+                            this.open_row_menu(row, event.position, window, cx);
                         }),
                     )
                     .children(cells)
@@ -2136,6 +2164,32 @@ impl<S: TableSource> TableState<S> {
         }
         Prefetch::new(cells)
     }
+}
+
+/// Claims a recognized hold before GPUI can turn its release into a tap.
+fn row_hold<S: TableSource>(row: usize, cx: &Context<TableState<S>>) -> impl IntoElement {
+    let table = cx.weak_entity();
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+                if phase.bubble()
+                    && event.phase == TouchPhase::Started
+                    && !window.default_prevented()
+                    && hitbox.is_hovered_at(event.start_position, window)
+                {
+                    window.prevent_default();
+                    table
+                        .update(cx, |this, cx| {
+                            this.open_row_menu(row, event.start_position, window, cx);
+                        })
+                        .ok();
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 fn resize_handle<S: TableSource>(

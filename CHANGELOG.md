@@ -20,6 +20,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Copy and paste text between Sonora and other Android apps.
 - Android adjusts the player and sidebars to fit around display cutouts and the keyboard.
 - Android Settings hides controls for the desktop tray, window, updater, audio device picker and Discord.
+- Tap a song once to play it on Android.
 
 ## [0.51.1] - 2026-12-01
 
