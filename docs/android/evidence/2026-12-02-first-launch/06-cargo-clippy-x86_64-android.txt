@@ -1,0 +1,18 @@
+warning: redundant clone
+   --> crates/sonora/src/lib.rs:289:25
+    |
+289 |         sender.send(args.clone()).ok();
+    |                         ^^^^^^^^ help: remove this
+    |
+note: this value is dropped without further use
+   --> crates/sonora/src/lib.rs:289:21
+    |
+289 |         sender.send(args.clone()).ok();
+    |                     ^^^^
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#redundant_clone
+    = note: requested on the command line with `-W clippy::redundant-clone`
+
+warning: `sonora` (lib) generated 1 warning (run `cargo clippy --fix --lib -p sonora -- ` to apply 1 suggestion)
+warning: `sonora` (lib test) generated 1 warning (1 duplicate)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 20.70s
+exit 0

@@ -1,0 +1,24 @@
+12-01 23:58:53.645  3780  3780 D nativeloader: Load /data/app/~~F6NQB6CNqwJ8PCwrcMNGOg==/app.sonora-_O5PdF7my8sgpjEoCZaW_g==/base.apk!/lib/x86_64/libsonora.so using ns clns-7 from class loader (caller=/data/app/~~F6NQB6C
+12-01 23:58:53.659  3780  3780 D AndroidRuntime: Shutting down VM
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: FATAL EXCEPTION: main
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: Process: app.sonora, PID: 3780
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: java.lang.UnsatisfiedLinkError: dlopen failed: cannot locate symbol "android_main" referenced by "/data/app/~~F6NQB6CNqwJ8PCwrcMNGOg==/app.sonora-_O5PdF7my8sgpjEoCZaW_g==/
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at java.lang.Runtime.loadLibrary0(Runtime.java:1081)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at java.lang.Runtime.loadLibrary0(Runtime.java:1003)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at java.lang.System.loadLibrary(System.java:1765)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at app.sonora.host.NativeBridge.<clinit>(NativeBridge.kt:8)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at app.sonora.host.SonoraApplication.onCreate(SonoraApplication.kt:9)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at android.app.Instrumentation.callApplicationOnCreate(Instrumentation.java:1386)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at android.app.ActivityThread.handleBindApplication(ActivityThread.java:7504)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at android.app.ActivityThread.-$$Nest$mhandleBindApplication(Unknown Source:0)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2416)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at android.os.Handler.dispatchMessage(Handler.java:107)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at android.os.Looper.loopOnce(Looper.java:232)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at android.os.Looper.loop(Looper.java:317)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at android.app.ActivityThread.main(ActivityThread.java:8705)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at java.lang.reflect.Method.invoke(Native Method)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:580)
+12-01 23:58:53.748  3780  3780 E AndroidRuntime: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:886)
+12-01 23:59:05.465   636  3842 E ActivityManager: Reason: Process ProcessRecord{d5750c1 3724:com.google.android.gms/u0a143} failed to complete startup
+12-01 23:59:08.478   636  3842 E ActivityManager: Reason: Process ProcessRecord{8ac37c5 3707:com.android.phone/1001} failed to complete startup
+12-01 23:59:16.592   636  3899 E ActivityManager: Reason: Process ProcessRecord{c778a3f 3783:com.google.android.gms.persistent/u0a143} failed to complete startup

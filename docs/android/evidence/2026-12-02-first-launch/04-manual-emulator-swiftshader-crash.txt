@@ -1,0 +1,4 @@
+../../third_party/SwiftShader/src/Vulkan/VkPhysicalDevice.cpp:649 WARNING: UNSUPPORTED: curExtension->sType: 1000437000
+INFO         | Created VkDevice:0x5fa7dc20a010 for application:'wgpu' instance:0x5fa7e7ad6000. ASTC emulation:on CPU decoding:off. Protected memory:off
+SPIR-V ERROR: 0:0 Invalid source language operand: 10
+SPIR-V WARNING: 0:0 Invalid source language operand: 10

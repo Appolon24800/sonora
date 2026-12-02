@@ -1,0 +1,8 @@
+  Could not run `PKG_CONFIG_ALLOW_SYSTEM_LIBS=1 PKG_CONFIG_ALLOW_SYSTEM_CFLAGS=1 pkg-config --libs --cflags alsa`
+error: failed to run custom build command for `alsa-sys v0.4.0`
+  If you've already installed it, ensure the pkg-config command is one of the
+  Most likely, you need to install a pkg-config package for your OS.
+  or `pkg install pkg-config`, or `apk add pkgconfig` depending on your distribution.
+  process didn't exit successfully: `/home/appolon/android-port/target/sonora/debug/build/alsa-sys/420c6473113bd754/out/build_script_build` (exit status: 101)
+  that require pkg-config.
+  then check documentation of the alsa-sys crate for an option to

@@ -1,0 +1,12 @@
+12-02 01:04:27.833  4265  4278 E sonora  : android_host::bootstrap: android: cannot reach the media host: failed to resolve Java class 'app/sonora/host/MediaHost' (class not found or linkage error)
+12-02 01:04:28.282  4265  4279 I gpui-android: gpui_mobile::android::window: AndroidWindow::new — 1080×2400 scale=2.6
+12-02 01:04:29.984  4265  4279 I gpui-android: gpui_wgpu::wgpu_context: Found 2 GPU adapter(s):
+12-02 01:04:29.984  4265  4279 I gpui-android: gpui_wgpu::wgpu_context:   - llvmpipe (LLVM 21.0.0, 256 bits) (vendor=0x10005, device=0x0000, backend=Vulkan, type=Cpu)
+12-02 01:04:29.985  4265  4279 I gpui-android: gpui_wgpu::wgpu_context:   - Android Emulator OpenGL ES Translator (Google SwiftShader) (vendor=0x0000, device=0x0000, backend=Gl, type=Cpu)
+12-02 01:04:29.985  4265  4279 I gpui-android: gpui_wgpu::wgpu_context: Testing adapter: llvmpipe (LLVM 21.0.0, 256 bits) (Vulkan)...
+12-02 01:04:32.339  4265  4279 I gpui-android: gpui_wgpu::wgpu_context: Selected GPU (passed configuration test): llvmpipe (LLVM 21.0.0, 256 bits) (Vulkan)
+12-02 01:04:32.340  4265  4279 I gpui-android: gpui_wgpu::wgpu_context: Selected GPU adapter: "llvmpipe (LLVM 21.0.0, 256 bits)" (Vulkan)
+12-02 01:04:35.624  4265  4282 F app.sonora: runtime.cc:708]   native: #05 pc 000f3352  /system/lib64/libandroid_runtime.so (android::AndroidRuntime::javaThreadShell+146) (BuildId: 74e467b22a4c3107eac51948743c9977)
+12-02 01:04:41.465  4427  4427 F DEBUG   : Cmdline: app.sonora
+12-02 01:04:41.465  4427  4427 F DEBUG   : signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------
+12-02 01:04:41.466  4427  4427 F DEBUG   : Abort message: 'JNI DETECTED ERROR IN APPLICATION: JNI ERROR (app bug): jobject is an invalid global reference: 0x2dc6 (deleted reference at index 366)

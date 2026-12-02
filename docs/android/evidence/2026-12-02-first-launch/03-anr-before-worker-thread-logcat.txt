@@ -1,0 +1,13 @@
+12-02 00:03:31.199   636  4810 E ActivityManager: Reason: Process ProcessRecord{248a91f 4734:com.google.android.gms/u0a143} failed to complete startup
+12-02 00:03:38.066   636  4861 E ActivityManager: Reason: Process ProcessRecord{a861cf7 4752:com.android.phone/1001} failed to complete startup
+12-02 00:03:48.558  4903  4903 D nativeloader: Load /data/app/~~GdxsSQDmTs_x4uFngXY34Q==/app.sonora-Cum3ke2P_wBW8Xh3Oym7yw==/base.apk!/lib/x86_64/libsonora.so using ns clns-7 from class loader (caller
+12-02 00:03:50.808   636  4942 E ActivityManager: Reason: Process ProcessRecord{ae8a476 4778:com.google.android.gms.persistent/u0a143} failed to complete startup
+12-02 00:04:00.525   636  4977 E ActivityManager: Reason: Process ProcessRecord{a92c233 4866:com.google.android.settings.intelligence/u0a140} failed to complete startup
+12-02 00:04:01.942   636  4977 E ActivityManager: ANR in app.sonora
+12-02 00:04:01.942   636  4977 E ActivityManager: Reason: Process ProcessRecord{85abab2 4903:app.sonora/u0a209} failed to complete startup
+12-02 00:04:10.768   636  5016 E ActivityManager: Reason: Process ProcessRecord{a861cf7 4921:com.android.phone/1001} failed to complete startup
+12-02 00:04:25.385   636  5061 E ActivityManager: Reason: Process ProcessRecord{7adf594 4980:com.google.android.settings.intelligence/u0a140} failed to complete startup
+12-02 00:04:39.835   636  5147 E ActivityManager: Reason: Process ProcessRecord{a861cf7 5024:com.android.phone/1001} failed to complete startup
+12-02 00:04:54.357   636  5214 E ActivityManager: Reason: Process ProcessRecord{52ff7ac 5094:com.google.android.settings.intelligence/u0a140} failed to complete startup
+12-02 00:04:56.142   636  5218 E ActivityManager: Reason: Process ProcessRecord{377b607 5093:com.google.android.gms.persistent/u0a143} failed to complete startup
+12-02 00:05:03.764   636  5233 E ActivityManager: Reason: Process ProcessRecord{a861cf7 5159:com.android.phone/1001} failed to complete startup

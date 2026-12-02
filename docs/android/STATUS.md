@@ -1,60 +1,71 @@
 # Sonora on mobile: status
 
-Updated 2026-12-02 by Lane A (application). Updated at the end of every work session.
+Updated 2026-12-02 01:15 CET by the 22:20 Lane A run, on handing the checkout to the 01:00 Lane A
+run, which was still editing `crates/android_host` and `android/` at that moment.
 
 ## Done
 
-- Branch `android/mobile` carries the application side of the port onto `upstream/main`
-  `4159e754`: `crates/host` (capabilities, `open_url`, media, audio focus, files, credentials),
-  `crates/android_host` rewritten against gpui-mobile's host-driven entry point
-  (`gpui_mobile::android::host`), the Kotlin host under `android/` on a plain `Activity` with a
-  `SurfaceView`, `scripts/android.py`, and the `open::` calls replaced by `host::open_url`.
-- `sonora/src/main.rs` became a binary over `sonora::run()` in a new `sonora/src/lib.rs`; on
-  Android `NativeBridge.nativeStart` starts GPUI's thread through `android_host::entry!`.
-- gpui-mobile `sonora/android` `d15749b` is a git dependency, default features off. No `[patch]`.
-- The vault's master key is sealed with AES-GCM under an Android Keystore key
-  (`android_host::keystore`, `KeystoreHost.kt`) through a new `host::Credentials` seam.
-- System back: `views::system_back` closes what Escape closes, steps back through history, and
-  at the root moves the task to the background (`android_host::leave`).
+- Branch `android/mobile` carries the application side onto `upstream/main` `4159e754` (commits
+  `0d29ba7b` to `aba44f15`): `crates/host` (capabilities, `open_url`, media, credentials seams),
+  `crates/android_host` on gpui-mobile's host-driven entry point, the Kotlin host under `android/`
+  (plain `Activity` with a `SurfaceView`, input proxy, insets, Keystore, `PlaybackService` with
+  `MediaSessionCompat`, notification, audio focus and wake lock), `scripts/android.py`,
+  `scripts/android-testserver.py` (a made-up Subsonic server), and `open::` replaced by
+  `host::open_url` everywhere.
+- `sonora/src/main.rs` is a binary over `sonora::run()` in `sonora/src/lib.rs`; on Android
+  `NativeBridge.nativeStart` starts GPUI's thread through `android_host::entry!`.
+- gpui-mobile `sonora/android` is a git dependency with default features off. No `[patch]`.
+- `state/src/remote` publishes to the Android media session through `host::MediaHost` and answers
+  focus loss, focus return and headphone loss; the vault's master key is sealed with AES-GCM under
+  an Android Keystore key through `host::Credentials`.
+- `views::Root` pads its page by `window.insets()`; `views::system_back` closes what Escape
+  closes, steps back through history, and at the root moves the task to the background; the
+  title bar hides Sonora's window controls when `host::capabilities().window_controls` is false.
 - Contract entries under "Needed by application" in [PLATFORM-CONTRACT.md](PLATFORM-CONTRACT.md).
-- Type-checked for `x86_64-linux-android`: `android_host` (observed `cargo check` clean on
-  2026-12-02).
+- Observed: `cargo check -p sonora` clean for `x86_64-linux-android`; `cargo clippy -p sonora
+  --all-targets` for that target clean after one `redundant_clone` fix; `cargo clippy -p host -p
+  i18n --all-targets` clean on the host; the APK builds and installs; the process starts, GPUI's
+  thread comes up, fonts load, the window opens and wgpu finds its adapter. See
+  [evidence/2026-12-02-first-launch](evidence/2026-12-02-first-launch/README.md).
 
 ## In progress
 
-- `cargo check -p sonora` for `x86_64-linux-android`: the first pass through `sound`, `state`,
-  `views` and the providers on Android.
+- The 01:00 Lane A run: keeping the application context for the process (`ndk_context` holds it;
+  dropping it aborts with a JNI error), loading app classes through the application's class
+  loader, attaching the media host from `SonoraApplication`, and a newer gpui-mobile rev.
 
 ## Next
 
-1. Fix what the Android check reports in `sound` (cpal's AAudio host), `state` (MPRIS, Discord
-   IPC, updater, soloist) and `views` (settings rows), gating each on `host::capabilities()`.
-2. Media session: `state/src/remote` gets an Android `Controls` over `host::MediaHost`;
-   `android_host::media` and `PlaybackService.kt` (foreground service, `MediaSessionCompat`,
-   notification, audio focus, wake lock).
-3. Safe-area insets in `views::Root` from `window.insets()`, and touch targets.
-4. `python3 scripts/android.py check` for both targets; desktop `cargo check --workspace` and
-   `cargo clippy --workspace --all-targets`.
-5. Build the APK, run it on the x86_64 API 36 emulator with the device tools, and record
-   evidence under `docs/android/evidence/`.
+1. Launch again on the emulator and capture the first frame of the real root view.
+2. Sign in against `scripts/android-testserver.py` (account `tester`/`tester`, server
+   `http://10.0.2.2:4567` from the emulator; the debug manifest allows cleartext).
+3. Playback, notification controls, screen-off and the queue and lyrics pages; record evidence.
+4. `python3 scripts/android.py check` for `aarch64-linux-android` (x86_64 passes).
+5. Touch targets, the keyboard, settings rows hidden through `host::capabilities()`.
 
 ## Blockers
 
-- **The old Android work's playback and shell sources are gone from this machine.** The brief
-  and `/home/appolon/android-port/evidence-*` describe AAudio output, Keystore-sealed provider
-  credentials, the foreground `PlaybackService`, audio focus, touch fixes and the phone shell
-  (commits `ec48531c` to `281a6d6e`, `8cf30c9e`, `43551207`), but none of those commits exist in
-  `/home/appolon/sonora/.git`, any worktree under `~/.t3/worktrees/sonora/`, or
-  `/home/appolon/android-port/sonora` (checked with `git cat-file -t`, `git fsck --unreachable`
-  and a grep for `AAudio`, `MediaSession`, `KeyGenParameterSpec` over every Kotlin and Rust
-  file under `~/android-port`, `~/sonora` and `~/.t3/worktrees`). The worktree the brief names
-  holds only the batch-1 stubs (`PlaybackService.kt` is an empty `Service`, the host modules are
-  one-line comments). Everything the evidence reports proved after batch 1 is being rewritten
-  from the reports, not carried.
+- **The desktop check cannot run on this VM.** There is no `pkg-config`, no ALSA, fontconfig or
+  Wayland development files and no nix, and no system package may be installed, so `cargo check
+  --workspace` fails in the `alsa-sys` build script before reaching any Sonora crate. The desktop
+  path of the split (`sonora/src/lib.rs`) is reviewed by reading only.
+- **The old Android work's playback and shell sources are gone from this machine.** The commits the
+  evidence reports cite (`ec48531c` to `281a6d6e`, `8cf30c9e`, `43551207`) exist in no repository
+  or worktree here (checked with `git cat-file -t`, `git fsck --unreachable` and a grep for
+  `AAudio`, `MediaSession`, `KeyGenParameterSpec` over every Kotlin and Rust file). The worktree the
+  brief names holds the batch-1 stubs only. Everything the reports proved after batch 1 was
+  rewritten from the reports.
+- **No KVM for the `appolon` user.** `device_open` fails to boot an AVD; the emulator the device
+  hub started at 01:00 works. A manual `-accel off` emulator takes 24 minutes to boot and crashed in
+  SwiftShader.
+- **Two Lane A sessions shared this checkout from 01:00 to 01:15 CET.** The later one merged
+  `origin/android/mobile` into the branch (`e73e1e3b`) and continues on the uncommitted fixes.
 
 ## Unverified
 
-- Nothing has run on a device or emulator on this branch yet.
-- The Kotlin host has not been compiled (no Gradle build yet).
-- aarch64-linux-android has not been checked.
-- The desktop build has not been checked since the split.
+- No frame seen on screen yet; touch, scrolling, navigation, sign-in, playback, the notification,
+  screen-off, the queue and lyrics pages, the keyboard and safe areas have not been observed.
+- aarch64-linux-android has not been checked or built.
+- The Kotlin host compiled with Gradle (`compileDebugKotlin`, `assembleDebug` pass) but only
+  `SonoraApplication`, `NativeBridge` and the Activity's `onCreate` path ran on the device.
+- The desktop build, tests and clippy of the whole workspace (see Blockers).
