@@ -23,7 +23,7 @@ use ui::{
 use music::is_local_id;
 use state::{SessionEvent, Sonora};
 
-use crate::chrome::Timeline;
+use crate::chrome::{Chrome, Timeline};
 use crate::shared::hero::{COVER_FLIGHT, PageHero};
 
 /// How dark the window goes behind the artwork.
@@ -93,8 +93,8 @@ struct Open {
 /// artwork fits into unzoomed: clear of the window's inset and of the controls at the bottom.
 #[derive(Clone, Copy)]
 struct Stage {
-    /// The window y where the stage starts.
-    top: Pixels,
+    /// The stage's top left corner in window coordinates.
+    origin: Point<Pixels>,
     size: Size<Pixels>,
     /// The side of the unzoomed artwork.
     fit: Pixels,
@@ -109,9 +109,11 @@ struct Stage {
 impl Stage {
     fn measure(window: &Window, cx: &App) -> Self {
         let metrics = cx.theme().metrics;
-        let top = snapped(metrics.title_bar, window);
-        let viewport = window.viewport_size();
-        let size = size(viewport.width, (viewport.height - top).max(Pixels::ZERO));
+        let edges = window.insets().effective();
+        let title = snapped(metrics.title_bar, window);
+        let origin = point(edges.left, edges.top + title);
+        let visible = Chrome::viewport(window);
+        let size = size(visible.width, (visible.height - title).max(Pixels::ZERO));
         let inset = metrics.inset;
         let height = metrics.control_small
             + CONTROLS_PAD.to_pixels(window.rem_size()) * 2.
@@ -119,17 +121,18 @@ impl Stage {
         // The controls sit over the player bar's seek line, or one inset above the bottom edge
         // before the bar has painted.
         let line = Timeline::line(cx);
+        let bottom = origin.y + size.height;
         let middle = line
-            .unwrap_or(viewport.height - inset - height / 2.)
-            .min(viewport.height - height / 2.);
-        let controls = snapped(middle - height / 2. - top, window).max(Pixels::ZERO);
+            .unwrap_or(bottom - inset - height / 2.)
+            .min(bottom - height / 2.);
+        let controls = snapped(middle - height / 2. - origin.y, window).max(Pixels::ZERO);
         // The fit runs from one inset below the title bar to one inset above the controls.
         let fit = (size.width - inset * 2.)
             .min(controls - inset * 2.)
             .max(Pixels::ZERO);
         let center = point(size.width / 2., controls / 2.);
         Self {
-            top,
+            origin,
             size,
             fit,
             center,
@@ -161,7 +164,7 @@ impl Stage {
         to: f32,
         anchor: Point<Pixels>,
     ) -> Point<Pixels> {
-        let reach = point(anchor.x, anchor.y - self.top) - self.center;
+        let reach = anchor - self.origin - self.center;
         reach - (reach - pan) * (to / from)
     }
 }
@@ -663,8 +666,8 @@ impl Render for CoverViewer {
             .child(
                 div()
                     .absolute()
-                    .left_0()
-                    .top(stage.top)
+                    .left(stage.origin.x)
+                    .top(stage.origin.y)
                     .w(stage.size.width)
                     .h(stage.size.height)
                     .overflow_hidden()

@@ -15,6 +15,7 @@ use ui::{
     popover_fill, snapped, spoken_vacant,
 };
 
+use crate::chrome::Chrome;
 use crate::screens::search::hit_card;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
 use crate::shared::trouble;
@@ -549,9 +550,12 @@ impl Render for Powerbar {
         let gone = 1. - fade;
 
         let chrome = snapped(theme.metrics.title_bar, window);
-        let viewport = window.viewport_size();
-        let room = viewport.height - chrome;
-        let width = (theme.metrics.cover * WIDTH).min(viewport.width - theme.metrics.inset * 2.);
+        let edges = window.insets().effective();
+        let visible = Chrome::viewport(window);
+        let room = (visible.height - chrome).max(Pixels::ZERO);
+        let width = (theme.metrics.cover * WIDTH)
+            .min(visible.width - theme.metrics.inset * 2.)
+            .max(Pixels::ZERO);
         let radius = corners(theme.radius);
         let reach = room * REACH;
         let tall = snapped(theme.metrics.list_row, window) * self.hits.len() as f32
@@ -671,8 +675,8 @@ impl Render for Powerbar {
 
         let column = div()
             .absolute()
-            .top(chrome + room * PERCH)
-            .left((viewport.width - width) / 2.)
+            .top(edges.top + chrome + room * PERCH)
+            .left(edges.left + (visible.width - width) / 2.)
             .w(width)
             .when(frosted, |this| {
                 this.child(
@@ -686,6 +690,7 @@ impl Render for Powerbar {
             })
             .child(panel);
 
+        let viewport = window.viewport_size();
         let frame = div()
             .relative()
             .w(viewport.width)
