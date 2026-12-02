@@ -208,6 +208,10 @@ impl FullscreenView {
     pub fn new(playback: Entity<Playback>, queue: Entity<Queue>, cx: &mut Context<Self>) -> Self {
         cx.observe(&playback, |this, _, cx| this.redraw(cx))
             .detach();
+        if ui::touch::touch_layout() {
+            let chrome = Chrome::entity(cx);
+            cx.observe(&chrome, |this, _, cx| this.redraw(cx)).detach();
+        }
         let sponsorblock = Sonora::global(cx).sponsorblock.clone();
         cx.observe(&sponsorblock, |this, _, cx| this.redraw(cx))
             .detach();
@@ -991,6 +995,7 @@ impl FullscreenView {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let theme = *cx.theme();
+        let touch = PlayerBar::touch_controls(window);
         // Asleep, the controls keep their room but leave the pointer to nothing. The styles go on
         // the parts themselves, since a wrapper of its own would round them apart from the bar's.
         let shown = self.playback.read(cx).shown_track(cx);
@@ -1035,8 +1040,11 @@ impl FullscreenView {
                 hide,
             )
             .into_any_element(),
-            Volume::Rising => dozing(rising_volume(&self.volume, &self.playback, false, cx), hide)
-                .into_any_element(),
+            Volume::Rising => dozing(
+                rising_volume(&self.volume, &self.playback, false, touch, cx),
+                hide,
+            )
+            .into_any_element(),
         };
         let parts = BarParts {
             now_playing: div()
@@ -1053,8 +1061,11 @@ impl FullscreenView {
                 .child(cover)
                 .children(details)
                 .into_any_element(),
-            transport: dozing(self.transport_row("fullscreen-transport", false, cx), hide)
-                .into_any_element(),
+            transport: dozing(
+                self.transport_row("fullscreen-transport", false, touch, cx),
+                hide,
+            )
+            .into_any_element(),
             seek: dozing(self.seek(cx), hide).into_any_element(),
             tools: Some(
                 dozing(PlayerBar::tools_like(self.sessions.clone(), cx), hide).into_any_element(),
@@ -1063,7 +1074,7 @@ impl FullscreenView {
             corner: div()
                 .flex_none()
                 .when_some(drowse(idle), |this, blur| this.blur(blur))
-                .child(self.leave(idle, false, true, cx))
+                .child(self.leave(idle, false, true, touch, cx))
                 .into_any_element(),
         };
         let base = div()
@@ -1082,6 +1093,7 @@ impl FullscreenView {
         &self,
         id: &'static str,
         big: bool,
+        touch: bool,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<Div> {
         div()
@@ -1092,7 +1104,7 @@ impl FullscreenView {
                 this.over_transport = *hovering;
                 cx.notify();
             }))
-            .child(transport(&self.playback, big, cx))
+            .child(transport(&self.playback, big, touch, cx))
     }
 
     fn seek(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1192,7 +1204,7 @@ impl FullscreenView {
             .w_full()
             .child(self.seek(cx))
             .child(
-                self.transport_row("fullscreen-transport", true, cx)
+                self.transport_row("fullscreen-transport", true, false, cx)
                     .relative()
                     .w_full()
                     .justify_center()
@@ -1306,7 +1318,7 @@ impl FullscreenView {
             })
     }
 
-    fn pill(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn pill(&self, touch: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         let frosted = ambient::shown(cx);
         let lyrics = self.settings.read(cx).lyrics_enabled();
@@ -1325,6 +1337,9 @@ impl FullscreenView {
                 .ghost()
                 .when(frosted, Button::frosted)
                 .small()
+                .when(touch, |button| {
+                    button.min_hit_size(theme.metrics.touch_target)
+                })
                 .icon(icon)
                 .tooltip_above(hint)
                 .selected(showing)
@@ -1375,7 +1390,7 @@ impl FullscreenView {
     }
 
     fn sound(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        rising_volume(&self.volume, &self.playback, ambient::shown(cx), cx)
+        rising_volume(&self.volume, &self.playback, ambient::shown(cx), false, cx)
     }
 
     /// Covers the whole view while the controls sleep and the cursor is hidden, so nothing under
@@ -1438,12 +1453,16 @@ impl FullscreenView {
         idle: f32,
         frosted: bool,
         holds: bool,
+        touch: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let leave = Button::new("leave-fullscreen")
             .ghost()
             .when(frosted, Button::frosted)
             .small()
+            .when(touch, |button| {
+                button.min_hit_size(cx.theme().metrics.touch_target)
+            })
             .icon("icons/minimize.svg")
             .tooltip_above("player-fullscreen-leave")
             .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleFullscreen), cx));
@@ -1502,10 +1521,10 @@ impl FullscreenView {
                         .relative()
                         .top(px(SINK) * hide)
                         .opacity(1. - hide)
-                        .child(self.pill(cx)),
+                        .child(self.pill(false, cx)),
                 )
             })
-            .child(self.leave(idle, ambient::shown(cx), false, cx))
+            .child(self.leave(idle, ambient::shown(cx), false, false, cx))
     }
 
     /// The pill below `Room::Wide`, floating centred over whatever lies above the bar along the
@@ -1525,7 +1544,7 @@ impl FullscreenView {
                     .opacity(1. - hide)
                     // The panel scrolls on under the pill, but a click on it stays with the pill.
                     .block_mouse_except_scroll()
-                    .child(self.pill(cx)),
+                    .child(self.pill(PlayerBar::touch_controls(window), cx)),
             )
     }
 
@@ -1584,6 +1603,7 @@ impl Shell for FullscreenView {
             sheet: false,
             content: None,
             transparent: ambient::shown(cx),
+            dev_badge: !ui::touch::touch_layout(),
         }
     }
 }
@@ -1658,7 +1678,11 @@ impl Render for FullscreenView {
         // the transport along the bottom stays level with the corner. Below `Room::Wide` it ends
         // where the bar along the bottom starts, and over the pill floating on it while the
         // cover is on show.
-        let pill = theme.metrics.control_small + px(PILL_GAP * 2. + 2.);
+        let tab = match PlayerBar::touch_controls(window) {
+            true => theme.metrics.control_small.max(theme.metrics.touch_target),
+            false => theme.metrics.control_small,
+        };
+        let pill = tab + px(PILL_GAP * 2. + 2.);
         let foot = match (narrow, self.panel.is_some()) {
             (false, _) => rem * PAGE_PAD + px(DECK_LIFT) - PlayerBar::fullscreen_drop(window, cx),
             (true, true) => PlayerBar::strip_height(window, cx),

@@ -34,6 +34,7 @@ pub struct Picker {
     turn: f32,
     selected: bool,
     small: bool,
+    min_hit_size: Option<Pixels>,
     /// Draws a labelled trigger without its outline, like the icon buttons around it.
     ghost: bool,
     width: Pixels,
@@ -68,6 +69,7 @@ impl Picker {
             turn: 0.,
             selected: false,
             small: true,
+            min_hit_size: None,
             ghost: false,
             width: Self::REGULAR,
             left: false,
@@ -156,6 +158,12 @@ impl Picker {
         self
     }
 
+    /// Sets the minimum size of the trigger and moves the menu below it.
+    pub fn min_hit_size(mut self, size: Pixels) -> Self {
+        self.min_hit_size = Some(size);
+        self
+    }
+
     pub fn width(mut self, width: Pixels) -> Self {
         self.width = width;
         self
@@ -235,6 +243,7 @@ impl RenderOnce for Picker {
             turn,
             selected,
             small,
+            min_hit_size,
             ghost,
             width,
             left,
@@ -248,10 +257,11 @@ impl RenderOnce for Picker {
         } = self;
 
         let theme = *cx.theme();
-        let drop = match small {
+        let height = match small {
             true => theme.metrics.control_small,
             false => theme.metrics.control,
-        } + TRIGGER_GAP;
+        };
+        let drop = height.max(min_hit_size.unwrap_or_default()) + TRIGGER_GAP;
 
         let button = match face {
             Face::Label(current) => Button::new(SharedString::from(format!("{key}-picker")))
@@ -268,6 +278,7 @@ impl RenderOnce for Picker {
         let button = button
             .steady()
             .when(small, Button::small)
+            .when_some(min_hit_size, Button::min_hit_size)
             .when(ghost, Button::ghost)
             .when_some(name.clone(), Button::name)
             .when_some(leading, Button::leading)

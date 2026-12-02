@@ -164,18 +164,26 @@ pub(crate) fn like(track: Option<&music::Track>, playback: &Entity<Playback>, cx
 /// `big` is only true in fullscreen, where these buttons float over the ambient
 /// background and so blur their hover fills. Without that background, and on
 /// the flat player bar, the blur would show nothing.
-pub(crate) fn transport(playback: &Entity<Playback>, big: bool, cx: &App) -> impl IntoElement {
+pub(crate) fn transport(
+    playback: &Entity<Playback>,
+    big: bool,
+    touch: bool,
+    cx: &App,
+) -> impl IntoElement {
     let frosted = big && ambient::shown(cx);
+    let target = cx.theme().metrics.touch_target;
+    let button = |button: Button| button.when(touch, |button| button.min_hit_size(target));
 
     div()
         .flex()
         .items_center()
         .gap_2()
-        .child(shuffle(playback, frosted, cx))
-        .child(previous(playback, frosted, cx))
-        .child(toggle(playback, big, frosted, cx))
-        .child(next(playback, frosted, cx))
-        .child(repeat(playback, frosted, cx))
+        .when(touch, |row| row.gap_0())
+        .child(button(shuffle(playback, frosted, cx)))
+        .child(button(previous(playback, frosted, cx)))
+        .child(button(toggle(playback, big, frosted, cx)))
+        .child(button(next(playback, frosted, cx)))
+        .child(button(repeat(playback, frosted, cx)))
 }
 
 pub(crate) fn toggle(playback: &Entity<Playback>, big: bool, frosted: bool, cx: &App) -> Button {

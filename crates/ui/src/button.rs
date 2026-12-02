@@ -292,6 +292,12 @@ impl Button {
         self
     }
 
+    /// Sets a minimum width and height for the button without resizing its icon or text.
+    pub fn min_hit_size(mut self, size: Pixels) -> Self {
+        self.base = self.base.min_w(size).min_h(size);
+        self
+    }
+
     /// Makes the button as tall as a text field, with a heavier label, for the answers of a
     /// dialog and the buttons of a form.
     pub fn large(mut self) -> Self {

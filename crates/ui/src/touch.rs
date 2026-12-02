@@ -5,6 +5,11 @@ use std::sync::OnceLock;
 use gpui::prelude::*;
 use gpui::{App, MouseButton, Pixels, Point, Size, Window, px, size};
 
+/// Whether controls should keep their touch sizes regardless of the last input device.
+pub fn touch_layout() -> bool {
+    cfg!(target_os = "android") || phone_size().is_some()
+}
+
 /// Whether touch affordances apply, from the last input or desktop phone mode.
 pub fn touch_first(window: &Window) -> bool {
     phone_size().is_some() || window.last_input_was_touch()

@@ -165,6 +165,7 @@ pub(crate) fn rising_volume<V: VolumeHost>(
     volume: &RisingVolume,
     playback: &Entity<Playback>,
     frosted: bool,
+    touch: bool,
     cx: &mut Context<V>,
 ) -> gpui::Div {
     let theme = *cx.theme();
@@ -174,7 +175,11 @@ pub(crate) fn rising_volume<V: VolumeHost>(
     let muted = playback.read(cx).muted(cx);
     let empty = theme.muted_foreground.opacity(0.3);
     let open = volume.open();
-    let span = theme.metrics.control_small + zone * 2.;
+    let button = match touch {
+        true => theme.metrics.control_small.max(theme.metrics.touch_target),
+        false => theme.metrics.control_small,
+    };
+    let span = button + zone * 2.;
     let reach = Scrubber::bubble_reach(VOLUME_BUBBLE_LIFT, cx);
     // The level shows for as long as the pointer is anywhere over the control, not only on
     // the track, and goes with it.
@@ -197,6 +202,9 @@ pub(crate) fn rising_volume<V: VolumeHost>(
                         .ghost()
                         .when(frosted, Button::frosted)
                         .small()
+                        .when(touch, |button| {
+                            button.min_hit_size(theme.metrics.touch_target)
+                        })
                         .icon(volume_icon(level))
                         .snapping()
                         // No tooltip: it would sit over the slider rising from the same spot,

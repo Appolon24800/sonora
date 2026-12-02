@@ -263,6 +263,7 @@ impl Shell for Workspace {
             sheet: true,
             content,
             transparent: false,
+            dev_badge: true,
         }
     }
 }

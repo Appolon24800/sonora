@@ -6,8 +6,8 @@ use music::connect::{DeviceKind, Elsewhere};
 use state::{Devices, Listening, Sonora};
 use ui::{ActiveTheme as _, Menu, MenuItem, Picker, Popovers, Spin, Spinner, SubmenuState, Text};
 
-use crate::chrome::jam;
 use crate::chrome::members::gathered;
+use crate::chrome::{PlayerBar, jam};
 
 /// The key of the button's popover among the popovers it belongs to.
 const KEY: &str = "sessions";
@@ -307,6 +307,9 @@ impl Render for SessionsButton {
         };
         Picker::icon(KEY, &self.popovers, glyph)
             .tooltip_above("player-sessions")
+            .when(PlayerBar::touch_controls(window), |picker| {
+                picker.min_hit_size(theme.metrics.touch_target)
+            })
             .tint(match busy {
                 true => theme.foreground,
                 false => theme.muted_foreground,

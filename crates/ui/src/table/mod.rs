@@ -612,9 +612,13 @@ impl<S: TableSource> TableDelegate<S> {
     /// How tall a row stands, a little taller once a column folded under the title or the source
     /// asks for tall rows.
     fn row_height(&self, metrics: Metrics) -> Pixels {
-        match self.stacked() || self.source.tall() {
+        let height = match self.stacked() || self.source.tall() {
             true => metrics.table_stack,
             false => metrics.table_row,
+        };
+        match crate::touch::touch_layout() {
+            true => height.max(metrics.touch_target),
+            false => height,
         }
     }
 

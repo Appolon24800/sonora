@@ -61,6 +61,8 @@ pub(crate) struct TitleBarOptions {
     pub content: Option<AnyView>,
     /// Lets the fullscreen ambient background show through behind the controls.
     pub transparent: bool,
+    /// Whether this title bar has room for the debug build badge.
+    pub dev_badge: bool,
 }
 
 impl Default for TitleBarOptions {
@@ -73,6 +75,7 @@ impl Default for TitleBarOptions {
             sheet: false,
             content: None,
             transparent: false,
+            dev_badge: true,
         }
     }
 }
@@ -546,7 +549,9 @@ impl Render for TitleBar {
                     .gap_1()
                     .items_center()
                     .when(navigation, |this| this.child(self.history(window, cx)))
-                    .when(dev_badge_shown(), |this| this.child(dev_badge()))
+                    .when(self.options.dev_badge && dev_badge_shown(), |this| {
+                        this.child(dev_badge())
+                    })
                     .child(div().flex_1())
                     .when(navigation, |this| {
                         this.child(

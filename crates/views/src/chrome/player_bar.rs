@@ -168,6 +168,10 @@ impl PlayerBar {
         cx.observe(&queue, |_, _, cx| cx.notify()).detach();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
+        if ui::touch::touch_layout() {
+            let chrome = Chrome::entity(cx);
+            cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
+        }
         cx.observe_global::<ShellSwap>(|_, cx| cx.notify()).detach();
         cx.observe_global::<CoverRoom>(|_, cx| cx.notify()).detach();
 
@@ -290,7 +294,7 @@ impl PlayerBar {
     }
 
     /// The volume control, drawn the way `volume` says.
-    fn sound(&self, volume: Volume, cx: &mut Context<Self>) -> AnyElement {
+    fn sound(&self, volume: Volume, touch: bool, cx: &mut Context<Self>) -> AnyElement {
         match volume {
             Volume::Slider(width) => volume_slider(
                 &self.volume,
@@ -302,7 +306,7 @@ impl PlayerBar {
             )
             .into_any_element(),
             Volume::Rising => {
-                rising_volume(&self.rising, &self.playback, false, cx).into_any_element()
+                rising_volume(&self.rising, &self.playback, false, touch, cx).into_any_element()
             }
         }
     }
@@ -366,10 +370,13 @@ impl PlayerBar {
     /// The button that opens the fullscreen player. It takes over from the player's leave
     /// button the moment the player starts closing and paints above its fade, and it paints
     /// nothing while the player opens over it.
-    fn fullscreen_button(&self, cx: &gpui::App) -> AnyElement {
+    fn fullscreen_button(&self, touch: bool, cx: &gpui::App) -> AnyElement {
         let button = Button::new("toggle-fullscreen")
             .ghost()
             .small()
+            .when(touch, |button| {
+                button.min_hit_size(cx.theme().metrics.touch_target)
+            })
             .icon("icons/maximize.svg")
             .tooltip_above("player-fullscreen")
             .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleFullscreen), cx));
@@ -540,6 +547,11 @@ impl PlayerBar {
         !Chrome::window_room(window).fits(Self::one_row(layout))
     }
 
+    /// The phone-width strip has two rows with room for larger controls.
+    pub(crate) fn touch_controls(window: &Window) -> bool {
+        ui::touch::touch_layout() && !Chrome::window_room(window).fits(Room::Roomy)
+    }
+
     /// Whether the bar draws the slim seek line, which opens under the pointer with its clocks
     /// over it: in the island whatever its layout, and in the minimal row along the window's
     /// foot.
@@ -570,8 +582,16 @@ impl PlayerBar {
     }
 
     /// How wide the row of the bar along the window's foot is inside its padding.
-    fn strip_row(window: &Window) -> Pixels {
-        Chrome::viewport(window).width - window.rem_size() * BAR_PAD * 2.
+    fn strip_row(window: &Window, cx: &App) -> Pixels {
+        Chrome::viewport(window).width - Self::strip_pad(window, cx) * 2.
+    }
+
+    /// Horizontal padding around the strip. Phone widths give the controls more room.
+    fn strip_pad(window: &Window, cx: &App) -> Pixels {
+        match Self::touch_controls(window) {
+            true => cx.theme().metrics.pad,
+            false => window.rem_size() * BAR_PAD,
+        }
     }
 
     /// The clear space the island keeps around its pill, above and below as on the sheet's
@@ -701,11 +721,12 @@ impl PlayerBar {
     /// The height of a bar along the window's foot in the layout it has at this width, which the
     /// narrow fullscreen player gives its own bar whether or not the workspace's floats.
     pub(crate) fn strip_height(window: &Window, cx: &gpui::App) -> Pixels {
-        let theme = *cx.theme();
+        let metrics = cx.theme().metrics;
         let layout = Self::layout(cx);
-        let height = match Self::stacked(window, layout) {
-            true => theme.metrics.player_bar + theme.metrics.pad * 3.,
-            false => Self::row_height(layout, cx),
+        let height = match (Self::touch_controls(window), Self::stacked(window, layout)) {
+            (true, _) => metrics.player_bar.max(metrics.touch_target * 2.) + metrics.pad * 4.,
+            (false, true) => metrics.player_bar + metrics.pad * 3.,
+            (false, false) => Self::row_height(layout, cx),
         };
         ui::snapped(height, window)
     }
@@ -747,7 +768,7 @@ impl PlayerBar {
     /// How a bar along the window's foot draws its volume control at this width, in whatever
     /// layout it has. The narrow fullscreen player draws its own the same way.
     pub(crate) fn volume(window: &Window, cx: &App) -> Volume {
-        Self::volume_in(Self::strip_row(window), window, cx)
+        Self::volume_in(Self::strip_row(window, cx), window, cx)
     }
 
     /// How the bar draws its volume control with `row` across inside its padding.
@@ -773,9 +794,13 @@ impl PlayerBar {
         let theme = cx.theme();
         let layout = Self::layout(cx);
         let small = matches!(layout, PlayerBarLayout::Compact | PlayerBarLayout::Minimal);
-        let side = match small && !Self::stacked(window, layout) {
-            true => theme.metrics.thumb,
-            false => theme.metrics.row,
+        let side = match (
+            Self::touch_controls(window),
+            small && !Self::stacked(window, layout),
+        ) {
+            (true, _) => theme.metrics.row.max(theme.metrics.touch_target),
+            (false, true) => theme.metrics.thumb,
+            (false, false) => theme.metrics.row,
         };
         ui::snapped(side, window)
     }
@@ -797,7 +822,12 @@ impl PlayerBar {
         let layout = Self::layout(cx);
         match Self::stacked(window, layout) {
             true => {
-                let lift = (window.rem_size() * STACK_GAP + cx.theme().metrics.control_small) / 2.;
+                let metrics = cx.theme().metrics;
+                let bottom = match Self::touch_controls(window) {
+                    true => metrics.control_small.max(metrics.touch_target),
+                    false => metrics.control_small,
+                };
+                let lift = (window.rem_size() * STACK_GAP + bottom) / 2.;
                 ui::snapped(lift, window)
             }
             false => Pixels::ZERO,
@@ -900,7 +930,7 @@ impl PlayerBar {
             .w_full()
             .h(Self::strip_height(window, cx))
             .flex_none()
-            .px_5()
+            .px(Self::strip_pad(window, cx))
             .when(Self::stacked(window, layout), |this| this.py_2())
     }
 
@@ -914,7 +944,7 @@ impl PlayerBar {
         cx: &App,
     ) -> Stateful<Div> {
         let base = Self::frame(base, window, cx);
-        Self::lay_out(base, parts, Self::strip_row(window), None, window, cx)
+        Self::lay_out(base, parts, Self::strip_row(window, cx), None, window, cx)
     }
 
     /// Lays `parts` out in `base`, already sized and padded with `row` across inside, the way
@@ -1030,6 +1060,7 @@ impl Render for PlayerBar {
         let theme = *cx.theme();
         let layout = self.settings.read(cx).player_bar_layout();
         let stacked = Self::stacked(window, layout);
+        let touch = Self::touch_controls(window);
         let floating = Self::floating(window, cx);
         // A pill that is gone leaves no pointer resting on it.
         if !floating {
@@ -1117,7 +1148,7 @@ impl Render for PlayerBar {
                 let base = base.flex().w_full().h(pill).flex_none().pl(lead).pr(pad);
                 (base, span - clear * 2. - pad - lead)
             }
-            false => (Self::frame(base, window, cx), Self::strip_row(window)),
+            false => (Self::frame(base, window, cx), Self::strip_row(window, cx)),
         };
 
         let context_menu = self.context_menu.clone().map(|(track, position)| {
@@ -1145,7 +1176,7 @@ impl Render for PlayerBar {
                         .items_center()
                         .gap_3()
                         .child(self.artwork(window, cx))
-                        .child(transport(&self.playback, false, cx)),
+                        .child(transport(&self.playback, false, touch, cx)),
                 )
                 .child(
                     div()
@@ -1195,9 +1226,10 @@ impl Render for PlayerBar {
                         .child(buttons)
                         .child(self.sound(
                             island_volume.unwrap_or(Volume::Slider(px(VOLUME_WIDTH))),
+                            touch,
                             cx,
                         ))
-                        .child(self.fullscreen_button(cx)),
+                        .child(self.fullscreen_button(touch, cx)),
                 ),
             (false, PlayerBarLayout::Minimal) => {
                 let shown = self.playback.read(cx).shown_track(cx);
@@ -1206,7 +1238,7 @@ impl Render for PlayerBar {
                     .child(
                         div()
                             .flex_none()
-                            .child(transport(&self.playback, false, cx)),
+                            .child(transport(&self.playback, false, touch, cx)),
                     )
                     .child(
                         // The seek bar runs under the cover and the title both. Opening
@@ -1249,8 +1281,8 @@ impl Render for PlayerBar {
                             .items_center()
                             .gap_2()
                             .child(buttons)
-                            .child(self.sound(Volume::Rising, cx))
-                            .child(self.fullscreen_button(cx)),
+                            .child(self.sound(Volume::Rising, touch, cx))
+                            .child(self.fullscreen_button(touch, cx)),
                     )
             }
             _ => {
@@ -1263,15 +1295,16 @@ impl Render for PlayerBar {
                     transport: div()
                         .flex()
                         .items_center()
-                        .child(transport(&self.playback, false, cx))
+                        .child(transport(&self.playback, false, touch, cx))
                         .into_any_element(),
                     seek: seek.into_any_element(),
                     tools: Some(buttons.into_any_element()),
                     sound: self.sound(
                         island_volume.unwrap_or_else(|| Self::volume_in(row, window, cx)),
+                        touch,
                         cx,
                     ),
-                    corner: self.fullscreen_button(cx),
+                    corner: self.fullscreen_button(touch, cx),
                 };
                 let slim = opened.filter(|_| floating);
                 Self::lay_out(base, parts, row, slim, window, cx)
