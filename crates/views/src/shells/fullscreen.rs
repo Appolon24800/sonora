@@ -24,7 +24,8 @@ use ui::{
 };
 
 use crate::chrome::{
-    Aside, BarParts, COVER_GAP, PlayerBar, SessionsButton, TitleBarOptions, Volume, jam, members,
+    Aside, BarParts, COVER_GAP, Chrome, PlayerBar, SessionsButton, TitleBarOptions, Volume, jam,
+    members,
 };
 use crate::shared::menus::{CardMenu, ItemMenu};
 use crate::shared::now_playing::track_details;
@@ -494,13 +495,13 @@ impl FullscreenView {
     /// bar along the bottom where the player bar has it, so there the bar's only flies to and
     /// from the artwork tab.
     pub(crate) fn cover_flies(&self, window: &Window) -> bool {
-        Room::of(window.viewport_size().width).fits(Room::Wide) || self.panel.is_none()
+        Chrome::window_room(window).fits(Room::Wide) || self.panel.is_none()
     }
 
     /// Whether the bar along the bottom gives its cover's place to the title, which it does
     /// below `Room::Wide` on the artwork tab, where the big cover shows the same art.
     pub(crate) fn tucks_cover(&self, window: &Window) -> bool {
-        !Room::of(window.viewport_size().width).fits(Room::Wide) && self.panel.is_none()
+        !Chrome::window_room(window).fits(Room::Wide) && self.panel.is_none()
     }
 
     /// How much of its place beside the title the bar's cover keeps, given how much of the tab
@@ -1593,8 +1594,8 @@ impl Render for FullscreenView {
         let me = cx.entity_id();
         // The cover's flight reports its zoom as it prepaints, after the artwork read it.
         let zoomed = self.cover_zoom.get();
-        let viewport = window.viewport_size();
-        let room = Room::of(viewport.width);
+        let viewport = Chrome::viewport(window);
+        let room = Chrome::window_room(window);
         let narrow = !room.fits(Room::Wide);
         let split = !narrow && self.panel.is_some();
         self.watch(window, cx);

@@ -1288,9 +1288,10 @@ impl Aside {
             )
         };
         let karaoke_effects = karaoke_lyrics && effects();
+        let viewport = Chrome::viewport(window);
         let frame_scale = match self.titled {
             true => 1.,
-            false => lyrics_frame_scale(window.viewport_size()),
+            false => lyrics_frame_scale(viewport),
         };
         let scale = match self.titled {
             true => self.settings.read(cx).panel_lyrics_scale(),
@@ -1411,7 +1412,7 @@ impl Aside {
         }
 
         let layout = SheetLayout {
-            viewport: window.viewport_size(),
+            viewport,
             width: scroll.bounds().size.width,
             verse,
             lane: lane_size,

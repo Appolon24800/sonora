@@ -40,7 +40,9 @@ pub(crate) use toolbar::{Searchable, Toolbar, Tooled};
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use gpui::{App, Corners, Div, Edges, Entity, Global, Pixels, SharedString, Window, div};
+use gpui::{
+    App, Corners, Div, Edges, Entity, Global, Pixels, SharedString, Size, Window, div, size,
+};
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use state::AppSettings;
 use state::{PageWidth, Sonora};
@@ -76,7 +78,7 @@ pub(crate) fn section_label(key: &'static str, cx: &App) -> gpui::Stateful<Div> 
 }
 
 pub(crate) fn cap(min: Pixels, max: Pixels, keep: Pixels, window: &Window) -> Pixels {
-    let room = window.viewport_size().width - keep;
+    let room = Chrome::viewport(window).width - keep;
     max.min(room.max(min))
 }
 
@@ -243,9 +245,19 @@ impl Chrome {
         });
     }
 
+    /// The area inside the same insets that the root applies around the chrome and page.
+    pub fn viewport(window: &Window) -> Size<Pixels> {
+        let viewport = window.viewport_size();
+        let edges = window.insets().effective();
+        size(
+            (viewport.width - edges.left - edges.right).max(Pixels::ZERO),
+            (viewport.height - edges.top - edges.bottom).max(Pixels::ZERO),
+        )
+    }
+
     pub fn content(window: &Window, cx: &App) -> Pixels {
         let chrome = Self::get(cx);
-        (window.viewport_size().width - chrome.sidebar_left - chrome.sidebar_right).max(MIN_CONTENT)
+        (Self::viewport(window).width - chrome.sidebar_left - chrome.sidebar_right).max(MIN_CONTENT)
     }
 
     pub fn room(window: &Window, cx: &App) -> Room {
@@ -268,7 +280,7 @@ impl Chrome {
 
     /// Classifies chrome that spans the whole window, including the space under sidebars.
     pub fn window_room(window: &Window) -> Room {
-        Room::of(window.viewport_size().width)
+        Room::of(Self::viewport(window).width)
     }
 }
 

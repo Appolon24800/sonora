@@ -20,8 +20,8 @@ use ui::{
 };
 
 use crate::chrome::{
-    Busy, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin, ThemeInvite, TitleBar,
-    TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled,
+    Busy, Chrome, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin, ThemeInvite,
+    TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled,
 };
 use crate::screens::search::SearchView;
 use crate::screens::settings::SettingsHeader;
@@ -1435,10 +1435,11 @@ impl Render for Root {
         // System bars, the cutout and the keyboard take the window's edges first. A desktop
         // window reports none of them, so its page starts where it always did.
         let edges = window.insets().effective();
-        let reach = f32::from(viewport.width.max(viewport.height));
+        let content = Chrome::viewport(window);
+        let reach = f32::from(content.width.max(content.height));
         // Below `Room::Wide` the player keeps its controls where the player bar has them, so it
         // only fades in, since a zoom would slide them off the bar's under the fade.
-        let grows = ui::Room::of(viewport.width).fits(ui::Room::Wide);
+        let grows = Chrome::window_room(window).fits(ui::Room::Wide);
         // How many pixels the zoom still takes off the window's longer side. It lets go once
         // that is under one, half a pixel at each edge, and the backdrops it dropped rise from
         // there.

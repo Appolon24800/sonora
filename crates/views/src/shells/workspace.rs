@@ -138,7 +138,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> (Pixels, Pixels) {
-        let viewport = window.viewport_size().width;
+        let viewport = Chrome::viewport(window).width;
         let held = self.player_bar.read(cx).held();
         let shown = match (held, self.island_at) {
             (true, Some((left, width))) => {
@@ -363,7 +363,7 @@ impl Render for Workspace {
         // it as a sidebar comes and goes, and reaches over a sidebar only when the sheet is too
         // narrow for it. One centred on the window takes the whole window for its sheet. A bar
         // runs along the window's whole foot.
-        let viewport = window.viewport_size().width;
+        let viewport = Chrome::viewport(window).width;
         let island = floating.then(|| {
             let page = self.settings.read(cx).player_bar_island_page();
             let (sheet, width) = match page {

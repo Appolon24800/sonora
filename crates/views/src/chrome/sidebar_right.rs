@@ -3,14 +3,10 @@ use gpui::{App, Context, Entity, Pixels, Render, StyleRefinement, Window, div, p
 use state::{AppSettings, Playback, Queue, SideTab, Sonora};
 use ui::{ActiveTheme as _, Entrance, MIN_CONTENT, Panel, Room, Side, entering, veiled};
 
-use crate::chrome::{Aside, Members};
+use crate::chrome::{Aside, Chrome, Members};
 
 const MIN_WIDTH: Pixels = px(240.);
 const MAX_WIDTH: Pixels = px(560.);
-
-fn fills_content(width: Pixels) -> bool {
-    !Room::of(width).fits(Room::Wide)
-}
 
 /// The right sidebar: the queue and the lyrics, which share one view, and the members of the
 /// session or Jam the listener is in.
@@ -100,7 +96,7 @@ impl SidebarRight {
     }
 
     pub(crate) fn available(window: &Window) -> bool {
-        !fills_content(window.viewport_size().width)
+        Chrome::window_room(window).fits(Room::Wide)
     }
 
     pub(crate) fn covers_content(&self, _window: &Window) -> bool {
