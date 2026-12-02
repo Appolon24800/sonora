@@ -7,10 +7,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Sonora uses its own Android launcher icon and adapts to themed icons.
+
 ### Fixed
 
 - Import playlist… opens M3U and M3U8 files again on Windows and Linux, and Playlist from folder… turns a folder of music into a playlist.
+- Android opens the system document picker when you import an equalizer preset, a playlist file or playlist artwork.
 - Android media controls update when the song or playback state changes, and playback can resume after a temporary audio interruption.
+- Copy and paste text between Sonora and other Android apps.
+- Android adjusts the player and sidebars to fit around display cutouts and the keyboard.
 
 ## [0.51.1] - 2026-12-01
 

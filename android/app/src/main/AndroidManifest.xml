@@ -18,6 +18,7 @@
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
         android:hasCode="true"
+        android:icon="@mipmap/ic_launcher"
         android:label="Sonora"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
@@ -44,6 +45,12 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name="dev.gpui.mobile.GpuiPathPicker"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|fontScale|uiMode|locale|layoutDirection"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".host.PlaybackService"
             android:exported="false"
@@ -59,6 +66,17 @@
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".host.MediaWidget"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/media_widget" />
         </receiver>
     </application>
 </manifest>
