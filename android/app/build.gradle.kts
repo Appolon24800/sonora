@@ -28,6 +28,8 @@ val rustlsVersion = providers.of(RustlsVersion::class.java) {
     parameters.lockFile.set(layout.projectDirectory.file("../../Cargo.lock"))
 }
 
+val packagedAbis = providers.gradleProperty("sonoraAbis").orElse("arm64-v8a,x86_64")
+
 configurations.configureEach {
     resolutionStrategy.eachDependency {
         if (requested.group == "org.rustls" && requested.name == "rustls-platform-verifier") {
@@ -49,7 +51,7 @@ android {
         versionCode = 1
         versionName = "0.51.1"
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += packagedAbis.get().split(',')
         }
     }
 

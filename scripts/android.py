@@ -169,7 +169,12 @@ def build(args: argparse.Namespace) -> None:
     tool = str(gradle) if gradle.exists() else shutil.which("gradle")
     if tool is None:
         sys.exit("no Gradle: install it or generate the wrapper with `gradle wrapper`")
-    run([tool, "--max-workers=2", "--no-daemon", "assembleDebug"], env, ANDROID)
+    abis = ",".join(TARGETS[target] for target in targets)
+    run(
+        [tool, "--max-workers=2", "--no-daemon", f"-PsonoraAbis={abis}", "assembleDebug"],
+        env,
+        ANDROID,
+    )
 
 
 def adb() -> str:
