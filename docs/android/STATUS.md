@@ -1,6 +1,6 @@
 # Sonora on mobile: status
 
-Updated 2026-12-02 09:05 CET on the Ubuntu VM.
+Updated 2026-12-02 11:26 CET on the Ubuntu VM.
 
 ## Done
 
@@ -43,6 +43,14 @@ Updated 2026-12-02 09:05 CET on the Ubuntu VM.
   clipboard, the document picker entry point and a home-screen media widget.
 - The x86_64 and aarch64 Android checks and the Linux `cargo check --workspace --locked` pass at
   `4e98581d`.
+- `da0b8fdc` plays a table song on a tap, toggles it on a second tap, and opens the row menu
+  on a hold. On API 35 a fling left playback paused with no lingering row hover. Albums,
+  Artists, Playlists, Song details, Recents, fixture search and Songs scroll restoration
+  worked on the same AVD. The x86_64 APK build, ARM64 check and Linux workspace check passed.
+  [Touch and browsing checks](evidence/2026-12-02-touch-tables/README.md)
+- An accepted emulator call gave Sonora `LOSS_TRANSIENT` and paused the current song.
+  Playback resumed at the paused position after the call ended.
+  [Audio focus check](evidence/2026-12-02-touch-tables/README.md#final-build)
 
 ## In progress
 
@@ -50,28 +58,25 @@ Updated 2026-12-02 09:05 CET on the Ubuntu VM.
 
 ## Next
 
-1. A single tap plays a song: `ui::table` only emits `DoubleClicked` at `click_count >= 2`, so a
-   phone needs a double tap. Clear the hover highlight a fling leaves on the row where it lifted.
-2. Touch targets on a phone: list rows are about 30 dp and the transport and bar buttons about
+1. Touch targets on a phone: list rows are about 30 dp and the transport and bar buttons about
    32 dp across. Read the minimum hit size from `Room` and the metrics; hide the dev badge of the
    title bar over the fullscreen player.
-3. Adopt gpui-mobile `3212347` (`host::start_before_surface`, `host::on_surface_ready`, the bridge
+2. Adopt gpui-mobile `3212347` (`host::start_before_surface`, `host::on_surface_ready`, the bridge
    across Activity recreation) and start playback from the widget after process death, the
    "`start` before a surface" entry of the contract.
-4. Device checks still open on `sonora_core`: long press on a row, Albums, Artists, Playlists,
-   Search and History, artist, song and playlist details and their position on back, the queue's
-   reorder, transient and permanent audio focus loss (`agent-device telephony call`), headphone
-   loss, the widget in the launcher, and choosing and cancelling a file in the document picker.
-5. A visible keyboard: the emulator's IME is the device tool's headless helper, so keyboard
-   insets, composition and the return action need an AVD with a on-screen keyboard, ideally API 29.
-   The system clipboard in both directions.
-6. Repeat the measurements on the ARM64 build and on a device with a GPU; the first buffer waits
+3. Check detail-page scroll restoration, queue reorder, permanent audio focus loss,
+   denied focus, headphone loss, the widget in the launcher, and choosing
+   and cancelling a file in the document picker.
+4. Select an on-screen keyboard on `sonora_core` before opening Sonora with `--no-test-ime`.
+   The flag keeps the previously selected IME. Check composition, keyboard insets, the return
+   action and the clipboard in both directions. Repeat the keyboard check on API 29.
+5. Repeat the measurements on the ARM64 build and on a device with a GPU; the first buffer waits
    640 ms on the first shaders and layout after the device exists, and a release build is the
    first thing to measure there.
-7. Turn the `a11y` feature back on once the platform lane guards its bridge against Android
+6. Turn the `a11y` feature back on once the platform lane guards its bridge against Android
    switching accessibility off, then walk the app with TalkBack.
-8. Document export and persistent music folder grants through Android's Storage Access Framework.
-9. State-dependent predictive back: register the `OnBackInvokedCallback` only while the app
+7. Document export and persistent music folder grants through Android's Storage Access Framework.
+8. State-dependent predictive back: register the `OnBackInvokedCallback` only while the app
    handles back ("System back state" in the contract).
 
 ## Blockers
@@ -91,6 +96,10 @@ Updated 2026-12-02 09:05 CET on the Ubuntu VM.
 - `agent-device` has no media button, power or working orientation command for a phone emulator:
   `tv-remote` is refused, so media buttons went untested, and the screen was put off and rotated
   with `adb shell input keyevent 223`/`224` and `adb emu rotate`.
+- The snapshot helper returned insufficient foreground content in Sonora with the accessibility
+  bridge off. The launcher widget picker opened, but the device tool flagged launcher input as
+  leaving the Sonora session and could not open the launcher as its target.
+  [Device tool results](evidence/2026-12-02-touch-tables/README.md)
 - Resolved, kept for the record: the API 36 boot failed twice because `/dev/kvm` lost the
   `appolon` ACL entry. `/etc/udev/rules.d/99-kvm-appolon.rules` now gives the device to group
   `appolon`; every process of the user opens it. The API 35 screenshot tool also failed before
@@ -104,7 +113,7 @@ Updated 2026-12-02 09:05 CET on the Ubuntu VM.
 
 - API 36 runtime, ARM64 runtime, and every measurement on a device with a GPU. The ARM64 library
   type-checks and was never run.
-- Headphone and media buttons, resume when audio focus returns, and the pause when Android denies
+- Headphone and media buttons, permanent audio focus loss, and the pause when Android denies
   focus. A composing keyboard, the return key's submit action, keyboard insets and the clipboard in
   both directions.
 - The home-screen widget in the launcher and after process death. Document selection, cancellation
