@@ -170,8 +170,18 @@ def build(args: argparse.Namespace) -> None:
     if tool is None:
         sys.exit("no Gradle: install it or generate the wrapper with `gradle wrapper`")
     abis = ",".join(TARGETS[target] for target in targets)
+    # Replacing a native library in place can leave a large gap in the APK's ZIP archive.
+    # Rerun only packaging so Gradle writes a fresh ZIP and reuses the other outputs.
     run(
-        [tool, "--max-workers=2", "--no-daemon", f"-PsonoraAbis={abis}", "assembleDebug"],
+        [
+            tool,
+            "--max-workers=2",
+            "--no-daemon",
+            f"-PsonoraAbis={abis}",
+            ":app:packageDebug",
+            "--rerun",
+            ":app:assembleDebug",
+        ],
         env,
         ANDROID,
     )
