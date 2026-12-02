@@ -138,8 +138,8 @@ fn install_crypto() {
         .ok();
 }
 
-/// Builds the app once its window can open: the providers, the settings, the tray and the window,
-/// then listens for what other processes hand it.
+/// Builds the providers, settings and app state, then listens for commands and open requests.
+/// Android can restore playback before the first window has a surface.
 fn start(
     cx: &mut App,
     io: state::Io,
@@ -266,12 +266,27 @@ fn start(
         .detach();
     }
 
+    #[cfg(not(target_os = "android"))]
     open_window(cx);
-    // Android can report appearance before the first window.
     #[cfg(target_os = "android")]
-    android_host::apply_appearance();
+    android_host::on_surface_ready(open_android_window);
     let session = Sonora::global(cx).session.clone();
     session.update(cx, |session, cx| session.restore(cx));
+
+    #[cfg(target_os = "android")]
+    {
+        // A media command from a cold start must wait until playback can adopt the saved queue.
+        if session.read(cx).is_pending() {
+            cx.observe(&session, |session, cx| {
+                if !session.read(cx).is_pending() {
+                    state::attach_remote(None, cx);
+                }
+            })
+            .detach();
+        } else {
+            state::attach_remote(None, cx);
+        }
+    }
 
     // A cold launch with files or links goes through the same batch a hot hand-off uses, now
     // that state exists to open them into. A link waits there for its provider to sign in.
@@ -474,11 +489,23 @@ fn show_window(cx: &mut App) {
                 .ok();
         }
         None => {
-            dock::show(true);
-            open_window(cx);
+            #[cfg(target_os = "android")]
+            android_host::on_surface_ready(open_android_window);
+            #[cfg(not(target_os = "android"))]
+            {
+                dock::show(true);
+                open_window(cx);
+            }
         }
     }
     cx.activate(true);
+}
+
+/// Opens the Android window once GPUI has a surface, using the Activity's reported appearance.
+#[cfg(target_os = "android")]
+fn open_android_window(cx: &mut App) {
+    open_window(cx);
+    android_host::apply_appearance();
 }
 
 /// What a tray click does to the main window.
@@ -597,7 +624,9 @@ fn open_window(cx: &mut App) {
                 window,
                 Sonora::global(cx).settings.read(cx).window_rounding(),
             );
+            #[cfg(not(target_os = "android"))]
             let handle = platform_handle(window);
+            #[cfg(not(target_os = "android"))]
             state::attach_remote(handle, cx);
             #[cfg(windows)]
             if let Some(handle) = handle {
@@ -809,7 +838,7 @@ unsafe extern "system" fn work_area(
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "android", target_os = "windows")))]
 fn platform_handle(_window: &gpui::Window) -> Option<*mut std::ffi::c_void> {
     None
 }

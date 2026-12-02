@@ -36,53 +36,47 @@ class MediaWidget : AppWidgetProvider() {
             views.setTextViewText(R.id.widget_artist, artist)
             views.setViewVisibility(R.id.widget_artist, if (artist.isEmpty()) View.GONE else View.VISIBLE)
             views.setOnClickPendingIntent(R.id.widget_track, MediaHost.open(context))
-            views.setViewVisibility(R.id.widget_controls, if (state == null) View.GONE else View.VISIBLE)
+            val playing = state?.state == PlaybackStateCompat.STATE_PLAYING
+            views.setImageViewResource(
+                R.id.widget_toggle,
+                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+            )
+            views.setContentDescription(
+                R.id.widget_toggle,
+                context.getString(
+                    if (playing) R.string.notification_pause else R.string.notification_play,
+                ),
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_toggle,
+                MediaHost.button(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, 100),
+            )
 
-            if (state != null) {
-                val playing = state.state == PlaybackStateCompat.STATE_PLAYING
-                views.setImageViewResource(
-                    R.id.widget_toggle,
-                    if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                )
-                views.setContentDescription(
-                    R.id.widget_toggle,
-                    context.getString(
-                        if (playing) R.string.notification_pause else R.string.notification_play,
-                    ),
-                )
-                views.setOnClickPendingIntent(
-                    R.id.widget_toggle,
-                    MediaHost.button(
-                        context,
-                        if (playing) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY,
-                        100,
-                    ),
-                )
-                views.setViewVisibility(
-                    R.id.widget_previous,
-                    if (state.actions and PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS != 0L) {
-                        View.VISIBLE
-                    } else {
-                        View.INVISIBLE
-                    },
-                )
-                views.setOnClickPendingIntent(
-                    R.id.widget_previous,
-                    MediaHost.button(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS, 101),
-                )
-                views.setViewVisibility(
-                    R.id.widget_next,
-                    if (state.actions and PlaybackStateCompat.ACTION_SKIP_TO_NEXT != 0L) {
-                        View.VISIBLE
-                    } else {
-                        View.INVISIBLE
-                    },
-                )
-                views.setOnClickPendingIntent(
-                    R.id.widget_next,
-                    MediaHost.button(context, KeyEvent.KEYCODE_MEDIA_NEXT, 102),
-                )
-            }
+            val actions = state?.actions ?: 0L
+            views.setViewVisibility(
+                R.id.widget_previous,
+                if (actions and PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS != 0L) {
+                    View.VISIBLE
+                } else {
+                    View.INVISIBLE
+                },
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_previous,
+                MediaHost.button(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS, 101),
+            )
+            views.setViewVisibility(
+                R.id.widget_next,
+                if (actions and PlaybackStateCompat.ACTION_SKIP_TO_NEXT != 0L) {
+                    View.VISIBLE
+                } else {
+                    View.INVISIBLE
+                },
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_next,
+                MediaHost.button(context, KeyEvent.KEYCODE_MEDIA_NEXT, 102),
+            )
             manager.updateAppWidget(ids, views)
         }
     }

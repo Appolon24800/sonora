@@ -36,13 +36,14 @@ static EARLY: LazyLock<AndroidLogger> = LazyLock::new(|| {
 });
 
 /// The application context outlives each Activity. The NDK stores its raw JNI reference.
-static CONTEXT: OnceLock<Global<JObject<'static>>> = OnceLock::new();
+static CONTEXT: OnceLock<(JavaVM, Global<JObject<'static>>)> = OnceLock::new();
 
 /// Prepares the process before GPUI starts. Reading the system certificates runs on a worker so
 /// Android can finish creating the application on its main thread.
 pub(crate) fn prepare(vm: JavaVM, context: Global<JObject<'static>>) {
     catch_panics();
-    let context = CONTEXT.get_or_init(|| context).as_ref();
+    let (vm, context) = CONTEXT.get_or_init(|| (vm, context));
+    let context = context.as_ref();
     // SAFETY: `Once` in `start` makes this the only call. CONTEXT retains the global reference
     // and Android retains the JVM until the process exits.
     unsafe {
@@ -73,10 +74,18 @@ pub(crate) fn prepare(vm: JavaVM, context: Global<JObject<'static>>) {
 
 /// Loads an app class from a native thread, where JNI's `FindClass` uses the system class loader.
 pub(crate) fn app_class<'local>(env: &mut Env<'local>, name: &JNIStr) -> Result<JClass<'local>> {
-    let context = CONTEXT
+    let (_, context) = CONTEXT
         .get()
         .ok_or(jni::errors::Error::NullPtr("the application context"))?;
     LoaderContext::FromObject(context.as_ref()).load_class(env, name, true)
+}
+
+/// Calls app code through the process JVM, including when Android started us without an Activity.
+pub(crate) fn with_env<T>(run: impl FnOnce(&mut Env) -> Result<T>) -> Result<T> {
+    let (vm, _) = CONTEXT
+        .get()
+        .ok_or(jni::errors::Error::NullPtr("the application context"))?;
+    vm.attach_current_thread(run)
 }
 
 /// Sends a panic to logcat for as long as the app's logger is not installed. Android discards

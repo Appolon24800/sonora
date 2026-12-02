@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
-use gpui_mobile::android::jni as gpui_jni;
 use jni::{
     jni_sig, jni_str,
     objects::{JByteArray, JValue},
@@ -46,32 +45,24 @@ impl host::Credentials for Keystore {
 /// Asks Kotlin's `KeystoreHost` to run `method` on `bytes`. A failure clears the Java exception
 /// it left, so the next call does not trip over it.
 fn kotlin(method: &jni::strings::JNIStr, bytes: &[u8]) -> Result<Vec<u8>> {
-    let answer = gpui_jni::with_env(|env| {
-        let mut run = || -> jni::errors::Result<Option<Vec<u8>>> {
-            let class = crate::bootstrap::app_class(env, jni_str!("app.sonora.host.KeystoreHost"))?;
-            let array = env.byte_array_from_slice(bytes)?;
-            let answer = env
-                .call_static_method(
-                    &class,
-                    method,
-                    jni_sig!("([B)[B"),
-                    &[JValue::Object(&array)],
-                )?
-                .l()?;
-            if answer.is_null() {
-                return Ok(None);
-            }
-            let answer = env.cast_local::<JByteArray>(answer)?;
-            Ok(Some(env.convert_byte_array(&answer)?))
-        };
-        run().map_err(|error| {
-            env.exception_clear();
-            error.to_string()
-        })
-    });
-    answer
-        .map_err(|error| anyhow::anyhow!("keystore: {error}"))?
-        .context("the keystore refused")
+    crate::bootstrap::with_env(|env| {
+        let class = crate::bootstrap::app_class(env, jni_str!("app.sonora.host.KeystoreHost"))?;
+        let array = env.byte_array_from_slice(bytes)?;
+        let answer = env
+            .call_static_method(
+                &class,
+                method,
+                jni_sig!("([B)[B"),
+                &[JValue::Object(&array)],
+            )?
+            .l()?;
+        if answer.is_null() {
+            return Ok(None);
+        }
+        let answer = env.cast_local::<JByteArray>(answer)?;
+        Ok(Some(env.convert_byte_array(&answer)?))
+    })?
+    .context("the keystore refused")
 }
 
 /// The file `url`'s secret is sealed in, with a name that is the same on every launch.

@@ -21,15 +21,16 @@ use gpui::{App, AssetSource};
 use gpui_mobile::android::host;
 use jni::{EnvUnowned, objects::JObject, refs::Global};
 
+pub use host::on_surface_ready;
 pub use lifecycle::{apply_appearance, leave, on_back, on_open_urls};
 
-/// What runs the application on GPUI's thread, once the first surface exists.
+/// What initializes the application on GPUI's thread, before it needs a surface.
 pub type Launch = Box<dyn FnOnce(&mut App) + Send>;
 
 static STARTED: Once = Once::new();
 
 /// Exports the JNI function `NativeBridge.nativeStart`, which prepares the process and starts
-/// GPUI's thread. `launch` is a function returning what runs there once a surface exists, and
+/// GPUI's thread. `launch` is a function returning what runs there before a surface exists, and
 /// `assets` is the application's asset source. The `sonora` library names both, so that this
 /// crate never depends on the app.
 #[macro_export]
@@ -85,7 +86,7 @@ pub unsafe fn start(
             .spawn(move || {
                 bootstrap::prepare(vm, context);
                 services::install();
-                host::start_with_assets(assets, launch());
+                host::start_before_surface_with_assets(assets, launch());
             })
         {
             bootstrap::early(

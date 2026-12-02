@@ -1,17 +1,25 @@
 //! The system media session: what the native player publishes goes to Kotlin's `MediaHost`, and
 //! the notification's buttons, headset buttons and audio focus come back as [`MediaCommand`].
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use anyhow::Result;
-use gpui_mobile::android::jni as gpui_jni;
 use host::{MediaCommand, MediaState, NowPlaying};
 use jni::{JValue, jni_sig, jni_str, objects::JObject};
 
-type Handler = Arc<dyn Fn(MediaCommand) + Send + Sync>;
+use crate::bootstrap::with_env;
 
-/// Where the system's requests go, which `state` installs once.
-static COMMANDS: Mutex<Option<Handler>> = Mutex::new(None);
+const STARTUP_COMMANDS: usize = 32;
+
+type Handler = Box<dyn Fn(MediaCommand) + Send + Sync>;
+
+/// Media buttons can arrive before GPUI has restored playback and installed its sender.
+enum Commands {
+    Starting(VecDeque<MediaCommand>),
+    Ready(Handler),
+}
+
+static COMMANDS: Mutex<Commands> = Mutex::new(Commands::Starting(VecDeque::new()));
 
 /// The media session, through Kotlin's `MediaHost`.
 struct Media;
@@ -23,7 +31,7 @@ pub(super) fn host() -> Arc<dyn host::MediaHost> {
 
 impl host::MediaHost for Media {
     fn publish(&self, now_playing: NowPlaying) {
-        let published = java(|env| {
+        let published = with_env(|env| {
             let class = crate::bootstrap::app_class(env, jni_str!("app.sonora.host.MediaHost"))?;
             let title = env.new_string(now_playing.title)?;
             let artists = env.new_string(now_playing.artists.join(", "))?;
@@ -57,7 +65,7 @@ impl host::MediaHost for Media {
     }
 
     fn playback(&self, state: MediaState) {
-        let published = java(|env| {
+        let published = with_env(|env| {
             let class = crate::bootstrap::app_class(env, jni_str!("app.sonora.host.MediaHost"))?;
             let position = i64::try_from(state.position.as_millis()).unwrap_or(i64::MAX);
             env.call_static_method(
@@ -81,7 +89,7 @@ impl host::MediaHost for Media {
     }
 
     fn stop(&self) {
-        if let Err(error) = java(|env| {
+        if let Err(error) = with_env(|env| {
             let class = crate::bootstrap::app_class(env, jni_str!("app.sonora.host.MediaHost"))?;
             env.call_static_method(&class, jni_str!("stop"), jni_sig!("()V"), &[])?
                 .v()?;
@@ -91,14 +99,17 @@ impl host::MediaHost for Media {
         }
     }
 
-    fn on_command(&self, handler: Box<dyn Fn(MediaCommand) + Send + Sync>) {
-        let installed = COMMANDS
+    fn on_command(&self, handler: Handler) {
+        let mut commands = COMMANDS
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .replace(Arc::from(handler));
-        if installed.is_some() {
-            log::warn!("media: the command handler was already installed");
-        }
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Commands::Starting(pending) = &mut *commands else {
+            return log::warn!("media: the command handler was already installed");
+        };
+        // The handler only sends to the GPUI task. Keep the lock so a new press cannot overtake
+        // an earlier one while the queue drains.
+        pending.drain(..).for_each(&handler);
+        *commands = Commands::Ready(handler);
     }
 }
 
@@ -110,7 +121,7 @@ pub extern "system" fn Java_app_sonora_host_NativeBridge_nativeMedia<'caller>(
     action: jni::objects::JString<'caller>,
     value: i64,
 ) {
-    env.with_env(|env| -> Result<(), jni::errors::Error> {
+    env.with_env(|env| -> jni::errors::Result<()> {
         let action = action.try_to_string(env)?;
         let command = match action.as_str() {
             "play" => MediaCommand::Play,
@@ -133,27 +144,31 @@ pub extern "system" fn Java_app_sonora_host_NativeBridge_nativeMedia<'caller>(
     .resolve::<jni::errors::LogErrorAndDefault>();
 }
 
-/// Hands a command to the handler `state` installed.
+/// Hands a command to the installed sender, or keeps it until the saved session is ready.
 fn forward(command: MediaCommand) {
-    let handler = COMMANDS.lock().ok().and_then(|guard| guard.clone());
-    match handler {
-        Some(handler) => handler(command),
-        None => log::warn!("media: {command:?} arrived before the player listened"),
+    let mut commands = COMMANDS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match &mut *commands {
+        Commands::Ready(handler) => handler(command),
+        Commands::Starting(pending) => {
+            if matches!(command, MediaCommand::Play | MediaCommand::Pause)
+                && matches!(
+                    pending.back(),
+                    Some(MediaCommand::Play | MediaCommand::Pause)
+                )
+            {
+                pending.pop_back();
+            }
+            if pending.len() == STARTUP_COMMANDS {
+                pending.pop_front();
+            }
+            pending.push_back(command);
+        }
     }
 }
 
 /// The path of a `file://` url, and anything else as it is.
 fn strip_scheme(url: &str) -> &str {
     url.strip_prefix("file://").unwrap_or(url)
-}
-
-/// Runs JNI calls, describing a failure after clearing the Java exception behind it.
-pub(crate) fn java<T>(run: impl FnOnce(&mut jni::Env) -> jni::errors::Result<T>) -> Result<T> {
-    let answer = gpui_jni::with_env(move |env| {
-        run(env).map_err(|error| {
-            env.exception_clear();
-            error.to_string()
-        })
-    });
-    answer.map_err(|error| anyhow::anyhow!("{error}"))
 }

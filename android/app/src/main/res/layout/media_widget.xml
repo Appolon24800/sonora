@@ -39,18 +39,17 @@
     </LinearLayout>
 
     <LinearLayout
-        android:id="@+id/widget_controls"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:visibility="gone">
+        android:orientation="horizontal">
 
         <ImageButton
             android:id="@+id/widget_previous"
             style="@style/MediaWidgetButton"
             android:contentDescription="@string/notification_previous"
-            android:src="@android:drawable/ic_media_previous" />
+            android:src="@android:drawable/ic_media_previous"
+            android:visibility="invisible" />
 
         <ImageButton
             android:id="@+id/widget_toggle"
@@ -62,6 +61,7 @@
             android:id="@+id/widget_next"
             style="@style/MediaWidgetButton"
             android:contentDescription="@string/notification_next"
-            android:src="@android:drawable/ic_media_next" />
+            android:src="@android:drawable/ic_media_next"
+            android:visibility="invisible" />
     </LinearLayout>
 </LinearLayout>

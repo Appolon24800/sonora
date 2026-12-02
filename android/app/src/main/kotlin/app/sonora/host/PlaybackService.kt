@@ -27,6 +27,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.media.session.MediaButtonReceiver
 import app.sonora.R
 
@@ -40,6 +41,10 @@ import app.sonora.R
  * notification the listener can dismiss.
  */
 class PlaybackService : Service() {
+    private companion object {
+        const val PLAY_START_TIMEOUT_MS = 20_000L
+    }
+
     private lateinit var session: MediaSessionCompat
     private lateinit var audio: AudioManager
     private lateinit var wake: PowerManager.WakeLock
@@ -53,6 +58,11 @@ class PlaybackService : Service() {
     private var focus: AudioFocusRequest? = null
     private var resumeOnGain = false
     private var noisy: BroadcastReceiver? = null
+    private var awaitingPlayback = false
+    private val playExpired = Runnable {
+        NativeBridge.nativeMedia("pause", 0)
+        stopped()
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -74,11 +84,12 @@ class PlaybackService : Service() {
         // A foreground start must post the notification before a paused service can step down.
         if (!becomeForeground()) return START_NOT_STICKY
         intent?.let { dispatchButton(it) }
-        if (state == null) stopped() else syncPlayback()
+        if (state == null && !awaitingPlayback) stopped() else syncPlayback()
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        clearPlayRequest()
         MediaHost.detached(this)
         artworkPath = null
         release()
@@ -88,7 +99,55 @@ class PlaybackService : Service() {
 
     /** Routes a media-button intent through the session's active controls. */
     fun dispatchButton(intent: Intent) {
+        val key = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+        if (intent.action == Intent.ACTION_MEDIA_BUTTON && key?.action == KeyEvent.ACTION_DOWN) {
+            when (key.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                    if (key.repeatCount == 0) requestPlay()
+                    return
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> {
+                    if (awaitingPlayback || state == null) {
+                        if (key.repeatCount == 0) {
+                            if (awaitingPlayback) pause() else requestPlay()
+                        }
+                        return
+                    }
+                }
+                KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP -> {
+                    if (awaitingPlayback) {
+                        if (key.repeatCount == 0) pause()
+                        return
+                    }
+                }
+            }
+        }
         MediaButtonReceiver.handleIntent(session, intent)
+    }
+
+    /** Keeps the service eligible for audio focus while a cold Play restores the queue. */
+    private fun requestPlay() {
+        if (!isPlaying()) {
+            if (!becomeForeground()) return
+            awaitingPlayback = true
+            main.removeCallbacks(playExpired)
+            main.postDelayed(playExpired, PLAY_START_TIMEOUT_MS)
+        }
+        NativeBridge.nativeMedia("play", 0)
+    }
+
+    private fun clearPlayRequest() {
+        awaitingPlayback = false
+        main.removeCallbacks(playExpired)
+    }
+
+    private fun pause() {
+        if (resumeOnGain) cancelFocusResume()
+        NativeBridge.nativeMedia("pause", 0)
+        if (awaitingPlayback) {
+            clearPlayRequest()
+            if (state == null) stopped() else syncPlayback()
+        }
     }
 
     /** Receives the latest player state before handling a service start. */
@@ -125,6 +184,7 @@ class PlaybackService : Service() {
     /** Keeps focus through a transient pause so Android can tell us when to resume. */
     private fun syncPlayback() {
         if (isPlaying()) {
+            clearPlayRequest()
             if (!becomeForeground()) return
             if (!holdFocus()) {
                 NativeBridge.nativeMedia("pause", 0)
@@ -134,7 +194,7 @@ class PlaybackService : Service() {
             if (noisy == null) listenForNoisy()
         } else {
             if (wake.isHeld) wake.release()
-            if (!resumeOnGain) {
+            if (!resumeOnGain && !awaitingPlayback) {
                 if (foreground) dropForeground(ServiceCompat.STOP_FOREGROUND_DETACH)
                 release()
             }
@@ -144,6 +204,7 @@ class PlaybackService : Service() {
     private fun isPlaying() = state?.state == PlaybackStateCompat.STATE_PLAYING
 
     fun stopped() {
+        clearPlayRequest()
         MediaHost.detached(this)
         state = PlaybackStateCompat.Builder()
             .setState(PlaybackStateCompat.STATE_STOPPED, 0, 0f)
@@ -330,11 +391,8 @@ class PlaybackService : Service() {
 
     /** The session's requests, handed to the native player, which publishes the result. */
     private inner class Buttons : MediaSessionCompat.Callback() {
-        override fun onPlay() = NativeBridge.nativeMedia("play", 0)
-        override fun onPause() {
-            if (resumeOnGain) cancelFocusResume()
-            NativeBridge.nativeMedia("pause", 0)
-        }
+        override fun onPlay() = requestPlay()
+        override fun onPause() = pause()
         override fun onStop() = onPause()
         override fun onSkipToNext() = NativeBridge.nativeMedia("next", 0)
         override fun onSkipToPrevious() = NativeBridge.nativeMedia("previous", 0)
