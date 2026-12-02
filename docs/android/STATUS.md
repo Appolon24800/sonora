@@ -35,6 +35,11 @@ Updated 2026-12-02 by the integration run on the Ubuntu VM.
   Sonora stayed resumed, AAudio opened a stream, and SurfaceFlinger recorded GPUI's
   SurfaceView buffers. [Integration evidence](evidence/2026-12-02-integration/README.md)
 
+
+- The debug APK includes the Android document picker with the JNI method GPUI calls. The package
+  contains both native libraries and passed signature and alignment checks.
+  [Document picker package check](evidence/2026-12-02-document-picker.md)
+
 ## In progress
 
 - The aarch64-linux-android debug build runs behind the VM's cargo lock. Its log is
@@ -71,6 +76,9 @@ Updated 2026-12-02 by the integration run on the Ubuntu VM.
   from the reports. [Earlier handoff](evidence/2026-12-02-first-launch/README.md)
 
 ## Unverified
+
+- Document selection, cancellation and import through Android's system picker. Local folder
+  access and document export still need an Android implementation.
 
 - Root view content, touch, scroll, back, sign-in, playback, queue, lyrics, notification
   controls, screen-off playback, screen reader tree and keyboard on the integrated APK.
