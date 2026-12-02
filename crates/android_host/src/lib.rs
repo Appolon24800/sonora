@@ -21,7 +21,7 @@ use gpui::{App, AssetSource};
 use gpui_mobile::android::host;
 use jni::{EnvUnowned, objects::JObject, refs::Global};
 
-pub use lifecycle::{apply_insets, leave, on_back, on_open_urls};
+pub use lifecycle::{apply_appearance, apply_insets, leave, on_back, on_open_urls};
 
 /// What runs the application on GPUI's thread, once the first surface exists.
 pub type Launch = Box<dyn FnOnce(&mut App) + Send>;

@@ -245,8 +245,7 @@ fn start(
     gestures::install(cx);
     memory::watch(cx);
 
-    // Android's platform hands links over with no Application builder, and its back action
-    // is the application's to answer.
+    // The Android Activity supplies open links and system back actions.
     #[cfg(target_os = "android")]
     {
         let opened = sender.clone();
@@ -268,9 +267,12 @@ fn start(
     }
 
     open_window(cx);
-    // Android reported its system bars before there was a window to tell.
+    // Android can report insets and appearance before the first window.
     #[cfg(target_os = "android")]
-    android_host::apply_insets();
+    {
+        android_host::apply_appearance();
+        android_host::apply_insets();
+    }
     let session = Sonora::global(cx).session.clone();
     session.update(cx, |session, cx| session.restore(cx));
 

@@ -1,6 +1,7 @@
-//! Activity lifecycle events. Kotlin calls these exports on Android's UI thread. Each one only
-//! queues work for GPUI's thread or touches atomics, so none of them can wait on it.
+//! Activity lifecycle events. Kotlin calls these exports on Android's UI thread. They pass
+//! events and window state to GPUI without waiting for it.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use gpui_mobile::android::host;
@@ -33,6 +34,23 @@ struct Bridge {
 /// The last edges Kotlin reported, which arrive before the first surface opens a window.
 static BARS: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
 
+/// Sends an intent to the application's link channel, from either Android or GPUI's thread.
+type OpenUrlsHandler = Box<dyn Fn(Vec<String>) + Send + Sync>;
+
+/// Holds intents received while the worker is preparing the process or GPUI has no window.
+struct OpenUrls {
+    pending: Vec<String>,
+    handler: Option<OpenUrlsHandler>,
+}
+
+static OPEN_URLS: Mutex<OpenUrls> = Mutex::new(OpenUrls {
+    pending: Vec::new(),
+    handler: None,
+});
+
+/// Android sends the initial appearance while the Activity is creating its surface.
+static DARK: AtomicBool = AtomicBool::new(false);
+
 /// Installs what the system back gesture does. Call once, from the application's launch.
 pub fn on_back(handler: impl Fn() + Send + Sync + 'static) {
     if BACK.set(Box::new(handler)).is_err() {
@@ -40,12 +58,16 @@ pub fn on_back(handler: impl Fn() + Send + Sync + 'static) {
     }
 }
 
-/// Where links the Activity is asked to open go. Call once, from the application's launch.
-pub fn on_open_urls(handler: impl FnMut(Vec<String>) + Send + 'static) {
-    match gpui_jni::platform() {
-        Some(platform) => platform.on_open_urls(Box::new(handler)),
-        None => log::warn!("lifecycle: links were routed before GPUI's platform existed"),
+/// Delivers startup intents and registers a sender for later intents. The sender runs while
+/// the intent queue is locked, so it only forwards to the application's link channel.
+pub fn on_open_urls(handler: impl Fn(Vec<String>) + Send + Sync + 'static) {
+    let mut urls = OPEN_URLS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !urls.pending.is_empty() {
+        handler(std::mem::take(&mut urls.pending));
     }
+    urls.handler = Some(Box::new(handler));
 }
 
 /// Moves the app to the background, as the Home button does, without ending the Activity.
@@ -65,7 +87,7 @@ pub fn leave() {
 /// Runs `work` on GPUI's thread, the only one that may touch the window.
 fn on_gpui(work: impl FnOnce(&AndroidPlatform) + Send + 'static) {
     let Some(platform) = gpui_jni::platform() else {
-        return log::warn!("lifecycle: an event arrived before GPUI's platform existed");
+        return;
     };
     platform
         .foreground_executor()
@@ -134,7 +156,13 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeOpenUrl<'caller
 ) {
     env.with_env(|env| -> Result<(), Error> {
         let url = url.try_to_string(env)?;
-        on_gpui(move |platform| platform.deliver_open_urls(vec![url]));
+        let mut urls = OPEN_URLS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match &urls.handler {
+            Some(handler) => handler(vec![url]),
+            None => urls.pending.push(url),
+        }
         Ok(())
     })
     .resolve::<LogErrorAndDefault>();
@@ -147,12 +175,18 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeAppearance<'cal
     _this: JObject<'caller>,
     dark: jboolean,
 ) {
-    let appearance = match dark {
-        true => WindowAppearance::Dark,
-        false => WindowAppearance::Light,
-    };
-    on_gpui(move |platform| {
+    DARK.store(dark, Ordering::Relaxed);
+    apply_appearance();
+}
+
+/// Applies the latest system appearance once the window exists.
+pub fn apply_appearance() {
+    on_gpui(|platform| {
         if let Some(window) = platform.primary_window() {
+            let appearance = match DARK.load(Ordering::Relaxed) {
+                true => WindowAppearance::Dark,
+                false => WindowAppearance::Light,
+            };
             window.set_appearance(appearance);
         }
     });
