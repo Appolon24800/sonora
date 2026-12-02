@@ -12,6 +12,10 @@ object NativeBridge {
     @JvmStatic
     external fun nativeStart(context: Context)
 
+    /** Passes the system's memory pressure level to GPUI. */
+    @JvmStatic
+    external fun nativeTrimMemory(level: Int)
+
     /** A request from the media session, the notification, a headset button or audio focus.
      * `value` is a position in milliseconds for `seek`, and `0` otherwise. */
     @JvmStatic

@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
+use gpui::AppLifecyclePhase;
 use gpui_mobile::android::host;
 use gpui_mobile::android::jni as gpui_jni;
 use gpui_mobile::android::platform::AndroidPlatform;
@@ -30,9 +31,6 @@ struct Bridge {
     vm: JavaVM,
     class: Global<JClass<'static>>,
 }
-
-/// The last edges Kotlin reported, which arrive before the first surface opens a window.
-static BARS: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
 
 /// Sends an intent to the application's link channel, from either Android or GPUI's thread.
 type OpenUrlsHandler = Box<dyn Fn(Vec<String>) + Send + Sync>;
@@ -135,6 +133,32 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativePause<'caller>(
     host::paused();
 }
 
+/// Reports Activity start, stop and destruction to GPUI's lifecycle observers.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeLifecycle<'caller>(
+    _env: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+    phase: jint,
+) {
+    let phase = match phase {
+        0 => AppLifecyclePhase::Foreground,
+        1 => AppLifecyclePhase::Background,
+        2 => AppLifecyclePhase::Disconnected,
+        _ => return,
+    };
+    host::lifecycle(phase);
+}
+
+/// Passes Android's process memory pressure level to GPUI.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_sonora_host_NativeBridge_nativeTrimMemory<'caller>(
+    _env: EnvUnowned<'caller>,
+    _class: JClass<'caller>,
+    level: jint,
+) {
+    host::trim_memory(level.max(0) as u32);
+}
+
 /// The user performed the system back action.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeBack<'caller>(
@@ -192,30 +216,23 @@ pub fn apply_appearance() {
     });
 }
 
-/// The system bars, cutout, gesture area or keyboard cover this much of the window, in physical
-/// pixels. The keyboard counts, so the page keeps what it shows above it.
+/// Reports additive sources of obstruction as separate sets of physical edges. GPUI resolves
+/// their overlap when it lays out the page.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_sonora_host_InsetsHost_nativeInsets<'caller>(
     _env: EnvUnowned<'caller>,
     _this: JObject<'caller>,
-    left: jint,
-    top: jint,
-    right: jint,
-    bottom: jint,
+    safe_left: jint,
+    safe_top: jint,
+    safe_right: jint,
+    safe_bottom: jint,
+    ime_left: jint,
+    ime_top: jint,
+    ime_right: jint,
+    ime_bottom: jint,
 ) {
-    *BARS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-        Some((left, top, right, bottom));
-    apply_insets();
-}
-
-/// Hands the window the edges Kotlin last reported. Android dispatches insets while the Activity
-/// lays out, before its surface exists, so the application calls this again once the window does.
-pub fn apply_insets() {
-    let bars = *BARS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    on_gpui(move |platform| {
-        if let (Some(window), Some(bars)) = (platform.primary_window(), bars) {
-            let size = window.physical_size();
-            window.update_safe_area((0, 0, size.width.0, size.height.0), Some(bars));
-        }
-    });
+    host::set_insets(
+        (safe_left, safe_top, safe_right, safe_bottom),
+        (ime_left, ime_top, ime_right, ime_bottom),
+    );
 }

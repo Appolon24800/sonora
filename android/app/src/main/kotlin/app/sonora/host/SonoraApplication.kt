@@ -9,4 +9,9 @@ class SonoraApplication : Application() {
         MediaHost.attach(this)
         NativeBridge.nativeStart(this)
     }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        NativeBridge.nativeTrimMemory(level)
+    }
 }

@@ -267,12 +267,9 @@ fn start(
     }
 
     open_window(cx);
-    // Android can report insets and appearance before the first window.
+    // Android can report appearance before the first window.
     #[cfg(target_os = "android")]
-    {
-        android_host::apply_appearance();
-        android_host::apply_insets();
-    }
+    android_host::apply_appearance();
     let session = Sonora::global(cx).session.clone();
     session.update(cx, |session, cx| session.restore(cx));
 

@@ -968,7 +968,33 @@ impl EntityInputHandler for Input {
     ) -> Option<String> {
         let range = clamp_range(&self.content, &self.range_from_utf16(&range_utf16));
         actual.replace(self.range_to_utf16(&range));
+        #[cfg(target_os = "android")]
+        if self.masked {
+            // The IME needs the UTF-16 boundaries for deletion and selection.
+            return Some(
+                self.content[range]
+                    .chars()
+                    .map(|ch| match ch.len_utf16() {
+                        1 => '•',
+                        _ => '🔒',
+                    })
+                    .collect(),
+            );
+        }
         Some(self.content[range].to_string())
+    }
+
+    #[cfg(target_os = "android")]
+    fn set_selected_text_range(
+        &mut self,
+        range_utf16: Range<usize>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let range = self.range_from_utf16(&range_utf16);
+        self.selected_range = range;
+        self.selection_reversed = false;
+        cx.notify();
     }
 
     fn selected_text_range(

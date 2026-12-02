@@ -12,10 +12,12 @@ import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.Selection
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceView
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
@@ -23,11 +25,14 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.SurroundingText
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import androidx.core.view.WindowCompat
+import androidx.core.view.inputmethod.EditorInfoCompat
 import java.lang.ref.WeakReference
 
 /**
@@ -44,6 +49,11 @@ class SonoraActivity : Activity() {
         private set
 
     private var input: InputField? = null
+    private var keyboardType = InputType.TYPE_CLASS_TEXT
+    private var autocorrect = false
+    private var autocapitalize = 0
+    private var suggestions = false
+    private var editorAction = EditorInfo.IME_ACTION_UNSPECIFIED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +88,7 @@ class SonoraActivity : Activity() {
     override fun onStart() {
         super.onStart()
         ActivityBridge.current = WeakReference(this)
+        nativeLifecycle(0)
     }
 
     override fun onResume() {
@@ -90,8 +101,16 @@ class SonoraActivity : Activity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        nativeLifecycle(1)
+        super.onStop()
+    }
+
     override fun onDestroy() {
-        if (ActivityBridge.current?.get() === this) ActivityBridge.current = null
+        if (ActivityBridge.current?.get() === this) {
+            ActivityBridge.current = null
+            nativeLifecycle(2)
+        }
         super.onDestroy()
     }
 
@@ -158,7 +177,7 @@ class SonoraActivity : Activity() {
 
     // ── the keyboard's text field ──────────────────────────────────────────────
     //
-    // gpui-mobile's Android IME calls the three methods below by name. The field and its input
+    // gpui-mobile's Android IME calls the methods below by name. The field and its input
     // connection follow its example's `GpuiInputActivity` (Apache-2.0 OR GPL-3.0-or-later), on a
     // plain Activity: the keyboard edits a one-pixel transparent field, and every edit is relayed
     // to GPUI as a composing span, a commit, a deletion or a dismissal.
@@ -168,23 +187,78 @@ class SonoraActivity : Activity() {
             val field = input ?: InputField(this).also { created ->
                 created.alpha = 0f
                 created.setPadding(0, 0, 0, 0)
+                created.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 addContentView(created, ViewGroup.LayoutParams(1, 1))
                 input = created
             }
             field.reset(session)
-            field.inputType = when (keyboardType) {
+            this.keyboardType = when (keyboardType) {
                 1 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 2 -> InputType.TYPE_CLASS_PHONE
                 3 -> InputType.TYPE_CLASS_NUMBER
                 4 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
                 5 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                else -> InputType.TYPE_CLASS_TEXT
             }
-            field.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            applyEditorOptions(field)
             field.requestFocus()
             val manager = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
             manager.restartInput(field)
             manager.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    /** Receives the focused field's text assistance and return-key options from GPUI. */
+    fun gpuiConfigureIme(autocorrect: Int, autocapitalize: Int, suggestions: Int, action: Int) {
+        runOnUiThread {
+            this.autocorrect = autocorrect != 0
+            this.autocapitalize = autocapitalize
+            this.suggestions = suggestions != 0
+            editorAction = when (action) {
+                2 -> EditorInfo.IME_ACTION_DONE
+                3 -> EditorInfo.IME_ACTION_GO
+                4 -> EditorInfo.IME_ACTION_NEXT
+                5 -> EditorInfo.IME_ACTION_PREVIOUS
+                6 -> EditorInfo.IME_ACTION_SEARCH
+                7 -> EditorInfo.IME_ACTION_SEND
+                else -> EditorInfo.IME_ACTION_UNSPECIFIED
+            }
+            val field = input ?: return@runOnUiThread
+            if (applyEditorOptions(field) && field.hasFocus()) {
+                getSystemService(InputMethodManager::class.java).restartInput(field)
+            }
+        }
+    }
+
+    /** Reports whether the current Android input connection needs to reload its options. */
+    private fun applyEditorOptions(field: InputField): Boolean {
+        var type = keyboardType
+        if (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT) {
+            if (autocorrect) type = type or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+            if (!suggestions) type = type or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            type = type or when (autocapitalize) {
+                1 -> InputType.TYPE_TEXT_FLAG_CAP_WORDS
+                2 -> InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                3 -> InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                else -> 0
+            }
+        }
+        val options = editorAction or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        val changed = field.inputType != type || field.imeOptions != options
+        if (field.inputType != type) field.inputType = type
+        if (field.imeOptions != options) field.imeOptions = options
+        return changed
+    }
+
+    /** Receives GPUI's current document and selection in UTF-16 offsets. */
+    fun gpuiPublishImeState(text: String, start: Int, end: Int, composingStart: Int, composingEnd: Int) {
+        runOnUiThread {
+            val field = input ?: return@runOnUiThread
+            if (field.hasFocus()) field.publishDocument(
+                ImeDocument(text, start.coerceIn(0, text.length), end.coerceIn(0, text.length)),
+                composingStart,
+                composingEnd,
+            )
         }
     }
 
@@ -201,7 +275,7 @@ class SonoraActivity : Activity() {
     fun gpuiResetComposition(session: Long) {
         runOnUiThread {
             val field = input ?: return@runOnUiThread
-            field.reset(session)
+            field.reset(session, keepDocument = true)
             (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).restartInput(field)
         }
     }
@@ -211,6 +285,8 @@ class SonoraActivity : Activity() {
         private var session = 0L
         private var depth = 0
         private var marked = false
+        private var composingStart = -1
+        private var document = ImeDocument("", 0, 0)
 
         init {
             addTextChangedListener(object : TextWatcher {
@@ -227,12 +303,21 @@ class SonoraActivity : Activity() {
             })
         }
 
-        fun reset(next: Long) {
+        fun reset(next: Long, keepDocument: Boolean = false) {
             depth++
             text?.clear()
             marked = false
+            composingStart = -1
             session = next
+            if (!keepDocument) document = ImeDocument("", 0, 0)
             depth = 0
+        }
+
+        fun publishDocument(next: ImeDocument, composingStart: Int, composingEnd: Int) {
+            document = next
+            this.composingStart = composingStart
+            getSystemService(InputMethodManager::class.java)
+                .updateSelection(this, next.start, next.end, composingStart, composingEnd)
         }
 
         private fun endEdit() {
@@ -240,6 +325,7 @@ class SonoraActivity : Activity() {
             val text = text ?: return
             val composing = BaseInputConnection.getComposingSpanStart(text) >= 0
             if (composing || marked || text.isNotEmpty()) {
+                if (composing && !marked) composingStart = document.start
                 nativeIme(
                     session,
                     if (composing) 0 else 1,
@@ -274,6 +360,9 @@ class SonoraActivity : Activity() {
 
         override fun onCreateInputConnection(info: EditorInfo): InputConnection? {
             val connection = super.onCreateInputConnection(info) ?: return null
+            info.initialSelStart = document.start
+            info.initialSelEnd = document.end
+            EditorInfoCompat.setInitialSurroundingText(info, document.text)
             val connectionSession = session
             fun live() = connectionSession == this@InputField.session
             fun edit(change: () -> Boolean): Boolean {
@@ -296,7 +385,40 @@ class SonoraActivity : Activity() {
                     else connection.deleteSurroundingText(before, after)
                 }
             }
+            fun editComposition(start: Int, end: Int, change: (Int, Int) -> Boolean): Boolean {
+                if (!live() || !marked || composingStart < 0) return false
+                val localStart = start - composingStart
+                val localEnd = end - composingStart
+                val length = text?.length ?: 0
+                if (localStart !in 0..length || localEnd !in 0..length) return false
+                return edit { change(localStart, localEnd) }
+            }
             return object : InputConnectionWrapper(connection, false) {
+                override fun getTextBeforeCursor(length: Int, flags: Int): CharSequence? =
+                    if (live()) document.before(length) else null
+
+                override fun getTextAfterCursor(length: Int, flags: Int): CharSequence? =
+                    if (live()) document.after(length) else null
+
+                override fun getSelectedText(flags: Int): CharSequence? =
+                    if (live() && document.start != document.end) document.selected() else null
+
+                override fun getCursorCapsMode(reqModes: Int): Int =
+                    if (live()) TextUtils.getCapsMode(document.text, document.start, reqModes) else 0
+
+                @RequiresApi(Build.VERSION_CODES.S)
+                override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? {
+                    if (!live()) return null
+                    val from = document.beforeStart(beforeLength)
+                    val to = document.afterEnd(afterLength)
+                    return SurroundingText(
+                        document.text.substring(from, to),
+                        document.start - from,
+                        document.end - from,
+                        from,
+                    )
+                }
+
                 override fun beginBatchEdit(): Boolean {
                     if (!live()) return false
                     depth++
@@ -314,15 +436,21 @@ class SonoraActivity : Activity() {
                     edit { super.setComposingText(text, cursor) }
 
                 override fun setComposingRegion(start: Int, end: Int) =
-                    edit { super.setComposingRegion(start, end) }
+                    editComposition(start, end) { from, to -> super.setComposingRegion(from, to) }
 
                 override fun finishComposingText() = edit { super.finishComposingText() }
 
                 override fun commitText(text: CharSequence, cursor: Int) =
                     edit { super.commitText(text, cursor) }
 
-                override fun setSelection(start: Int, end: Int) =
-                    edit { super.setSelection(start, end) }
+                override fun setSelection(start: Int, end: Int): Boolean {
+                    if (!live() || start < 0 || end < 0) return false
+                    if (marked) {
+                        return editComposition(start, end) { from, to -> super.setSelection(from, to) }
+                    }
+                    nativeIme(session, 5, "", start, end)
+                    return true
+                }
 
                 override fun deleteSurroundingText(before: Int, after: Int) =
                     delete(before, after, codePoints = false)
@@ -337,7 +465,7 @@ class SonoraActivity : Activity() {
                             deleteSurroundingText(1, 0)
                         }
                         KeyEvent.KEYCODE_ENTER -> if (event.action == KeyEvent.ACTION_DOWN) {
-                            commitText("\n", 1)
+                            performEditorAction(EditorInfo.IME_NULL)
                         }
                         else -> return super.sendKeyEvent(event)
                     }
@@ -346,15 +474,34 @@ class SonoraActivity : Activity() {
 
                 override fun performEditorAction(action: Int): Boolean {
                     if (!live()) return false
-                    if (action == EditorInfo.IME_ACTION_DONE) {
-                        finishComposingText()
-                        nativeIme(session, 4, "", 0, 0)
-                        return true
-                    }
-                    return commitText("\n", 1)
+                    finishComposingText()
+                    nativeIme(session, 6, "", 0, 0)
+                    return true
                 }
             }
         }
+    }
+
+    /** The keyboard reads this snapshot while the proxy's own text only holds a composition. */
+    private data class ImeDocument(val text: String, val start: Int, val end: Int) {
+        fun before(length: Int): CharSequence = text.substring(beforeStart(length), start)
+
+        fun after(length: Int): CharSequence = text.substring(end, afterEnd(length))
+
+        fun selected(): CharSequence = text.substring(start, end)
+
+        fun beforeStart(length: Int): Int {
+            val from = start - length.coerceIn(0, start)
+            return if (splitsSurrogate(from)) (from + 1).coerceAtMost(start) else from
+        }
+
+        fun afterEnd(length: Int): Int {
+            val to = end + length.coerceIn(0, text.length - end)
+            return if (splitsSurrogate(to)) (to - 1).coerceAtLeast(end) else to
+        }
+
+        private fun splitsSurrogate(offset: Int) =
+            offset in 1 until text.length && text[offset].isLowSurrogate()
     }
 
     // ── the JNI seam ───────────────────────────────────────────────────────────
@@ -364,6 +511,9 @@ class SonoraActivity : Activity() {
     private external fun nativeResume()
 
     private external fun nativePause()
+
+    /** Forwards onStart, onStop and onDestroy to GPUI. */
+    private external fun nativeLifecycle(phase: Int)
 
     private external fun nativeAppearance(dark: Boolean)
 

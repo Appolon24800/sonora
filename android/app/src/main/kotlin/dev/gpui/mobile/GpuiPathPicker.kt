@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 package dev.gpui.mobile
 
 import android.app.Activity
@@ -13,8 +15,8 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 
 /**
- * The host for gpui-mobile's Android file prompt. Adapted from gpui-mobile's GpuiPathPicker
- * under Apache-2.0. The package and openFiles signature are part of its JNI contract.
+ * The host for gpui-mobile's Android file prompt. The package and openFiles signature are
+ * part of its JNI contract. Adapted from Jason Lee's GpuiPathPicker in gpui-mobile at b5fed30.
  */
 class GpuiPathPicker : Activity() {
     private var request: Request? = null

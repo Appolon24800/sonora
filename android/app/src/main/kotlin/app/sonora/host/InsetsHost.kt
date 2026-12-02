@@ -54,10 +54,23 @@ internal object InsetsHost {
             safe.left,
             safe.top,
             safe.right,
-            maxOf(safe.bottom, ime.bottom),
+            safe.bottom,
+            ime.left,
+            ime.top,
+            ime.right,
+            ime.bottom,
         )
     }
 
     @JvmStatic
-    external fun nativeInsets(left: Int, top: Int, right: Int, bottom: Int)
+    external fun nativeInsets(
+        safeLeft: Int,
+        safeTop: Int,
+        safeRight: Int,
+        safeBottom: Int,
+        imeLeft: Int,
+        imeTop: Int,
+        imeRight: Int,
+        imeBottom: Int,
+    )
 }
