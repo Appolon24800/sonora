@@ -111,6 +111,10 @@ Updated 2026-12-02 11:26 CET on the Ubuntu VM.
 
 ## Unverified
 
+- The updated gpui-mobile host waits for each surface release and uses the new density after
+  recreation. The minimal example's host Activity can now find its native library. Verify a fresh
+  host launch, then repeat recreation, cold-start and frame pacing checks after Sonora updates
+  its platform pin. See [platform status](https://github.com/Appolon24800/gpui-mobile/blob/sonora/android/SONORA-STATUS.md).
 - API 36 runtime, ARM64 runtime, and every measurement on a device with a GPU. The ARM64 library
   type-checks and was never run.
 - Headphone and media buttons, permanent audio focus loss, and the pause when Android denies
