@@ -148,6 +148,13 @@ class SonoraActivity : Activity() {
         )
     }
 
+    /**
+     * The system back action, for [ActivityBridge]. The `external` function stays `private`: Kotlin
+     * mangles the JVM name of an `internal` function with the module name, which would break the
+     * JNI lookup of `nativeBack` in every build variant.
+     */
+    internal fun systemBack() = nativeBack()
+
     /** Passes a link or file to the app, unless Recents is only replaying the original launch. */
     private fun forwardViewIntent(intent: Intent?) {
         val view = intent?.takeIf { it.action == Intent.ACTION_VIEW } ?: return
@@ -523,7 +530,7 @@ class SonoraActivity : Activity() {
 
     private external fun nativeOpenUrl(url: String)
 
-    internal external fun nativeBack()
+    private external fun nativeBack()
 
     private external fun nativeIme(session: Long, kind: Int, text: String, start: Int, end: Int)
 
@@ -555,6 +562,6 @@ internal object ActivityBridge {
         val now = System.currentTimeMillis()
         if (now - lastBack < 300) return
         lastBack = now
-        current?.get()?.nativeBack()
+        current?.get()?.systemBack()
     }
 }
