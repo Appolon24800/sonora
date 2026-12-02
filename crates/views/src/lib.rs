@@ -4,7 +4,7 @@ mod screens;
 mod shared;
 mod shells;
 
-use gpui::{App, Keystroke};
+use gpui::{App, Keystroke, Window};
 
 pub use chrome::ToastStack;
 #[cfg(target_os = "macos")]
@@ -25,22 +25,50 @@ use shared::adaptive::Adaptive;
 use shells::fullscreen::FullscreenView;
 
 /// What the system back action does, in the order a phone expects: what Escape closes on the
-/// page, starting with the keyboard, then a menu or dialog that holds focus, then a step back
-/// through history. The answer is `false` at the root with nothing open, where the system decides.
+/// page, starting with the keyboard, then a sidebar that covers the page, then a menu, then a
+/// form, a search or the cover viewer that holds Escape, then a step back through history. The
+/// answer is `false` at the root with nothing open, where the system decides.
+///
+/// The Escape the workspace binds never reaches history: its `Dismiss` is matched on every page,
+/// so a dispatch answers `true` even where nothing closed. Back only sends an Escape where
+/// something else holds the keyboard, and goes to history from a plain page.
 pub fn system_back(cx: &mut App) -> bool {
     let windows = cx.windows();
     let Some(window) = windows.first() else {
         return false;
     };
     let escape = Keystroke::parse("escape").expect("escape is a keystroke");
-    let dismissed = window.update(cx, |_, window, cx| {
-        let closed = match window.root::<Root>().flatten() {
-            Some(root) => root.update(cx, |root, cx| root.dismiss(window, cx)),
+    let closed = window.update(cx, |_, window, cx| {
+        let page = window.root::<Root>().flatten();
+        let closed = match page {
+            Some(root) => {
+                root.update(cx, |root, cx| root.dismiss(window, cx))
+                    || root.update(cx, |root, cx| root.close_sidebar(cx))
+            }
             None => false,
         };
-        closed || window.dispatch_keystroke(escape.clone(), cx)
+        match closed {
+            true => true,
+            false if ui::menu_open(cx) => {
+                ui::close_menu(window, cx);
+                true
+            }
+            false if holds_escape(window) => window.dispatch_keystroke(escape, cx),
+            false => false,
+        }
     });
-    dismissed.unwrap_or(false) || back_through_history(cx)
+    closed.unwrap_or(false) || back_through_history(cx)
+}
+
+/// Whether the keyboard sits in something that answers Escape itself: a text field, a form, a
+/// menu, a search or the cover viewer. A table's Escape only clears its selection, which back
+/// leaves as it is.
+fn holds_escape(window: &Window) -> bool {
+    window.context_stack().iter().any(|context| {
+        [input::WORKSPACE_CONTEXT, ui::TABLE_CONTEXT]
+            .iter()
+            .all(|plain| !context.contains(plain))
+    })
 }
 
 /// Steps back through history when there is anywhere to go.

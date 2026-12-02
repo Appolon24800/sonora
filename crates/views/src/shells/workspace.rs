@@ -179,6 +179,16 @@ impl Workspace {
         self.sidebar.update(cx, |sidebar, cx| sidebar.toggle(cx));
     }
 
+    /// Closes the left sidebar while it floats over the page, as the system back action does.
+    /// A sidebar that stands beside the content is part of the layout and stays.
+    pub fn close_sidebar(&self, cx: &mut Context<Self>) -> bool {
+        match self.sidebar.read(cx).overlays() {
+            true => self.sidebar.update(cx, |sidebar, cx| sidebar.toggle(cx)),
+            false => return false,
+        }
+        true
+    }
+
     pub fn toggle_sidebar_right(&self, cx: &mut Context<Self>) {
         self.sidebar_right.update(cx, |panel, cx| panel.toggle(cx));
     }

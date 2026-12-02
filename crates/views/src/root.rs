@@ -655,6 +655,18 @@ impl Root {
         }
     }
 
+    /// Closes a sidebar that floats over the page, as the system back action does on a phone.
+    /// The answer says whether one was covering the content.
+    pub(crate) fn close_sidebar(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.view {
+            RootView::Workspace => self
+                .shells
+                .workspace
+                .update(cx, |workspace, cx| workspace.close_sidebar(cx)),
+            RootView::Fullscreen => false,
+        }
+    }
+
     /// Escape that nothing on the page took. A focused text field lets go of the keyboard first,
     /// on any screen. Otherwise it leaves fullscreen, and on a settings page it closes an open
     /// menu or dialog, then clears the search. It never leaves settings. The answer says whether

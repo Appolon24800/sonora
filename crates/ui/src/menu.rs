@@ -1539,7 +1539,7 @@ fn step(
 
 /// Whether a menu is open and waiting for escape to close it, so a dialog under it leaves that
 /// escape to the menu.
-pub(crate) fn menu_open(cx: &App) -> bool {
+pub fn menu_open(cx: &App) -> bool {
     cx.try_global::<Escape>()
         .is_some_and(|escape| escape.0.borrow().is_some())
 }
