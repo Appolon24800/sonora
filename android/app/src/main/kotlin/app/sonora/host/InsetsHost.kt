@@ -50,6 +50,9 @@ internal object InsetsHost {
     private fun report(insets: WindowInsetsCompat) {
         val safe: Insets = insets.getInsets(safeTypes)
         val ime: Insets = insets.getInsets(WindowInsetsCompat.Type.ime())
+        val cutout = insets.toWindowInsets()?.displayCutout?.boundingRectTop?.takeUnless {
+            it.isEmpty || insets.isVisible(WindowInsetsCompat.Type.statusBars())
+        }
         nativeInsets(
             safe.left,
             safe.top,
@@ -59,6 +62,8 @@ internal object InsetsHost {
             ime.top,
             ime.right,
             ime.bottom,
+            cutout?.left ?: 0,
+            cutout?.right ?: 0,
         )
     }
 
@@ -72,5 +77,7 @@ internal object InsetsHost {
         imeTop: Int,
         imeRight: Int,
         imeBottom: Int,
+        cutoutLeft: Int,
+        cutoutRight: Int,
     )
 }

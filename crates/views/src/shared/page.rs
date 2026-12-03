@@ -1,12 +1,14 @@
 use std::collections::HashMap;
 
 use gpui::prelude::*;
-use gpui::{App, Div, Entity, Pixels, Window, div, px};
+use gpui::{App, Div, ElementId, Entity, Pixels, Window, div, px};
+use input::Refresh;
 
 use state::{AppSettings, FilterValue, Playback};
 use ui::ActiveTheme as _;
 use ui::{
-    Filter, FilterChange, Listing, Scrollbar, Table, TableSource, TableState, Viewport, scrolled,
+    Filter, FilterChange, Listing, Scrollbar, Scroller, Table, TableSource, TableState, Viewport,
+    scrolled,
 };
 
 use crate::chrome::Chrome;
@@ -16,6 +18,13 @@ use crate::shared::tracks::{self, TrackSource};
 /// The width of the border around a framed table, which starts its rows this much lower than
 /// the box the page measures the scroll from.
 const TABLE_BORDER: Pixels = px(1.);
+
+/// A provider page whose touch gestures can request a reload at the top.
+pub(crate) fn scroller(id: impl Into<ElementId>, bar: &Entity<Scrollbar>) -> Scroller {
+    Scroller::new(id, bar).when(ui::touch::touch_layout(), |scroller| {
+        scroller.on_top_swipe(|window, cx| window.dispatch_action(Box::new(Refresh), cx))
+    })
+}
 
 pub(crate) fn store(
     settings: &Entity<AppSettings>,

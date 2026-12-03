@@ -3,8 +3,7 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Bounds, Div, ElementId, Pixels, Stateful, StyleRefinement, Window, deferred,
-    div, px,
+    AnyElement, App, Bounds, Div, ElementId, Pixels, StyleRefinement, Window, deferred, div, px,
 };
 
 use crate::glass::{GLASS_BLUR, blurring, popover_fill};
@@ -26,7 +25,8 @@ type Close = Box<dyn Fn(&mut Window, &mut App) + 'static>;
 /// `on_close`, and whether the panel shows is left to the caller.
 #[derive(IntoElement)]
 pub struct Dropdown {
-    base: Stateful<Div>,
+    id: ElementId,
+    base: Div,
     anchor: AnyElement,
     open: bool,
     children: Vec<AnyElement>,
@@ -37,7 +37,8 @@ impl Dropdown {
     #[track_caller]
     pub fn new(id: impl Into<ElementId>, anchor: impl IntoElement) -> Self {
         Self {
-            base: div().id(id),
+            id: id.into(),
+            base: div(),
             anchor: anchor.into_any_element(),
             open: false,
             children: Vec::new(),
@@ -69,15 +70,32 @@ impl ParentElement for Dropdown {
 }
 
 impl RenderOnce for Dropdown {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
         let Self {
+            id,
             base,
             anchor,
             open,
             children,
             close,
         } = self;
+        // The soft keyboard can leave less space than the panel needs. Measure the anchor even
+        // while the panel is closed so its first open frame uses the available height.
+        let anchor_bottom = crate::touch::touch_layout().then(|| {
+            window
+                .use_keyed_state((id.clone(), "dropdown-anchor"), cx, |_, _| {
+                    Rc::new(Cell::new(None::<Pixels>))
+                })
+                .read(cx)
+                .clone()
+        });
+        let available = anchor_bottom.as_ref().map(|anchor| {
+            anchor.get().map_or(Pixels::ZERO, |bottom| {
+                (window.fully_visible_bounds().bottom() - bottom - GAP).max(Pixels::ZERO)
+            })
+        });
+        let fits = available.is_none_or(|height| height > theme.metrics.pad * 2.);
         // The panel hangs outside the anchor's box, so a press on it would count as outside.
         // Its bounds from the last prepaint tell the two apart.
         let panel_at: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::default();
@@ -95,6 +113,13 @@ impl RenderOnce for Dropdown {
             .text_color(theme.popover_foreground)
             .shadow_md()
             .occlude()
+            .when_some(available, |panel, height| {
+                panel
+                    .max_h(height)
+                    .min_h_0()
+                    .overflow_hidden()
+                    .overflow_y_scroll()
+            })
             .capture_any_mouse_down(|_, window, cx| crate::input::keep_focus(window, cx))
             .children(children)
             .rising("dropdown-rise");
@@ -117,34 +142,43 @@ impl RenderOnce for Dropdown {
                 .child(panel),
         );
 
-        base.relative()
-            .child(anchor)
-            .when(open, |this| {
-                this.child(
-                    deferred(
-                        div()
-                            .absolute()
-                            .top_full()
-                            .left_0()
-                            .right_0()
-                            .mt(GAP)
-                            .on_children_prepainted(move |bounds, _, _| {
-                                measured.set(bounds.first().copied());
-                            })
-                            .child(frosted),
-                    )
-                    .with_priority(PRIORITY),
+        base.when_some(anchor_bottom, |base, bottom| {
+            base.on_children_prepainted(move |bounds, window, _| {
+                let next = bounds.first().map(Bounds::bottom);
+                if bottom.replace(next) != next {
+                    window.request_animation_frame();
+                }
+            })
+        })
+        .id(id)
+        .relative()
+        .child(anchor)
+        .when(open && fits, |this| {
+            this.child(
+                deferred(
+                    div()
+                        .absolute()
+                        .top_full()
+                        .left_0()
+                        .right_0()
+                        .mt(GAP)
+                        .on_children_prepainted(move |bounds, _, _| {
+                            measured.set(bounds.first().copied());
+                        })
+                        .child(frosted),
                 )
+                .with_priority(PRIORITY),
+            )
+        })
+        .when_some(close.filter(|_| open), |this, close| {
+            this.on_mouse_down_out(move |event, window, cx| {
+                let inside = panel_at
+                    .get()
+                    .is_some_and(|bounds| bounds.contains(&event.position));
+                if !inside {
+                    close(window, cx);
+                }
             })
-            .when_some(close.filter(|_| open), |this, close| {
-                this.on_mouse_down_out(move |event, window, cx| {
-                    let inside = panel_at
-                        .get()
-                        .is_some_and(|bounds| bounds.contains(&event.position));
-                    if !inside {
-                        close(window, cx);
-                    }
-                })
-            })
+        })
     }
 }

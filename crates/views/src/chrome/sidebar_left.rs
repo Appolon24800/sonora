@@ -295,7 +295,7 @@ impl SidebarLeft {
 
         let room = super::Chrome::viewport(window).width - right;
         let narrow = room - self.width < SNUG;
-        let cramped = room - self.rail_width < SNUG;
+        let cramped = ui::touch::touch_layout() || room - self.rail_width < SNUG;
         if narrow == self.narrow && cramped == self.cramped {
             return;
         }

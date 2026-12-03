@@ -20,7 +20,7 @@ use ui::{
 };
 use ui::{
     ColumnSpec, FilterChange, Listing as _, MIN_CONTENT, Pending, Pin, PinKind, Scrollbar,
-    Scroller, TableDelegate, TableEvent, TableState, Text, runtime, table,
+    TableDelegate, TableEvent, TableState, Text, runtime, table,
 };
 
 use crate::shared::menus::{album_menu, playlist_menu};
@@ -964,7 +964,7 @@ impl Render for DetailView {
             .relative()
             .size_full()
             .child(
-                Scroller::new("detail-page", &self.scrollbar)
+                page::scroller("detail-page", &self.scrollbar)
                     .hold()
                     .bottom_inset(crate::chrome::Chrome::track_bottom(cx))
                     .top_inset(page::below_head(window, cx))

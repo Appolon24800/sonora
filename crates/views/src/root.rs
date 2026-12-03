@@ -729,10 +729,9 @@ impl Root {
     }
 
     /// Drops what the current page shows and fetches it again from its provider, so the page
-    /// sits in its loading state until the new data lands. Ctrl/Cmd+R, the menu and the
-    /// title-bar button all land here while a window is open, and pages with nothing to reload
-    /// ignore it. A page still loading ignores it too, so a held key or repeated presses cannot
-    /// keep restarting the load. The title-bar button turns until the page has its data.
+    /// sits in its loading state until new data lands. The shortcut, menu, desktop title bar and
+    /// Android gesture all land here. A page with no data to reload or with a load in progress
+    /// ignores another request.
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let destination = router::trail(cx).read(cx).current();
         let Some(busy) = self.loading(&destination, cx) else {
@@ -742,8 +741,10 @@ impl Root {
             return;
         }
         self.reload_page(destination, cx);
-        self.title_bar
-            .update(cx, |bar, cx| bar.refreshing(busy, cx));
+        if !ui::touch::touch_layout() {
+            self.title_bar
+                .update(cx, |bar, cx| bar.refreshing(busy, cx));
+        }
     }
 
     /// How to tell whether `destination` is still loading, or `None` for a page with nothing
@@ -1308,8 +1309,9 @@ impl Render for Root {
             },
             false => self.options(cx),
         };
-        self.title_bar
-            .update(cx, |bar, cx| bar.set_options(options, cx));
+        let around_cutout = self
+            .title_bar
+            .update(cx, |bar, cx| bar.set_options(options, window, cx));
 
         let theme = *cx.theme();
         window.set_rem_size(theme.font_size);
@@ -1490,6 +1492,10 @@ impl Render for Root {
         // under the dark fullscreen coming in and the dark player stays dark over the workspace.
         let parted = self.parted.unwrap_or(theme);
         let bar = ui::snapped(theme.metrics.title_bar, window);
+        let bar_height = match around_cutout {
+            true => bar.max(edges.top),
+            false => bar,
+        };
         // While fullscreen opens, the workspace it leaves stays whole under the title bar and the
         // player's ground fades in over it. gpui fades each primitive on its own rather than a
         // subtree as one, so fading the workspace out instead would keep its stacked panels
@@ -1695,6 +1701,23 @@ impl Render for Root {
             )
             // The ambient background sits behind everything, title bar included.
             .when(ambient && !opening, |this| this.child(self.ambient.clone()))
+            .when(
+                !around_cutout
+                    && edges.top > Pixels::ZERO
+                    && !show_sign_in
+                    && matches!(self.view, RootView::Workspace),
+                |this| {
+                    this.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .h(edges.top)
+                            .bg(theme.sidebar),
+                    )
+                },
+            )
             .children(leaving)
             .children(arriving)
             // The sign-in screen fills the whole window, under the bar.
@@ -1707,6 +1730,7 @@ impl Render for Root {
                 div()
                     .w_full()
                     .flex_none()
+                    .when(around_cutout, |this| this.mt(-edges.top))
                     // A see-through workspace's bar paints its own ground, so it fades in with
                     // the rest of the workspace rather than standing whole under the player
                     // leaving.
@@ -1717,7 +1741,7 @@ impl Render for Root {
                         self.title_bar.clone().cached(
                             StyleRefinement::default()
                                 .w_full()
-                                .h(ui::snapped(theme.metrics.title_bar, window))
+                                .h(bar_height)
                                 .flex_none(),
                         ),
                     ),

@@ -11,9 +11,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Sonora uses its own Android launcher icon and adapts to themed icons.
 - Add the Sonora home-screen widget to see the current track and control playback.
+- Resume the last track from the Android home-screen widget without opening Sonora.
+
+### Changed
+
+- Android draws Settings in a clipped scroll area below its fixed header.
+- Android uses system Back and swipe gestures to refresh pages.
+- On Android, adjust volume with the phone's buttons.
+- Android hides the system status bar and shows the compact player in a single row.
 
 ### Fixed
 
+- Android puts navigation beside the camera cutout when there is room.
+- Android keeps dialogs and search results clear of the keyboard.
+- Hold an Android text field to select, copy or paste text. Backspace works in session codes.
+- Sonora reports when it cannot open the music folder picker.
 - Import playlist… opens M3U and M3U8 files again on Windows and Linux, and Playlist from folder… turns a folder of music into a playlist.
 - Android opens the system document picker when you import an equalizer preset, a playlist file or playlist artwork.
 - Android media controls update when the song or playback state changes, and playback can resume after a temporary audio interruption.

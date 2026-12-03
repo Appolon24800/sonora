@@ -67,7 +67,7 @@ impl Render for SettingsHeader {
         let tabs = TabBar::new("settings-tabs")
             .name(i18n::lookup("nav-settings", None))
             .max_w_full()
-            .blurred()
+            .when(layout.layered, TabBar::blurred)
             .reveal(shown)
             .items(SettingsTab::ALL.map(|tab| {
                 Button::new(tab.id())
@@ -117,17 +117,20 @@ impl Render for SettingsHeader {
             // worse without the haze, so only the flat fallback is dropped there, since a solid
             // band over a see-through page is a slab. The haze stops at the sheet's top corners,
             // where a see-through window would show it through the chrome's colour.
-            .when(effects() || !theme.transparent, |header| {
-                header.child(veil(
-                    VeilEdge::Top,
-                    VeilRamp::Steep,
-                    layout.top,
-                    BLUR,
-                    theme.background,
-                    Chrome::sheet_corners(cx),
-                    window,
-                ))
-            })
+            .when(
+                layout.layered && (effects() || !theme.transparent),
+                |header| {
+                    header.child(veil(
+                        VeilEdge::Top,
+                        VeilRamp::Steep,
+                        layout.top,
+                        BLUR,
+                        theme.background,
+                        Chrome::sheet_corners(cx),
+                        window,
+                    ))
+                },
+            )
             .child(
                 div()
                     .flex()

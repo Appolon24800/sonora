@@ -1,7 +1,11 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Axis, Div, ElementId, Entity, Interactivity, MouseButton, MouseMoveEvent,
-    Pixels, ScrollEvent, StyleRefinement, Window, div, px,
+    AnyElement, App, Axis, Div, ElementId, Entity, HitboxBehavior, Interactivity, MouseButton,
+    MouseMoveEvent, Pixels, ScrollEvent, ScrollHandle, ScrollSource, StyleRefinement, TouchPhase,
+    Window, canvas, div, px,
 };
 
 use crate::button::Button;
@@ -16,6 +20,20 @@ use crate::veil::effects;
 const REACH: f32 = 3.;
 /// How far a perched control floats off the bottom of its region.
 const PERCH: Pixels = px(12.);
+
+type TopSwipeAction = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// A touch held at the top of a scroller, including any momentum after release.
+#[derive(Clone, Copy, Default)]
+enum TopSwipe {
+    #[default]
+    Idle,
+    Pull {
+        distance: Pixels,
+        direction: f32,
+    },
+    Released,
+}
 
 #[derive(IntoElement)]
 pub struct Scroller {
@@ -47,6 +65,7 @@ pub struct Scroller {
     reflowed: bool,
     /// The child held where it stands on screen in place of what is at the top.
     keep: Option<usize>,
+    top_swipe: Option<TopSwipeAction>,
 }
 
 impl Scroller {
@@ -70,6 +89,7 @@ impl Scroller {
             hold: None,
             reflowed: false,
             keep: None,
+            top_swipe: None,
         }
     }
 
@@ -116,6 +136,12 @@ impl Scroller {
     /// compositor sampling when those children already have their own spring motion.
     pub fn manual_presentation(mut self) -> Self {
         self.present_surface = false;
+        self
+    }
+
+    /// Runs an action after a pull down at the top or a swipe up from the top gutter.
+    pub fn on_top_swipe(mut self, action: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.top_swipe = Some(Box::new(action));
         self
     }
 
@@ -218,6 +244,7 @@ impl RenderOnce for Scroller {
             hold,
             reflowed,
             keep,
+            top_swipe,
         } = self;
         let hold = hold.filter(|_| owns_scroll);
         let children: Vec<AnyElement> = match hold {
@@ -237,6 +264,22 @@ impl RenderOnce for Scroller {
             }
         });
         let scroll = bar.read(cx).scroll().clone();
+        let swipe = top_swipe.map(|action| {
+            let state = window
+                .use_keyed_state((id.clone(), "top-swipe"), cx, |_, _| {
+                    Rc::new(Cell::new(TopSwipe::Idle))
+                })
+                .read(cx)
+                .clone();
+            let metrics = cx.theme().metrics;
+            top_swipe_listener(
+                scroll.clone(),
+                state,
+                metrics.inset,
+                metrics.touch_target,
+                action,
+            )
+        });
         // The offset runs negative as the content moves up, so it sits between minus the furthest
         // it can go and zero. Half a pixel of slack keeps a rounded offset from fading an end.
         let (above, below, scrolled, remaining) = {
@@ -331,7 +374,82 @@ impl RenderOnce for Scroller {
                     .child(surface),
             )
             .child(bar)
+            .children(swipe)
     }
+}
+
+/// Captures a gesture before GPUI can scroll the page away from its starting offset.
+fn top_swipe_listener(
+    scroll: ScrollHandle,
+    state: Rc<Cell<TopSwipe>>,
+    gutter: Pixels,
+    threshold: Pixels,
+    action: TopSwipeAction,
+) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                if phase.bubble()
+                    || event.source != ScrollSource::Touch
+                    || !hitbox.should_handle_scroll(window)
+                {
+                    return;
+                }
+
+                let delta = event.delta.pixel_delta(px(1.));
+                if event.touch_phase == TouchPhase::Started {
+                    state.set(TopSwipe::Idle);
+                    let in_gutter = event.position.y <= hitbox.bounds.top() + gutter;
+                    let vertical = delta.y.abs() > delta.x.abs();
+                    if scroll.offset().y < Pixels::ZERO
+                        || !vertical
+                        || (delta.y < Pixels::ZERO && !in_gutter)
+                    {
+                        return;
+                    }
+                    let direction = f32::from(delta.y).signum();
+                    state.set(TopSwipe::Pull {
+                        distance: Pixels::ZERO,
+                        direction,
+                    });
+                }
+
+                match (state.get(), event.touch_phase) {
+                    (TopSwipe::Idle, _) => return,
+                    (
+                        TopSwipe::Pull {
+                            distance,
+                            direction,
+                        },
+                        TouchPhase::Ended,
+                    ) => {
+                        state.set(TopSwipe::Released);
+                        if distance + delta.y * direction >= threshold {
+                            action(window, cx);
+                        }
+                    }
+                    (
+                        TopSwipe::Pull {
+                            distance,
+                            direction,
+                        },
+                        TouchPhase::Started | TouchPhase::Moved,
+                    ) => {
+                        state.set(TopSwipe::Pull {
+                            distance: distance + delta.y * direction,
+                            direction,
+                        });
+                    }
+                    (_, TouchPhase::Cancelled) => state.set(TopSwipe::Idle),
+                    (TopSwipe::Released, _) => {}
+                }
+                cx.stop_propagation();
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 /// Adds browser-style middle-button auto-scrolling to a scrollable surface. A middle click

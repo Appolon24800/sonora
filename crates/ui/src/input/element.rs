@@ -1,8 +1,9 @@
 use gpui::prelude::*;
 use gpui::{
     App, Bounds, BoxShadow, ContentMask, Context, CursorStyle, Element, ElementInputHandler,
-    Entity, GlobalElementId, InspectorElementId, LayoutId, MouseButton, PaintQuad, Pixels, Point,
-    ShapedLine, Style, TextRun, UnderlineStyle, Window, div, fill, point, px, relative, size, svg,
+    Entity, GlobalElementId, HitboxBehavior, InspectorElementId, LayoutId, LongPressEvent,
+    MouseButton, PaintQuad, Pixels, Point, ShapedLine, Style, TextRun, TouchPhase, UnderlineStyle,
+    Window, canvas, div, fill, point, px, relative, size, svg,
 };
 
 use i18n::t;
@@ -414,6 +415,7 @@ impl Render for Input {
                 },
             )
             .overflow_hidden()
+            .relative()
             .key_context(INPUT_CONTEXT)
             .track_focus(&self.focus_handle)
             .cursor(CursorStyle::IBeam)
@@ -450,6 +452,9 @@ impl Render for Input {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .when(crate::touch::touch_layout(), |this| {
+                this.child(edit_hold(cx))
+            })
             .when_some(self.icon.clone(), |this, path| {
                 this.child(
                     svg()
@@ -490,4 +495,30 @@ impl Render for Input {
             )
             .when_some(context_menu, |this, menu| this.child(menu))
     }
+}
+
+/// Claims a hold over the field so releasing it does not move the selection.
+fn edit_hold(cx: &Context<Input>) -> impl IntoElement {
+    let input = cx.weak_entity();
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+                if phase.bubble()
+                    && event.phase == TouchPhase::Started
+                    && !window.default_prevented()
+                    && hitbox.is_hovered_at(event.start_position, window)
+                {
+                    window.prevent_default();
+                    input
+                        .update(cx, |input, cx| {
+                            input.on_hold(event.start_position, window, cx);
+                        })
+                        .ok();
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
 }

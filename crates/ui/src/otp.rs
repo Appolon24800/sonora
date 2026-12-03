@@ -201,9 +201,20 @@ impl OtpInput {
 
     /// Adds the digits of `text` after the ones already typed, as many as fit.
     fn push(&mut self, text: &str, cx: &mut Context<Self>) {
-        let room = self.length - self.value.len();
-        self.value
-            .extend(text.chars().filter(char::is_ascii_digit).take(room));
+        let end = self.value.len();
+        self.replace(end..end, text, cx);
+    }
+
+    /// Replaces the requested digits. ASCII digits have the same indices in UTF-8 and UTF-16.
+    fn replace(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
+        let range = self.clamp_range(range);
+        let room = self.length - self.value.len() + range.len();
+        let digits: String = text
+            .chars()
+            .filter(char::is_ascii_digit)
+            .take(room)
+            .collect();
+        self.value.replace_range(range, &digits);
         cx.notify();
     }
 
@@ -225,9 +236,10 @@ impl OtpInput {
         }
     }
 
-    /// The whole code as a range of UTF-16 offsets, which is all an input method is shown.
-    fn all(&self) -> Range<usize> {
-        0..self.value.len()
+    /// Restricts an input method's range to the digits already entered.
+    fn clamp_range(&self, range: Range<usize>) -> Range<usize> {
+        let start = range.start.min(self.value.len());
+        start..range.end.clamp(start, self.value.len())
     }
 }
 
@@ -291,13 +303,14 @@ impl Render for OtpInput {
 impl EntityInputHandler for OtpInput {
     fn text_for_range(
         &mut self,
-        _: Range<usize>,
+        range: Range<usize>,
         actual: &mut Option<Range<usize>>,
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<String> {
-        actual.replace(self.all());
-        Some(self.value.clone())
+        let range = self.clamp_range(range);
+        actual.replace(range.clone());
+        Some(self.value[range].to_owned())
     }
 
     fn selected_text_range(
@@ -321,12 +334,13 @@ impl EntityInputHandler for OtpInput {
 
     fn replace_text_in_range(
         &mut self,
-        _: Option<Range<usize>>,
+        range: Option<Range<usize>>,
         text: &str,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.push(text, cx);
+        let end = self.value.len();
+        self.replace(range.unwrap_or(end..end), text, cx);
     }
 
     /// Text an input method is still composing is left out until it commits, which arrives

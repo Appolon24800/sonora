@@ -7,7 +7,7 @@ use i18n::t;
 use music::Track;
 use state::{History, HistoryState, Playback, Sonora};
 use ui::{
-    ActiveTheme as _, Button, Listing as _, Modal, Scrollbar, Scroller, TableDelegate, TableEvent,
+    ActiveTheme as _, Button, Listing as _, Modal, Scrollbar, TableDelegate, TableEvent,
     TableState, runtime, table, vacant,
 };
 
@@ -201,7 +201,7 @@ impl Render for HistoryView {
             .update(cx, |table, _| table.set_viewport(viewport));
 
         let note = self.note(cx);
-        let page = Scroller::new("history-page", &self.scrollbar)
+        let page = page::scroller("history-page", &self.scrollbar)
             .bottom_inset(crate::chrome::Chrome::track_bottom(cx))
             .top_inset(page::below_head(window, cx))
             .px(crate::chrome::Chrome::margin(window, cx))

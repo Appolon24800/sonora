@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::Range;
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use gpui::Decorations;
@@ -89,6 +90,7 @@ pub(crate) struct TitleBar {
     navigation: Entity<Navigation>,
     settings: Entity<AppSettings>,
     options: TitleBarOptions,
+    cutout: Option<Range<Pixels>>,
     grabbed: bool,
     /// Set by a refresh and dropped once the page has its data or the user moves on, so the
     /// refresh button turns for exactly that long.
@@ -122,6 +124,7 @@ impl TitleBar {
             navigation,
             settings,
             options: TitleBarOptions::default(),
+            cutout: None,
             grabbed: false,
             busy: None,
             spin: Spin::default(),
@@ -137,12 +140,42 @@ impl TitleBar {
         cx.notify();
     }
 
-    pub fn set_options(&mut self, options: TitleBarOptions, cx: &mut Context<Self>) {
-        if self.options == options {
-            return;
+    /// Updates the controls and reports whether they can sit beside the camera cutout.
+    pub fn set_options(
+        &mut self,
+        options: TitleBarOptions,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let cutout = Self::cutout(&options, window, cx);
+        if self.options != options || self.cutout != cutout {
+            self.options = options;
+            self.cutout = cutout;
+            cx.notify();
         }
-        self.options = options;
-        cx.notify();
+        self.cutout.is_some()
+    }
+
+    /// Reserves the camera's width plus padding when both control groups fit on either side.
+    fn cutout(options: &TitleBarOptions, window: &Window, cx: &App) -> Option<Range<Pixels>> {
+        let safe = window.insets().safe_area;
+        if !options.navigation
+            || options.content.is_some()
+            || safe.top <= Pixels::ZERO
+            || safe.left != Pixels::ZERO
+            || safe.right != Pixels::ZERO
+        {
+            return None;
+        }
+        let (left, right) = host::top_cutout()?;
+        let scale = window.scale_factor();
+        let metrics = cx.theme().metrics;
+        let start = px(left as f32 / scale) - metrics.pad;
+        let end = px(right as f32 / scale) + metrics.pad;
+        let navigation_width = metrics.title_bar + metrics.inset / 2.;
+        let account_width = metrics.title_bar * 3. + metrics.inset / 2.;
+        (start >= navigation_width && window.viewport_size().width - end >= account_width)
+            .then_some(start..end)
     }
 
     fn history(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -437,13 +470,23 @@ impl Render for TitleBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.keep_provider_menus(cx);
         let theme = cx.theme();
-        let height = ui::snapped(theme.metrics.title_bar, window);
+        let cutout = self.cutout.clone();
+        let height = match cutout.is_some() {
+            true => theme.metrics.title_bar.max(window.insets().safe_area.top),
+            false => theme.metrics.title_bar,
+        };
+        let height = ui::snapped(height, window);
         let navigation = self.options.navigation;
+        let show_history = navigation && !ui::touch::touch_layout();
         let sidebar_right = self
             .options
             .sidebar_right
             .filter(|_| SidebarRight::available(window));
         let content = self.options.content.clone();
+        let show_dev_badge = self.options.dev_badge
+            && dev_badge_shown()
+            && cutout.is_none()
+            && !(ui::touch::touch_layout() && content.is_some());
         let window_fullscreen = window.is_fullscreen();
         let settings = self.settings.read(cx);
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -530,17 +573,26 @@ impl Render for TitleBar {
                         (false, None) => this.pl_3(),
                     })
                     // The sidebar toggle sits as close to the history buttons as they sit to
-                    // each other.
-                    .map(|this| match navigation {
+                    // each other when the desktop header shows them.
+                    .map(|this| match show_history {
                         true => this.pr_1(),
                         false => this.pr_3(),
                     })
                     .gap_1()
+                    .when_some(cutout.as_ref(), |this, cutout| {
+                        this.w(cutout.start).overflow_hidden()
+                    })
                     .when(leading, |this| {
                         this.child(window_controls(true, traffic_light))
                     })
-                    .when(navigation, |this| this.child(self.toggle(cx))),
+                    .when(navigation, |this| this.child(self.toggle(cx)))
+                    .when(show_history && cutout.is_some(), |this| {
+                        this.child(self.history(window, cx))
+                    }),
             )
+            .when_some(cutout.as_ref(), |this, cutout| {
+                this.child(div().flex_none().w(cutout.end - cutout.start))
+            })
             .child(
                 div()
                     .flex()
@@ -548,10 +600,10 @@ impl Render for TitleBar {
                     .min_w_0()
                     .gap_1()
                     .items_center()
-                    .when(navigation, |this| this.child(self.history(window, cx)))
-                    .when(self.options.dev_badge && dev_badge_shown(), |this| {
-                        this.child(dev_badge())
+                    .when(show_history && cutout.is_none(), |this| {
+                        this.child(self.history(window, cx))
                     })
+                    .when(show_dev_badge, |this| this.child(dev_badge()))
                     .child(div().flex_1())
                     .when(navigation, |this| {
                         this.child(
@@ -668,6 +720,7 @@ fn dev_badge() -> impl IntoElement {
         .aria_value(label)
         .min_w_0()
         .ml_1()
+        .overflow_hidden()
         .child(Badge::text(text).justify_start().overflow_hidden())
 }
 

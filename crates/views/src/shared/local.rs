@@ -42,8 +42,14 @@ fn prompt_folder(offline: Option<fn(&mut App)>, cx: &mut App) {
     });
     let library = Sonora::global(cx).library.clone();
     cx.spawn(async move |cx| {
-        let Ok(Ok(Some(paths))) = receiver.await else {
-            return;
+        let paths = match receiver.await {
+            Ok(Ok(Some(paths))) => paths,
+            Ok(Err(error)) => {
+                log::warn!("library: cannot open the folder dialog: {error:#}");
+                cx.update(|cx| Toasts::show(Outcome::Failed, "toast-file-dialog-failed", cx));
+                return;
+            }
+            Ok(Ok(None)) | Err(_) => return,
         };
         if paths.is_empty() {
             return;

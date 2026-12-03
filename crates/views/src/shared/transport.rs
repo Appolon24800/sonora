@@ -186,6 +186,17 @@ pub(crate) fn transport(
         .child(button(repeat(playback, frosted, cx)))
 }
 
+/// Fits play and next beside the track details in the phone mini-player.
+pub(crate) fn phone_transport(playback: &Entity<Playback>, cx: &App) -> impl IntoElement {
+    let target = cx.theme().metrics.touch_target;
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .child(toggle(playback, false, false, cx).min_hit_size(target))
+        .child(next(playback, false, cx).min_hit_size(target))
+}
+
 pub(crate) fn toggle(playback: &Entity<Playback>, big: bool, frosted: bool, cx: &App) -> Button {
     let held = playback.read(cx);
     let steered = steered(cx);

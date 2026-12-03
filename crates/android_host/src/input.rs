@@ -2,49 +2,45 @@
 
 use gpui_mobile::android::host::{self, Pointer};
 use jni::{
-    EnvUnowned, JValue,
+    Env, EnvUnowned, bind_java_type,
     errors::{Error, LogErrorAndDefault},
-    jni_sig, jni_str,
     objects::{JObject, JString},
     sys::{jboolean, jint, jlong},
 };
+
+bind_java_type! {
+    /// Caches the Android framework method IDs used on every touch event.
+    pub MotionEvent => android.view.MotionEvent,
+    methods {
+        fn get_action_masked() -> jint,
+        fn get_action_index() -> jint,
+        fn get_pointer_count() -> jint,
+        fn get_pointer_id(index: jint) -> jint,
+        fn get_x(index: jint) -> jfloat,
+        fn get_y(index: jint) -> jfloat,
+    },
+}
 
 /// Called from `Activity.onTouchEvent`. Returns whether GPUI took the event.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>(
     mut env: EnvUnowned<'caller>,
     _this: JObject<'caller>,
-    event: JObject<'caller>,
+    event: MotionEvent<'caller>,
 ) -> jboolean {
     env.with_env(|env| -> Result<jboolean, Error> {
-        let action = env
-            .call_method(&event, jni_str!("getActionMasked"), jni_sig!("()I"), &[])?
-            .i()?;
-        let index = env
-            .call_method(&event, jni_str!("getActionIndex"), jni_sig!("()I"), &[])?
-            .i()?;
-        let count = env
-            .call_method(&event, jni_str!("getPointerCount"), jni_sig!("()I"), &[])?
-            .i()?;
-        let mut pointers = Vec::with_capacity(count.max(0) as usize);
-        for at in 0..count {
-            let at = [JValue::Int(at)];
-            let coordinate = |env: &mut jni::Env, name: &jni::strings::JNIStr| {
-                env.call_method(&event, name, jni_sig!("(I)F"), &at)?.f()
-            };
-            pointers.push(Pointer {
-                id: env
-                    .call_method(&event, jni_str!("getPointerId"), jni_sig!("(I)I"), &at)?
-                    .i()?,
-                x: coordinate(env, jni_str!("getX"))?,
-                y: coordinate(env, jni_str!("getY"))?,
-            });
+        let action = event.get_action_masked(env)?.max(0) as u32;
+        let count = event.get_pointer_count(env)?;
+        if count == 1 {
+            let pointer = pointer_at(&event, env, 0)?;
+            return Ok(host::motion_event(action, 0, &[pointer]));
         }
-        Ok(host::motion_event(
-            action.max(0) as u32,
-            index.max(0) as usize,
-            &pointers,
-        ))
+
+        let index = event.get_action_index(env)?.max(0) as usize;
+        let pointers = (0..count)
+            .map(|index| pointer_at(&event, env, index))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(host::motion_event(action, index, &pointers))
     })
     .resolve::<LogErrorAndDefault>()
 }
@@ -84,4 +80,13 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeIme<'caller>(
         Ok(())
     })
     .resolve::<LogErrorAndDefault>();
+}
+
+/// Reads one pointer's ID and physical coordinates at its index in the event.
+fn pointer_at(event: &MotionEvent<'_>, env: &Env<'_>, index: jint) -> Result<Pointer, Error> {
+    Ok(Pointer {
+        id: event.get_pointer_id(env, index)?,
+        x: event.get_x(env, index)?,
+        y: event.get_y(env, index)?,
+    })
 }

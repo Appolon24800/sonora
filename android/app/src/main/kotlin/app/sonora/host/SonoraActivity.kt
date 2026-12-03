@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -32,6 +33,8 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.RequiresApi
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.inputmethod.EditorInfoCompat
 import java.lang.ref.WeakReference
 
@@ -58,6 +61,7 @@ class SonoraActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enterEdgeToEdge()
+        volumeControlStream = AudioManager.STREAM_MUSIC
         surfaceParent = FrameLayout(this)
         setContentView(surfaceParent)
         val surfaceView = SurfaceView(this)
@@ -123,9 +127,14 @@ class SonoraActivity : Activity() {
     override fun onTouchEvent(event: MotionEvent): Boolean =
         nativeMotion(event) || super.onTouchEvent(event)
 
-    /** Hardware keys go to GPUI. Back is the system's to route, through [ActivityBridge]. */
+    /** GPUI handles keyboard input. Android handles back and media volume. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE -> return super.dispatchKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
             nativeKey(event.keyCode, event.action, event.metaState)
             return true
@@ -166,6 +175,10 @@ class SonoraActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun enterEdgeToEdge() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.statusBars())
+        }
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
@@ -250,7 +263,8 @@ class SonoraActivity : Activity() {
                 else -> 0
             }
         }
-        val options = editorAction or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        var options = editorAction or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        if (!suggestions) options = options or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         val changed = field.inputType != type || field.imeOptions != options
         if (field.inputType != type) field.inputType = type
         if (field.imeOptions != options) field.imeOptions = options

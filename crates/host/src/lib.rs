@@ -2,10 +2,11 @@
 //! nor JNI. A desktop build runs on the defaults here, and Android installs its services at start.
 
 use std::fs::File;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 static SERVICES: OnceLock<Services> = OnceLock::new();
+static TOP_CUTOUT: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 
 /// Opens a link or path somewhere outside the app.
 type Opener = Box<dyn Fn(&str) + Send + Sync>;
@@ -21,6 +22,8 @@ pub struct Capabilities {
     pub widevine: bool,
     pub output_picker: bool,
     pub reveal_in_files: bool,
+    /// Allows scrolling content to use live blur and an offscreen fade under fixed chrome.
+    pub layered_scrolling: bool,
 }
 
 impl Capabilities {
@@ -34,6 +37,7 @@ impl Capabilities {
         widevine: true,
         output_picker: true,
         reveal_in_files: true,
+        layered_scrolling: true,
     };
 
     /// Nothing, until the Android host says otherwise.
@@ -46,6 +50,7 @@ impl Capabilities {
         widevine: false,
         output_picker: false,
         reveal_in_files: false,
+        layered_scrolling: false,
     };
 }
 
@@ -153,6 +158,17 @@ pub fn capabilities() -> Capabilities {
             true => Capabilities::NONE,
             false => Capabilities::DESKTOP,
         })
+}
+
+/// The physical horizontal edges of the top cutout while the system status bar is hidden.
+pub fn top_cutout() -> Option<(u32, u32)> {
+    *TOP_CUTOUT.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// Stores the latest cutout edges and reports whether they changed.
+pub fn set_top_cutout(cutout: Option<(u32, u32)>) -> bool {
+    let mut previous = TOP_CUTOUT.lock().unwrap_or_else(|error| error.into_inner());
+    std::mem::replace(&mut *previous, cutout) != cutout
 }
 
 /// Opens a link or a local path in whatever the system uses for it, without blocking the caller.

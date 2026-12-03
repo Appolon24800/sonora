@@ -474,6 +474,7 @@ impl FullscreenView {
             || self.scrollbar_held(cx);
         (self.inside && parked)
             || self.volume.held
+            || self.volume.menu_open()
             || self.pending.is_some()
             || self.context_menu.is_some()
             || CardMenu::open(cx)
@@ -1027,7 +1028,7 @@ impl FullscreenView {
         let cover = PlayerBar::tuck(cover, side, room, window);
         let details = PlayerBar::shows_track(window)
             .then(|| track_details(track, &self.playback, false, Self::menu_at, cx));
-        let sound = match PlayerBar::volume(window, cx) {
+        let sound = (!ui::touch::touch_layout()).then(|| match PlayerBar::volume(window, cx) {
             Volume::Slider(width) => dozing(
                 volume_slider(
                     &self.volume_bar,
@@ -1045,7 +1046,7 @@ impl FullscreenView {
                 hide,
             )
             .into_any_element(),
-        };
+        });
         let parts = BarParts {
             now_playing: div()
                 .id("fullscreen-now-playing")
@@ -1070,7 +1071,7 @@ impl FullscreenView {
             tools: Some(
                 dozing(PlayerBar::tools_like(self.sessions.clone(), cx), hide).into_any_element(),
             ),
-            sound: sound.into_any_element(),
+            sound,
             corner: div()
                 .flex_none()
                 .when_some(drowse(idle), |this, blur| this.blur(blur))
@@ -1220,18 +1221,20 @@ impl FullscreenView {
                             .justify_center()
                             .child(PlayerBar::tools_like(self.sessions.clone(), cx)),
                     )
-                    .child(
-                        div()
-                            .absolute()
-                            .right_0()
-                            .top_0()
-                            .bottom_0()
-                            .w(end)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(self.sound(cx)),
-                    ),
+                    .when(!ui::touch::touch_layout(), |row| {
+                        row.child(
+                            div()
+                                .absolute()
+                                .right_0()
+                                .top_0()
+                                .bottom_0()
+                                .w(end)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(self.sound(cx)),
+                        )
+                    }),
             );
 
         div()

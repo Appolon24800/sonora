@@ -228,11 +228,14 @@ impl RenderOnce for Modal {
         // panel centres in the room under the bar.
         let chrome = snapped(theme.metrics.title_bar, window);
         let viewport = window.viewport_size();
+        let edges = window.insets().effective();
         let frame = div()
             .w(viewport.width)
             .h(viewport.height)
-            .p(theme.metrics.inset)
-            .pt(chrome + theme.metrics.inset)
+            .pl(room + edges.left)
+            .pr(room + edges.right)
+            .pt(chrome + room + edges.top)
+            .pb(room + edges.bottom)
             .flex()
             .items_center()
             .justify_center()

@@ -11,8 +11,9 @@ use gpui::{
 use i18n::t;
 use music::GenreItem;
 use state::{Home, Network, Playback, Sonora};
-use ui::{ActiveTheme as _, Lazy, Mode, Popup, Scrollbar, Scroller};
+use ui::{ActiveTheme as _, Lazy, Mode, Popup, Scrollbar};
 
+use crate::shared::page;
 use crate::shared::picks::{Picks, Shape};
 use crate::shared::shelves::Shelves;
 use crate::shared::tracks::{PlaybackStatus, playback_status};
@@ -224,7 +225,7 @@ impl Render for HomeView {
                 false => vec![shelves.render(sections, Mode::Grid, width, window, cx)],
             });
 
-        Scroller::new("home-page", &self.scrollbar)
+        page::scroller("home-page", &self.scrollbar)
             .hold()
             .bottom_inset(crate::chrome::Chrome::track_bottom(cx))
             .top_inset(crate::chrome::Chrome::sheet_corners(cx).top_right)

@@ -268,6 +268,10 @@ fn entrance() -> Animation {
 }
 
 pub fn veiled<E: Styled>(element: E, hidden: f32) -> E {
+    // On touch layouts the fade or scrim carries the transition without filtering the page.
+    if crate::touch::touch_layout() {
+        return element;
+    }
     let hidden = hidden.clamp(0., 1.);
 
     element

@@ -230,9 +230,21 @@ pub extern "system" fn Java_app_sonora_host_InsetsHost_nativeInsets<'caller>(
     ime_top: jint,
     ime_right: jint,
     ime_bottom: jint,
+    cutout_left: jint,
+    cutout_right: jint,
 ) {
+    let cutout = (cutout_left >= 0 && cutout_right > cutout_left)
+        .then_some((cutout_left as u32, cutout_right as u32));
+    let cutout_changed = ::host::set_top_cutout(cutout);
     host::set_insets(
         (safe_left, safe_top, safe_right, safe_bottom),
         (ime_left, ime_top, ime_right, ime_bottom),
     );
+    if cutout_changed {
+        on_gpui(|platform| {
+            if let Some(window) = platform.primary_window() {
+                window.request_full_repaint();
+            }
+        });
+    }
 }

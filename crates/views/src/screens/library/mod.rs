@@ -26,8 +26,8 @@ use state::{
 };
 use ui::{
     ActiveTheme as _, Button, Card, Deck, FilterChange, LEADING, Mode, Pin, Pinnable, Popovers,
-    Popup, Scrollbar, Scroller, Sort, SortAxis, TableDelegate, TableEvent, TableSource, TableState,
-    Text, Vacancy, Viewport, heading, runtime, scrolled, snapped, table,
+    Popup, Scrollbar, Sort, SortAxis, TableDelegate, TableEvent, TableSource, TableState, Text,
+    Vacancy, Viewport, heading, runtime, scrolled, snapped, table,
 };
 
 use crate::shared::album_grid::{AlbumTiles, CardGrid, TileLook};
@@ -949,7 +949,7 @@ impl LibraryView {
             .max(1.) as usize;
         let circle = self.section == Section::Artists;
 
-        Scroller::new("library-cards", &self.card_scrollbar)
+        page::scroller("library-cards", &self.card_scrollbar)
             .bottom_inset(crate::chrome::Chrome::track_bottom(cx))
             .top_inset(crate::chrome::Chrome::sheet_corners(cx).top_right)
             .px(crate::chrome::Chrome::margin(window, cx))
@@ -1041,7 +1041,7 @@ impl LibraryView {
         let tiles = self.album_tiles.clone();
         let playback = self.playback.clone();
 
-        Scroller::new("library-cards", &self.card_scrollbar)
+        page::scroller("library-cards", &self.card_scrollbar)
             .bottom_inset(crate::chrome::Chrome::track_bottom(cx))
             .top_inset(crate::chrome::Chrome::sheet_corners(cx).top_right)
             .px(crate::chrome::Chrome::margin(window, cx))
@@ -1310,7 +1310,7 @@ impl Render for LibraryView {
                 .size_full()
                 .into_any_element(),
             (section, Mode::List) if section.listing() => {
-                Scroller::new("library-page", &self.scrollbar)
+                page::scroller("library-page", &self.scrollbar)
                     .bottom_inset(crate::chrome::Chrome::track_bottom(cx))
                     .top_inset(page::below_head(window, cx))
                     .px(crate::chrome::Chrome::margin(window, cx))
@@ -1321,7 +1321,7 @@ impl Render for LibraryView {
                     .when_some(note, |this, note| this.child(note))
                     .into_any_element()
             }
-            (_, Mode::List) => Scroller::new("library-page", &self.scrollbar)
+            (_, Mode::List) => page::scroller("library-page", &self.scrollbar)
                 .bottom_inset(crate::chrome::Chrome::track_bottom(cx))
                 .top_inset(page::below_head(window, cx))
                 .px(crate::chrome::Chrome::margin(window, cx))

@@ -1,6 +1,10 @@
 # Sonora on mobile: status
 
-Updated 2026-12-02 11:26 CET on the Ubuntu VM.
+Updated 2026-12-03.
+
+The December 3 audit covers Gboard input, padding and playback on the Android 15 emulator.
+It also records the Settings scroll measurements from the ARM64 release on a Galaxy S21.
+[Results and screenshots](evidence/2026-12-03-phone-audit/README.md)
 
 ## Done
 
@@ -52,9 +56,12 @@ Updated 2026-12-02 11:26 CET on the Ubuntu VM.
   Playback resumed at the paused position after the call ended.
   [Audio focus check](evidence/2026-12-02-touch-tables/README.md#final-build)
 
-## In progress
+## Open issues
 
-- Nothing uncommitted.
+- On the Galaxy S21, the user reported that the Navidrome password field refused typing and
+  that typing dots in the server address duplicated text. The emulator's Gboard fixture run
+  passed. The S21 keyboard and the sequence of composition and commit calls still need to be
+  reproduced with a fixture address and password.
 
 ## Next
 
@@ -115,8 +122,8 @@ Updated 2026-12-02 11:26 CET on the Ubuntu VM.
   recreation. The minimal example's host Activity can now find its native library. Verify a fresh
   host launch, then repeat recreation, cold-start and frame pacing checks after Sonora updates
   its platform pin. See [platform status](https://github.com/Appolon24800/gpui-mobile/blob/sonora/android/SONORA-STATUS.md).
-- API 36 runtime, ARM64 runtime, and every measurement on a device with a GPU. The ARM64 library
-  type-checks and was never run.
+- API 36 runtime, ARM64 cold start and Songs scrolling on a physical device. The ARM64 release
+  ran on a Galaxy S21 and Settings scrolling was measured there.
 - Headphone and media buttons, permanent audio focus loss, and the pause when Android denies
   focus. A composing keyboard, the return key's submit action, keyboard insets and the clipboard in
   both directions.

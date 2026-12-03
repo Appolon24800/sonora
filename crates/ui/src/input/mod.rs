@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -152,6 +153,14 @@ fn primary_paste() -> bool {
 /// line, and GPUI on Windows draws nothing for a line with more than four line breaks.
 pub fn single_line(text: &str) -> String {
     text.replace("\r\n", " ").replace(LINE_BREAKS, " ")
+}
+
+/// Keeps typed and pasted text on one line without allocating for ordinary input.
+fn input_line(text: &str) -> Cow<'_, str> {
+    match text.contains(LINE_BREAKS) {
+        true => Cow::Owned(single_line(text)),
+        false => Cow::Borrowed(text),
+    }
 }
 
 fn clamp_offset(text: &str, offset: usize) -> usize {
@@ -725,7 +734,7 @@ impl Input {
         let Some(pasted) = cx.read_from_clipboard().and_then(|item| item.text()) else {
             return;
         };
-        self.insert_pasted(&pasted, window, cx);
+        self.replace_text_in_range(None, &pasted, window, cx);
     }
 
     /// Inserts the primary selection where a middle click landed, as X11 and Wayland apps do.
@@ -741,12 +750,7 @@ impl Input {
         };
         self.selected_word = None;
         self.move_to(self.offset_for(position), cx);
-        self.insert_pasted(&pasted, window, cx);
-    }
-
-    /// Inserts pasted `text` over the selection, on one line.
-    fn insert_pasted(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.replace_text_in_range(None, &single_line(text), window, cx);
+        self.replace_text_in_range(None, &pasted, window, cx);
     }
 
     fn show_character_palette(
@@ -774,6 +778,18 @@ impl Input {
         cx.notify();
     }
 
+    /// Selects the held word and opens the same edit menu a right click opens.
+    fn on_hold(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.pressed_out = false;
+        self.focus(window, cx);
+        let offset = self.offset_for(position);
+        if !self.selected_range.contains(&offset) {
+            self.select_word(offset, cx);
+        }
+        self.context_menu = Some(position);
+        cx.notify();
+    }
+
     fn on_mouse_down(
         &mut self,
         event: &MouseDownEvent,
@@ -782,7 +798,15 @@ impl Input {
     ) {
         cx.stop_propagation();
         self.pressed_out = false;
+        let focused = self.focus_handle.is_focused(window);
         self.focus(window, cx);
+        if focused
+            && event.button == MouseButton::Left
+            && crate::touch::touch_first(window)
+            && window.insets().ime.bottom == Pixels::ZERO
+        {
+            window.request_virtual_keyboard();
+        }
         #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         if event.button == MouseButton::Middle {
             self.context_menu = None;
@@ -1015,8 +1039,10 @@ impl EntityInputHandler for Input {
             .map(|range| self.range_to_utf16(range))
     }
 
-    fn unmark_text(&mut self, _: &mut Window, _: &mut Context<Self>) {
-        self.marked_range = None;
+    fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.marked_range.take().is_some() {
+            cx.notify();
+        }
     }
 
     fn replace_text_in_range(
@@ -1026,8 +1052,10 @@ impl EntityInputHandler for Input {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.context_menu = None;
         let range = self.edited_range(range_utf16.as_ref());
-        self.splice(&range, text);
+        let text = input_line(text);
+        self.splice(&range, &text);
 
         let caret = range.start + text.len();
         self.selected_range = caret..caret;
@@ -1044,17 +1072,22 @@ impl EntityInputHandler for Input {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.context_menu = None;
         let range = self.edited_range(range_utf16.as_ref());
-        self.splice(&range, text);
+        let line = input_line(text);
+        self.splice(&range, &line);
 
-        let caret = range.start + text.len();
-        self.marked_range = (!text.is_empty()).then_some(range.start..caret);
-        let selected = selected
-            .map(|utf16| {
-                range.start + offset_from_utf16(text, utf16.start)
-                    ..range.start + offset_from_utf16(text, utf16.end)
-            })
-            .unwrap_or(caret..caret);
+        let caret = range.start + line.len();
+        self.marked_range = (!line.is_empty()).then_some(range.start..caret);
+        let at = |utf16| {
+            let offset = offset_from_utf16(text, utf16);
+            range.start
+                + match &line {
+                    Cow::Borrowed(_) => offset,
+                    Cow::Owned(_) => single_line(&text[..offset]).len(),
+                }
+        };
+        let selected = selected.map_or(caret..caret, |range| at(range.start)..at(range.end));
         self.selected_range = clamp_range(&self.content, &selected);
         self.selection_reversed = false;
         cx.notify();

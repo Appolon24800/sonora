@@ -444,10 +444,13 @@ impl SettingsView {
         })
         .detach();
         let search = cx.new(|cx| {
-            Input::new("settings-search", cx)
+            let search = Input::new("settings-search", cx)
                 .icon("icons/search.svg")
-                .blurred()
-                .clearable()
+                .clearable();
+            match host::capabilities().layered_scrolling {
+                true => search.blurred(),
+                false => search,
+            }
         });
         let filter =
             input::shown(OPEN_FILTER, settings.read(cx).keybinds()).map(SharedString::from);
