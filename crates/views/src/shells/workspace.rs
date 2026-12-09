@@ -298,10 +298,16 @@ impl Render for Workspace {
         let overlay = self.sidebar.read(cx).overlays();
         let bar_height = PlayerBar::height(window, cx);
         let floating = PlayerBar::floating(window, cx);
+        // A bar's ground runs on over the foot's room, which its height counts. An island floats
+        // clear of it instead, so the workspace lifts it by as much.
+        let foot = match floating {
+            true => Chrome::foot(window),
+            false => Pixels::ZERO,
+        };
         // A floating island has no bar to stop the page at, so it runs under it too.
         let underlap = self.settings.read(cx).player_bar_translucent() || floating;
         let bottom = match underlap {
-            true => bar_height,
+            true => bar_height + foot,
             false => Pixels::ZERO,
         };
         Chrome::set_bottom(bottom, cx);
@@ -410,6 +416,9 @@ impl Render for Workspace {
         let over = island.is_some_and(|(at, width)| at < start || at + width > end);
         Chrome::set_island_clear(island.is_some() && !over, cx);
         let hidden = self.hidden(window, cx);
+        // A cutout at a side takes the row's edge. The player bar below covers that room with
+        // its own ground, as the title bar does above.
+        let sides = window.insets().effective();
         // The scrim is what fades the outgoing page: it is the page's own colour at
         // full strength, so covering the content with it costs no layout and the
         // content view keeps its cache. A see-through window has no such colour. The
@@ -530,6 +539,8 @@ impl Render for Workspace {
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    .pl(sides.left)
+                    .pr(sides.right)
                     // Under an opaque window the chrome backs the whole row. A see-through one
                     // stacks the alpha of every fill laid over another, so there each sidebar and
                     // the sheet paint only their own part of it.
@@ -620,7 +631,7 @@ impl Render for Workspace {
                                     }),
                             )
                             .when(floating, |this| {
-                                this.child(island_fade(bar_height, window, cx))
+                                this.child(island_fade(bar_height, foot, window, cx))
                             })
                             .child(self.swipe_cue.clone())
                             .child(sheet_frame(corners, edges, cx)),
@@ -632,7 +643,7 @@ impl Render for Workspace {
                 div()
                     .relative()
                     .map(|bar| match (island, underlap) {
-                        (Some((left, width)), _) => bar.absolute().bottom_0().left(left).w(width),
+                        (Some((left, width)), _) => bar.absolute().bottom(foot).left(left).w(width),
                         (None, true) => bar.absolute().left_0().right_0().bottom_0(),
                         (None, false) => bar,
                     })
@@ -687,7 +698,7 @@ fn slid(
 /// blurs, since its colour laid over the sheet's own fill would darken the foot into a shadow.
 /// The part as tall as the island's bar takes no hover or click, so nothing lights up around the
 /// pill, though the page still scrolls there.
-fn island_fade(bar: Pixels, window: &Window, cx: &App) -> Div {
+fn island_fade(bar: Pixels, foot: Pixels, window: &Window, cx: &App) -> Div {
     let theme = cx.theme();
     let background = theme.background;
     let band = bar * ISLAND_FADE;
@@ -701,7 +712,7 @@ fn island_fade(bar: Pixels, window: &Window, cx: &App) -> Div {
         .absolute()
         .left_0()
         .right_0()
-        .bottom_0()
+        .bottom(foot)
         .h(band)
         .child(veil(
             VeilEdge::Bottom,

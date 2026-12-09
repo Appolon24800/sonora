@@ -28,6 +28,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Android media controls update when the song or playback state changes, and playback can resume after a temporary audio interruption.
 - Copy and paste text between Sonora and other Android apps.
 - Android adjusts the player and sidebars to fit around display cutouts and the keyboard.
+- On Android, the title bar and the player bar run to the screen's edges around the camera cutout and the gesture bar.
 - Android Settings hides controls for the desktop tray, window, updater, audio device picker and Discord.
 - Tap a song once to play it on Android.
 - Android gives library rows and the player controls more room to tap on a phone.

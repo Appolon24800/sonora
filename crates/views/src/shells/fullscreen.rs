@@ -1519,7 +1519,7 @@ impl FullscreenView {
             .id("fullscreen-corner")
             .occlude()
             .absolute()
-            .bottom(-drop)
+            .bottom(Chrome::foot(window) - drop)
             .right_5()
             .h(snapped(theme.metrics.player_bar, window))
             .flex()
@@ -1544,7 +1544,7 @@ impl FullscreenView {
             .absolute()
             .left_0()
             .right_0()
-            .bottom(PlayerBar::strip_height(window, cx) + px(PILL_LIFT))
+            .bottom(PlayerBar::strip_height(window, cx) + px(PILL_LIFT) + Chrome::foot(window))
             .flex()
             .justify_center()
             .child(
@@ -1568,7 +1568,7 @@ impl FullscreenView {
             .left_0()
             .right_0()
             .bottom_0()
-            .h(PlayerBar::strip_height(window, cx) + pill + px(PILL_LIFT))
+            .h(PlayerBar::strip_height(window, cx) + pill + px(PILL_LIFT) + Chrome::foot(window))
             .on_hover(cx.listener(|this, hovering: &bool, _, cx| {
                 this.over_dock = *hovering;
                 cx.notify();
@@ -1628,6 +1628,7 @@ impl Render for FullscreenView {
         let room = Chrome::window_room(window);
         let narrow = !room.fits(Room::Wide);
         let split = !narrow && self.panel.is_some();
+        let edges = window.insets().effective();
         self.watch(window, cx);
         // The zone along the bottom is gone from `Room::Wide` up and never says the pointer left.
         if !narrow {
@@ -1698,6 +1699,9 @@ impl Render for FullscreenView {
             (true, true) => PlayerBar::strip_height(window, cx),
             (true, false) => PlayerBar::strip_height(window, cx) + pill + px(PILL_LIFT * 2.),
         };
+        // The player runs down to the screen's edge, over the system bar or cutout at the foot,
+        // and keeps everything that answers the pointer clear of that room.
+        let ground = Chrome::foot(window);
         let stack = theme.metrics.title_bar + rem * (COLUMN_GAP * 2.) + foot + meta;
         // The dock reserves the cap it clamps itself to while fading, and nothing at all once
         // it is hidden, which is the whole difference between the awake and the resting fit.
@@ -1867,8 +1871,7 @@ impl Render for FullscreenView {
         let clearance = match narrow || (self.panel.is_none() && leaving.is_none()) {
             true => Pixels::ZERO,
             false => {
-                let corner = self.root_origin.get().y
-                    + self.root_bounds.get().size.height
+                let corner = self.root_origin.get().y + self.root_bounds.get().size.height - ground
                     + PlayerBar::fullscreen_drop(window, cx)
                     - snapped(theme.metrics.player_bar, window);
                 (self.panel_bounds.get().bottom() - corner).max(Pixels::ZERO)
@@ -1897,13 +1900,16 @@ impl Render for FullscreenView {
             .gap_5()
             // Below `Room::Wide` the page keeps the player bar's own side padding, which is the
             // corner's too, so the strip and the row along the bottom start and end where the
-            // bar's do.
-            .when_else(
-                room.fits(Room::Wide),
-                |this| this.px_8(),
-                |this| this.px_5(),
-            )
-            .pb(foot)
+            // bar's do. A cutout at a side takes as much more, and the bar along the bottom
+            // covers that room with the player's own ground.
+            .map(|this| {
+                let page = match room.fits(Room::Wide) {
+                    true => rem * 2.,
+                    false => rem * 1.25,
+                };
+                this.pl(page + edges.left).pr(page + edges.right)
+            })
+            .pb(foot + ground)
             .on_click(|event: &ClickEvent, window, cx| {
                 if event.click_count() == 2 {
                     window.dispatch_action(Box::new(ToggleWindowFullscreen), cx);

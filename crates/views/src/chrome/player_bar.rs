@@ -691,7 +691,7 @@ impl PlayerBar {
     pub(crate) fn fullscreen_drop(window: &Window, cx: &gpui::App) -> Pixels {
         let theme = *cx.theme();
         let layout = Self::layout(cx);
-        let spare = theme.metrics.player_bar - Self::height(window, cx);
+        let spare = theme.metrics.player_bar - Self::own_height(window, cx);
         let drop = match Self::stacked(window, layout) {
             // The button's row is centred under the cover's row and the gap between the two.
             true => spare + theme.metrics.row + window.rem_size() * STACK_GAP,
@@ -713,19 +713,32 @@ impl PlayerBar {
         Self::island_pad(pill, cx) + px(ICON_BUTTON - ICON_GLYPH) / 2.
     }
 
-    /// The height the workspace reserves, shared by the overlay's bottom scroll clearance: the
-    /// island's pill with the clear space around it while the bar floats, and the bar's own
-    /// height otherwise.
+    /// The height the workspace gives the bar from the window's foot, shared by the overlay's
+    /// bottom scroll clearance: the island's pill with the clear space around it while the bar
+    /// floats, and otherwise the bar's own height over the room its ground runs on along the
+    /// foot.
     pub(crate) fn height(window: &Window, cx: &gpui::App) -> Pixels {
-        if Self::touch_controls(window) {
-            let metrics = cx.theme().metrics;
-            let controls = metrics.row.max(metrics.touch_target);
-            return ui::snapped(controls + metrics.pad * 2., window);
-        }
+        let own = match Self::touch_controls(window) {
+            true => {
+                let metrics = cx.theme().metrics;
+                let controls = metrics.row.max(metrics.touch_target);
+                ui::snapped(controls + metrics.pad * 2., window)
+            }
+            false => match Self::floating(window, cx) {
+                true => ui::snapped(Self::slim_height(cx) + Self::clear(cx) * 2., window),
+                false => Self::strip_height(window, cx),
+            },
+        };
         match Self::floating(window, cx) {
-            true => ui::snapped(Self::slim_height(cx) + Self::clear(cx) * 2., window),
-            false => Self::strip_height(window, cx),
+            true => own,
+            false => own + Chrome::foot(window),
         }
+    }
+
+    /// The bar's height without the room its ground takes along the window's foot. Its controls
+    /// sit from its top edge, so whatever lines up with them measures this one.
+    fn own_height(window: &Window, cx: &gpui::App) -> Pixels {
+        Self::height(window, cx) - Chrome::foot(window)
     }
 
     /// The height of a bar along the window's foot in the layout it has at this width, which the
@@ -933,15 +946,27 @@ impl PlayerBar {
     }
 
     /// Gives `base` the height and padding of a bar along the window's foot in the layout it has
-    /// at this width.
+    /// at this width. Its ground runs on under its controls over the room the foot keeps, and on
+    /// under a cutout at a side, with the controls clear of both.
     fn frame(base: Stateful<Div>, window: &Window, cx: &App) -> Stateful<Div> {
         let layout = Self::layout(cx);
+        let sides = window.insets().effective();
+        let foot = Chrome::foot(window);
+        // A stacked bar keeps its two rows off its edges, and the ground under the lower one
+        // runs on over the foot's room.
+        let row_pad = match Self::stacked(window, layout) {
+            true => window.rem_size() / 2.,
+            false => Pixels::ZERO,
+        };
+        let pad = Self::strip_pad(window, cx);
         base.flex()
             .w_full()
-            .h(Self::strip_height(window, cx))
+            .h(Self::strip_height(window, cx) + foot)
             .flex_none()
-            .px(Self::strip_pad(window, cx))
-            .when(Self::stacked(window, layout), |this| this.py_2())
+            .pt(row_pad)
+            .pb(row_pad + foot)
+            .pl(pad + sides.left)
+            .pr(pad + sides.right)
     }
 
     /// Lays `parts` out in `base` as a bar along the window's foot is laid out at this width,
@@ -1096,13 +1121,18 @@ impl Render for PlayerBar {
         });
 
         if touch {
+            // The ground runs on over the foot's room and under a cutout at a side, with the
+            // controls clear of both.
+            let sides = window.insets().effective();
             return base
                 .relative()
                 .flex()
                 .flex_none()
                 .w_full()
                 .h(Self::height(window, cx))
-                .px(theme.metrics.pad * 2.)
+                .pb(Chrome::foot(window))
+                .pl(theme.metrics.pad * 2. + sides.left)
+                .pr(theme.metrics.pad * 2. + sides.right)
                 .items_center()
                 .gap_2()
                 .child(self.now_playing(true, window, cx))

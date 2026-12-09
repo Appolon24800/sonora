@@ -1,5 +1,5 @@
 use gpui::{AnyView, Context, Entity, MouseButton, NavigationDirection, Render, Task};
-use gpui::{App, Font, FontFallbacks, SharedString, StyleRefinement, font, prelude::*};
+use gpui::{App, Edges, Font, FontFallbacks, SharedString, StyleRefinement, font, prelude::*};
 use gpui::{Pixels, Window, deferred, div};
 use input::{
     CloseWindow, MinimizeWindow, NavigateBack, NavigateForward, OpenFilter, OpenSearch,
@@ -1222,6 +1222,17 @@ fn stacked(over: f32, ground: f32) -> f32 {
     ((1. - over) / (1. - ground * over).max(f32::EPSILON)).clamp(0., 1.)
 }
 
+/// A full-window overlay whose box stops short of a cutout at either side of the window.
+fn clear_of_sides(edges: Edges<Pixels>, overlay: impl IntoElement) -> impl IntoElement {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(edges.left)
+        .right(edges.right)
+        .child(overlay)
+}
+
 /// The shell on its way out, in the `theme` it wore and on its `ground` when it had one, since
 /// neither shell paints a background of its own. It fills its box and keeps the top `bar` free
 /// for the title bar, so the caller places it to cover the bar's strip or to sit under it.
@@ -1444,9 +1455,13 @@ impl Render for Root {
             cx.set_global(swap);
         }
         let viewport = window.viewport_size();
-        // System bars, the cutout and the keyboard take the window's edges first. A desktop
-        // window reports none of them, so its page starts where it always did.
+        // The keyboard takes the window's foot first. The bars take the rest of the edges
+        // themselves, each keeping its controls clear of what it covers: the title bar's ground
+        // runs into the cutout's room at the top and at a side, and the player bar's down over
+        // the system bar's at the foot and on under that cutout too. A desktop window reports
+        // none of them, so its page starts where it always did.
         let edges = window.insets().effective();
+        let keyboard = window.insets().ime.bottom;
         let content = Chrome::viewport(window);
         let reach = f32::from(content.width.max(content.height));
         // Below `Room::Wide` the player keeps its controls where the player bar has them, so it
@@ -1484,7 +1499,7 @@ impl Render for Root {
         // How far above the bottom of the window the toasts hang.
         let floor = match self.view {
             RootView::Workspace => PlayerBar::height(window, cx),
-            RootView::Fullscreen => FullscreenView::dock_height(cx),
+            RootView::Fullscreen => FullscreenView::dock_height(cx) + Chrome::foot(window),
         };
         // The shell on its way out keeps the theme it wore, so a light workspace stays light
         // under the dark fullscreen coming in and the dark player stays dark over the workspace.
@@ -1505,15 +1520,25 @@ impl Render for Root {
                 .when(dissolving, |this| {
                     this.opacity(stacked(1. - zooming, theme.background.a))
                 })
+                // The title bar turns clear for the player from the first frame, so the
+                // departing workspace covers its whole ground, cutout band included, and its
+                // copy starts under that box and keeps the page's width.
                 .child(parting(
                     &parted,
-                    bar,
+                    bar + edges.top,
                     radius,
                     Some(match parted.transparent {
                         true => Ground::Bar,
                         false => Ground::Page,
                     }),
-                    self.shells.workspace.clone(),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h_0()
+                        .pl(edges.left)
+                        .pr(edges.right)
+                        .child(self.shells.workspace.clone()),
                 ))
         });
         let arriving = opening.then(|| {
@@ -1595,8 +1620,8 @@ impl Render for Root {
             .child(
                 div()
                     .absolute()
-                    .left_0()
-                    .right_0()
+                    .left(edges.left)
+                    .right(edges.right)
                     .bottom_0()
                     .h(floor)
                     .child(deferred(self.toasts.clone()).with_priority(TOAST_LAYER)),
@@ -1604,8 +1629,9 @@ impl Render for Root {
             // Mounted over both shells, so a menu left open while they swap draws once.
             .child(CardMenu::entity(cx))
             .children(self.dialogs.views())
-            .child(self.jam_invite.clone())
-            .child(self.theme_invite.clone())
+            // Each question fills the box it is given, so the box keeps clear of a cutout.
+            .child(clear_of_sides(edges, self.jam_invite.clone()))
+            .child(clear_of_sides(edges, self.theme_invite.clone()))
             .child(self.powerbar.clone());
 
         let root = div()
@@ -1618,10 +1644,7 @@ impl Render for Root {
             // the window's foot on it too, so the player bar draws the same at every height.
             .w(ui::snapped(viewport.width, window))
             .h(ui::snapped(viewport.height, window))
-            .pt(edges.top)
-            .pr(edges.right)
-            .pb(edges.bottom)
-            .pl(edges.left)
+            .pb(keyboard)
             .when_some(radius, |this, radius| {
                 this.rounded(radius).overflow_hidden()
             })
@@ -1717,7 +1740,7 @@ impl Render for Root {
                         self.title_bar.clone().cached(
                             StyleRefinement::default()
                                 .w_full()
-                                .h(ui::snapped(theme.metrics.title_bar, window))
+                                .h(bar + edges.top)
                                 .flex_none(),
                         ),
                     ),

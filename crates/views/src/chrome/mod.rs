@@ -245,7 +245,18 @@ impl Chrome {
         });
     }
 
-    /// The area inside the same insets that the root applies around the chrome and page.
+    /// The room along the window's foot that a bar's ground runs on under its controls, so the
+    /// bar reaches the screen's edge over the system bar or the cutout there. A keyboard standing
+    /// over the foot is the root's to keep the page clear of, and then the bar keeps none.
+    pub fn foot(window: &Window) -> Pixels {
+        let insets = window.insets();
+        match insets.ime.bottom > Pixels::ZERO {
+            true => Pixels::ZERO,
+            false => insets.safe_area.bottom,
+        }
+    }
+
+    /// The area inside the same insets that the root keeps the page clear of.
     pub fn viewport(window: &Window) -> Size<Pixels> {
         let viewport = window.viewport_size();
         let edges = window.insets().effective();

@@ -113,7 +113,13 @@ impl Stage {
         let title = snapped(metrics.title_bar, window);
         let origin = point(edges.left, edges.top + title);
         let visible = Chrome::viewport(window);
-        let size = size(visible.width, (visible.height - title).max(Pixels::ZERO));
+        // The stage runs down to the screen's edge, over the room the player bar's ground takes
+        // at the foot, and its controls keep clear of that room.
+        let foot = Chrome::foot(window);
+        let size = size(
+            visible.width,
+            (visible.height - title + foot).max(Pixels::ZERO),
+        );
         let inset = metrics.inset;
         let height = metrics.control_small
             + CONTROLS_PAD.to_pixels(window.rem_size()) * 2.
@@ -121,7 +127,7 @@ impl Stage {
         // The controls sit over the player bar's seek line, or one inset above the bottom edge
         // before the bar has painted.
         let line = Timeline::line(cx);
-        let bottom = origin.y + size.height;
+        let bottom = origin.y + size.height - foot;
         let middle = line
             .unwrap_or(bottom - inset - height / 2.)
             .min(bottom - height / 2.);

@@ -687,6 +687,9 @@ impl Render for LoginView {
         let radius = crate::chrome::window_radius(Sonora::global(cx).settings.read(cx), cx, window);
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let radius: Option<Pixels> = None;
+        // The backdrop runs to the screen's edges, under the title bar's ground, so the card
+        // keeps clear of the bars and the cutout itself.
+        let edges = window.insets().effective();
 
         let card = div()
             .flex()
@@ -747,7 +750,10 @@ impl Render for LoginView {
                     .gap_4()
                     .size_full()
                     .p(theme.metrics.pad)
-                    .pt(theme.metrics.title_bar)
+                    .pt(theme.metrics.title_bar + edges.top)
+                    .pl(edges.left.max(theme.metrics.pad))
+                    .pr(edges.right.max(theme.metrics.pad))
+                    .pb(edges.bottom.max(theme.metrics.pad))
                     .child(card)
                     .when(asking, |this| {
                         this.child(div().flex_none().child(self.consent(cx)))

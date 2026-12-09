@@ -438,6 +438,10 @@ impl Render for TitleBar {
         self.keep_provider_menus(cx);
         let theme = cx.theme();
         let height = ui::snapped(theme.metrics.title_bar, window);
+        // The ground runs on into the cutout's room at the top and at a side, where the system
+        // bar shows again when the user swipes it back, and the controls keep clear of it.
+        let edges = window.insets().effective();
+        let top = edges.top;
         let navigation = self.options.navigation;
         let sidebar_right = self
             .options
@@ -475,8 +479,11 @@ impl Render for TitleBar {
             .flex()
             .items_center()
             .w_full()
-            .h(height)
+            .h(height + top)
             .flex_none()
+            .pt(top)
+            .pl(edges.left)
+            .pr(edges.right)
             .when_some(radius, |this, radius| this.rounded_t(radius))
             // A sheet's bar is chrome, which paints its own part of any window. The page colour
             // a see-through window gets from the root, under every shell without a sheet.

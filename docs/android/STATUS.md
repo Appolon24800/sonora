@@ -1,8 +1,10 @@
 # Sonora on mobile: status
 
-Updated 2026-12-09.
+Updated 2026-12-10.
 
-The Galaxy S21 has the optimized ARM64 Sonora Benchmark. The original Sonora
+The Galaxy S21 has the optimized ARM64 Sonora Benchmark. The title bar and the player bar reach
+the screen's edges around the camera cutout and the gesture bar, checked on the phone in both
+orientations and with the keyboard open. The original Sonora
 title bar is restored. The phone mini-player remains one row, with 16 dp of
 horizontal padding on the S21. Verified both changes on the phone. The Navidrome
 endpoint responds, but the device snapshot helper could not fill Sonora's login
@@ -27,9 +29,12 @@ form.
 - `state/src/remote` publishes to the Android media session through `host::MediaHost` and answers
   focus loss, focus return and headphone loss; the vault's master key is sealed with AES-GCM under
   an Android Keystore key through `host::Credentials`.
-- `views::Root` pads its page by `window.insets()`; the title bar hides Sonora's window controls
-  when `host::capabilities().window_controls` is false. Contract entries under "Needed by
-  application" in [PLATFORM-CONTRACT.md](PLATFORM-CONTRACT.md).
+- `views::Root` pads its page for the keyboard alone. The title bar's ground runs into the
+  cutout's room and the player bar's over the system bar's, each keeping its controls clear, and
+  the rest of the page keeps clear of every inset
+  ([evidence](evidence/2026-12-09-edge-to-edge-bars/README.md)). The title bar hides Sonora's
+  window controls when `host::capabilities().window_controls` is false. Contract entries under
+  "Needed by application" in [PLATFORM-CONTRACT.md](PLATFORM-CONTRACT.md).
 - `1c83dfa9` and `4e98581d` make system back work: the Kotlin entry point links in every build
   variant, and back closes what the page closes, a covering sidebar, a menu or a form, then steps
   through history, and moves the task to the background at the root.

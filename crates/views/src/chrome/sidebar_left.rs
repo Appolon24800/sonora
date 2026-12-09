@@ -884,15 +884,21 @@ impl Render for SidebarLeft {
             .when(!self.is_open() && !self.lingering, |this| this.hidden())
             .bg(sidebar_bg)
             // Beside the page the sheet's own edge parts them. An overlaid sidebar floats over
-            // the page and keeps its own.
+            // the page from the window's edge and keeps its own.
             .border_color(match overlaid {
                 true => sidebar_border,
                 false => gpui::transparent_black(),
             })
             // A sidebar dragged shut keeps only its edge until the drag lets go.
             .when(closing, |this| this.border_r_0())
+            // Its rows start clear of a cutout at that edge.
             .when(overlaid, |this| {
-                this.occlude().absolute().left_0().top_0().bottom_0()
+                this.occlude()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .pl(window.insets().effective().left)
             })
             .child(
                 div()

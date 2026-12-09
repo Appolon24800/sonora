@@ -132,8 +132,12 @@ whenever the system reclaims its Activity.
 
 - Signature: `host::set_insets(safe_area, ime)`. Sonora reports each set of physical edges from
   `WindowInsetsCompat`, including animation progress. GPUI lays out the page with both insets.
-- Status: `used`. The page keeps clear of the status bar, the cutout and the gesture bar on
-  API 35; keyboard open and close still need a check on API 29.
+- Status: `used`. The root pads the page for the keyboard alone. The title bar's ground runs
+  into the cutout's room and the player bar's over the system bar's, each keeping its controls
+  clear, and the rest of the page keeps clear of every inset. Checked on a phone with a cutout
+  on API 35
+  ([evidence](evidence/2026-12-09-edge-to-edge-bars/README.md)); keyboard open and close still
+  need a check on API 29.
 
 ### Configuration changes
 
