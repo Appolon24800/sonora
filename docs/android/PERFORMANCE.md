@@ -24,6 +24,11 @@ the phone. Its package is `app.sonora.benchmark`, with its own data and sign-ins
 To record GPUI's per-frame timings, start a fresh app process with the launch
 extra `--ez frame_stats true`. The app appends timings to `frame_stats.txt` in
 its external files directory. Remove the old capture before a new run.
+The last column, `damage_pct`, is the share of the frame the renderer drew again: 100 for a
+frame drawn whole and 0 for one it copied from the frame before. GPUI keeps the last frame and
+redraws only what changed; `GPUI_DAMAGE=0` turns that off. On the desktop,
+`GPUI_DAMAGE_VERIFY=1` draws every partial frame a second time whole and logs any pixel that
+differs, at the cost of waiting on the GPU twice a frame.
 Use the local fixture for comparable runs across phones. Start
 `python3 scripts/android-testserver.py --albums 128` on the build host for a
 512-track library. Run `adb -s "$device" reverse tcp:4567 tcp:4567` and sign in to
