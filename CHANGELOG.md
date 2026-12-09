@@ -11,8 +11,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Sonora uses its own Android launcher icon and adapts to themed icons.
 - Add the Sonora home-screen widget to see the current track and control playback.
+- Resume the last track from the Android home-screen widget without opening Sonora.
+
+### Changed
+
+- On Android, adjust volume with the phone's buttons.
+- Android hides the system status bar and shows the compact player in a single row.
+- Android fullscreen uses a cover-tinted gradient and simpler visualizer effects.
 
 ### Fixed
+
+- Android dialogs keep their fields reachable when the keyboard opens.
 
 - Import playlist… opens M3U and M3U8 files again on Windows and Linux, and Playlist from folder… turns a folder of music into a playlist.
 - Android opens the system document picker when you import an equalizer preset, a playlist file or playlist artwork.

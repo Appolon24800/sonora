@@ -24,7 +24,9 @@ use crate::chrome::{jam, members};
 use crate::shared::menus::ItemMenu;
 use crate::shared::now_playing::track_details;
 use crate::shared::pins::Pinned as _;
-use crate::shared::transport::{COVER_FLIGHT, CoverAway, CoverRoom, ShellSwap, moved, transport};
+use crate::shared::transport::{
+    COVER_FLIGHT, CoverAway, CoverRoom, ShellSwap, moved, phone_transport, transport,
+};
 use crate::shared::volume::{RisingVolume, VolumeHost, rising_volume, volume_slider};
 
 const SEEK_MAX: f32 = 560.;
@@ -110,7 +112,7 @@ pub(crate) struct BarParts {
     /// counts them either way, so the controls around them stay put without them.
     pub(crate) tools: Option<AnyElement>,
     /// The volume control, drawn the way [`PlayerBar::volume`] says.
-    pub(crate) sound: AnyElement,
+    pub(crate) sound: Option<AnyElement>,
     pub(crate) corner: AnyElement,
 }
 
@@ -294,8 +296,8 @@ impl PlayerBar {
     }
 
     /// The volume control, drawn the way `volume` says.
-    fn sound(&self, volume: Volume, touch: bool, cx: &mut Context<Self>) -> AnyElement {
-        match volume {
+    fn sound(&self, volume: Volume, touch: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        (!ui::touch::touch_layout()).then(|| match volume {
             Volume::Slider(width) => volume_slider(
                 &self.volume,
                 self.over_volume,
@@ -308,7 +310,7 @@ impl PlayerBar {
             Volume::Rising => {
                 rising_volume(&self.rising, &self.playback, false, touch, cx).into_any_element()
             }
-        }
+        })
     }
 
     fn side_buttons(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -547,7 +549,7 @@ impl PlayerBar {
         !Chrome::window_room(window).fits(Self::one_row(layout))
     }
 
-    /// The phone-width strip has two rows with room for larger controls.
+    /// Whether player controls need phone-sized touch targets.
     pub(crate) fn touch_controls(window: &Window) -> bool {
         ui::touch::touch_layout() && !Chrome::window_room(window).fits(Room::Roomy)
     }
@@ -677,7 +679,10 @@ impl PlayerBar {
             PlayerBarIsland::Fits => true,
         };
         let room = Chrome::viewport(window).width - Self::clear(cx) * 2.;
-        wanted && !Self::stacked(window, layout) && room >= Self::island_least(layout, window, cx)
+        !ui::touch::touch_layout()
+            && wanted
+            && !Self::stacked(window, layout)
+            && room >= Self::island_least(layout, window, cx)
     }
 
     /// How far below its place in a full-height bar the fullscreen button sits, which is where
@@ -712,6 +717,11 @@ impl PlayerBar {
     /// island's pill with the clear space around it while the bar floats, and the bar's own
     /// height otherwise.
     pub(crate) fn height(window: &Window, cx: &gpui::App) -> Pixels {
+        if Self::touch_controls(window) {
+            let metrics = cx.theme().metrics;
+            let controls = metrics.row.max(metrics.touch_target);
+            return ui::snapped(controls + metrics.pad * 2., window);
+        }
         match Self::floating(window, cx) {
             true => ui::snapped(Self::slim_height(cx) + Self::clear(cx) * 2., window),
             false => Self::strip_height(window, cx),
@@ -992,7 +1002,7 @@ impl PlayerBar {
                         .w_full()
                         .child(div().flex_1().min_w_0().child(seek))
                         .children(tools)
-                        .child(sound)
+                        .children(sound)
                         .child(corner),
                 ),
             (false, PlayerBarLayout::Compact) => base
@@ -1004,7 +1014,7 @@ impl PlayerBar {
                 // the bar may, so its seek bar is always the full one.
                 .child(div().flex_1().min_w_0().child(seek))
                 .children(tools)
-                .child(sound)
+                .children(sound)
                 .child(corner),
             // The two sides share what the middle leaves them evenly, so the transport and the
             // seek bar stay centred. `classic` works out how wide the middle is.
@@ -1038,7 +1048,7 @@ impl PlayerBar {
                             .justify_end()
                             .gap_2()
                             .children(tools)
-                            .child(sound)
+                            .children(sound)
                             .child(corner),
                     )
             }
@@ -1066,6 +1076,41 @@ impl Render for PlayerBar {
         if !floating {
             self.held = false;
         }
+        let base = Self::surface(
+            div()
+                .id("player-bar")
+                .role(Role::Toolbar)
+                .aria_label(t!("settings-page-player-bar")),
+            window,
+            cx,
+        )
+        .occlude();
+
+        let context_menu = self.context_menu.clone().map(|(track, position)| {
+            Popup::new(position, self.track_menu.for_track(&track, cx)).on_close(cx.listener(
+                |this, _, _, cx| {
+                    this.context_menu = None;
+                    cx.notify();
+                },
+            ))
+        });
+
+        if touch {
+            return base
+                .relative()
+                .flex()
+                .flex_none()
+                .w_full()
+                .h(Self::height(window, cx))
+                .px(theme.metrics.pad * 2.)
+                .items_center()
+                .gap_2()
+                .child(self.now_playing(true, window, cx))
+                .child(phone_transport(&self.playback, cx))
+                .child(self.fullscreen_button(touch, cx))
+                .when_some(context_menu, |this, menu| this.child(menu));
+        }
+
         // Equal wings keep the title centered. Along the window's foot they reserve the volume
         // slider's width, and in the island, whose volume folds into a button, they hold the
         // cover and the transport.
@@ -1117,19 +1162,11 @@ impl Render for PlayerBar {
             .update(cx, |timeline, cx| timeline.spread(opened, low, cx));
         let seek = self.timeline.clone();
 
-        let base = Self::surface(
-            div()
-                .id("player-bar")
-                .role(Role::Toolbar)
-                .aria_label(t!("settings-page-player-bar")),
-            window,
-            cx,
-        )
-        .occlude()
-        .on_mouse_move(cx.listener(Self::hover))
-        .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
-            this.hovered(*hovered, window, cx);
-        }));
+        let base = base
+            .on_mouse_move(cx.listener(Self::hover))
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                this.hovered(*hovered, window, cx);
+            }));
 
         // The island's pill takes its layout's own height and keeps the controls clear of its
         // round ends, with as much row inside as the workspace gives it. A bar runs along the
@@ -1150,15 +1187,6 @@ impl Render for PlayerBar {
             }
             false => (Self::frame(base, window, cx), Self::strip_row(window, cx)),
         };
-
-        let context_menu = self.context_menu.clone().map(|(track, position)| {
-            Popup::new(position, self.track_menu.for_track(&track, cx)).on_close(cx.listener(
-                |this, _, _, cx| {
-                    this.context_menu = None;
-                    cx.notify();
-                },
-            ))
-        });
 
         let content = match (stacked, layout) {
             (false, PlayerBarLayout::Centered) => base
@@ -1224,7 +1252,7 @@ impl Render for PlayerBar {
                         .justify_end()
                         .gap_2()
                         .child(buttons)
-                        .child(self.sound(
+                        .children(self.sound(
                             island_volume.unwrap_or(Volume::Slider(px(VOLUME_WIDTH))),
                             touch,
                             cx,
@@ -1281,7 +1309,7 @@ impl Render for PlayerBar {
                             .items_center()
                             .gap_2()
                             .child(buttons)
-                            .child(self.sound(Volume::Rising, touch, cx))
+                            .children(self.sound(Volume::Rising, touch, cx))
                             .child(self.fullscreen_button(touch, cx)),
                     )
             }

@@ -10,7 +10,10 @@ use gpui::{
     MouseUpEvent, Pixels, Point, Render, ScrollEvent, SharedString, SpringConfig, SpringState,
     Stateful, StyleRefinement, Task, TextRun, TextShadow,
 };
-use gpui::{Div, Window, anchored, canvas, deferred, div, phi, point, px, rems};
+use gpui::{
+    Div, Window, anchored, canvas, deferred, div, linear_color_stop, linear_gradient, phi, point,
+    px, rems,
+};
 use i18n::t;
 use input::{
     ToggleFullscreen, ToggleLyrics, ToggleQueue, ToggleWindowFullscreen, WORKSPACE_CONTEXT,
@@ -20,7 +23,7 @@ use state::{AppSettings, Cover, FullscreenControlsAutohide, Playback, Queue, Sid
 use ui::{
     ActiveTheme as _, Artwork, Badge, Button, Flight, Motion, Motioned as _, Popup, Room,
     Scrollbar, Scrubber, ScrubberState, Springs, Sprung, TabBar, Text, Visualizer, Zoom, clock,
-    entering, snapped,
+    entering_whole, snapped,
 };
 
 use crate::chrome::{
@@ -399,6 +402,11 @@ impl FullscreenView {
             cx.notify();
         }
         self.last_moved = Instant::now();
+        // A touch screen has no resting pointer to bring the controls back, so they stay up.
+        if ui::touch::touch_layout() {
+            self.rest = None;
+            return;
+        }
         self.rest = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(REST).await;
             this.update(cx, |this, cx| {
@@ -474,6 +482,7 @@ impl FullscreenView {
             || self.scrollbar_held(cx);
         (self.inside && parked)
             || self.volume.held
+            || self.volume.menu_open()
             || self.pending.is_some()
             || self.context_menu.is_some()
             || CardMenu::open(cx)
@@ -774,7 +783,7 @@ impl FullscreenView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = *cx.theme();
-        let frosted = ambient::shown(cx);
+        let frosted = ambient::frosted(cx);
         let shown = self.playback.read(cx).shown_track(cx);
         let track = shown.as_ref();
         let title = match track {
@@ -921,7 +930,7 @@ impl FullscreenView {
                 .leading(jam::adder_face(&added, theme.text(Text::Body) * ADDER_FACE))
                 .label(t!("queue-added-by", name = added.name.as_str()))
                 .tint(shared::quiet(&theme))
-                .when(ambient::shown(cx), Button::frosted)
+                .when(ambient::frosted(cx), Button::frosted)
                 .on_click(move |_, _, cx| navigate(Destination::User(id.clone().into()), cx)),
         )
     }
@@ -1025,9 +1034,11 @@ impl FullscreenView {
                     jam::stamp("strip-adder", &added, side, theme.background, window)
                 }));
         let cover = PlayerBar::tuck(cover, side, room, window);
-        let details = PlayerBar::shows_track(window)
+        // A phone keeps the title at any width, as its mini player does, since nothing else on
+        // the narrow player says what is playing.
+        let details = (PlayerBar::shows_track(window) || touch)
             .then(|| track_details(track, &self.playback, false, Self::menu_at, cx));
-        let sound = match PlayerBar::volume(window, cx) {
+        let sound = (!ui::touch::touch_layout()).then(|| match PlayerBar::volume(window, cx) {
             Volume::Slider(width) => dozing(
                 volume_slider(
                     &self.volume_bar,
@@ -1045,7 +1056,7 @@ impl FullscreenView {
                 hide,
             )
             .into_any_element(),
-        };
+        });
         let parts = BarParts {
             now_playing: div()
                 .id("fullscreen-now-playing")
@@ -1070,7 +1081,7 @@ impl FullscreenView {
             tools: Some(
                 dozing(PlayerBar::tools_like(self.sessions.clone(), cx), hide).into_any_element(),
             ),
-            sound: sound.into_any_element(),
+            sound,
             corner: div()
                 .flex_none()
                 .when_some(drowse(idle), |this, blur| this.blur(blur))
@@ -1220,18 +1231,20 @@ impl FullscreenView {
                             .justify_center()
                             .child(PlayerBar::tools_like(self.sessions.clone(), cx)),
                     )
-                    .child(
-                        div()
-                            .absolute()
-                            .right_0()
-                            .top_0()
-                            .bottom_0()
-                            .w(end)
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(self.sound(cx)),
-                    ),
+                    .when(!ui::touch::touch_layout(), |row| {
+                        row.child(
+                            div()
+                                .absolute()
+                                .right_0()
+                                .top_0()
+                                .bottom_0()
+                                .w(end)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(self.sound(cx)),
+                        )
+                    }),
             );
 
         div()
@@ -1320,7 +1333,7 @@ impl FullscreenView {
 
     fn pill(&self, touch: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
-        let frosted = ambient::shown(cx);
+        let frosted = ambient::frosted(cx);
         let lyrics = self.settings.read(cx).lyrics_enabled();
         let gap = px(PILL_GAP);
         let linger = cx.listener(|this: &mut Self, hovering: &bool, window, cx| {
@@ -1390,7 +1403,13 @@ impl FullscreenView {
     }
 
     fn sound(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        rising_volume(&self.volume, &self.playback, ambient::shown(cx), false, cx)
+        rising_volume(
+            &self.volume,
+            &self.playback,
+            ambient::frosted(cx),
+            false,
+            cx,
+        )
     }
 
     /// Covers the whole view while the controls sleep and the cursor is hidden, so nothing under
@@ -1524,7 +1543,7 @@ impl FullscreenView {
                         .child(self.pill(false, cx)),
                 )
             })
-            .child(self.leave(idle, ambient::shown(cx), false, false, cx))
+            .child(self.leave(idle, ambient::frosted(cx), false, false, cx))
     }
 
     /// The pill below `Room::Wide`, floating centred over whatever lies above the bar along the
@@ -1751,7 +1770,10 @@ impl Render for FullscreenView {
             .visualizer_screens()
             .contains(self.panel)
             && style.shown()
-            && self.playback.read(cx).steered(cx).is_none();
+            && self.playback.read(cx).steered(cx).is_none()
+            // A paused track has nothing to show, and a shown spectrum costs its bars, the veil
+            // over them and a timer, so it sinks away until the music plays again.
+            && self.playback.read(cx).wants_playing();
         match visualizer_on
             .then(|| self.playback.read(cx).spectrum(cx))
             .flatten()
@@ -1801,12 +1823,9 @@ impl Render for FullscreenView {
                     .into_any_element(),
             );
         }
-        // Straight over the visualizer and under the controls: a backdrop blurs only what is
-        // painted before it, so the bars stop reading through the transport while the title
-        // and the artist line keep their own edges. The band fades with the controls, so a
-        // hidden set takes it along, and with the spectrum, so it lasts for as long as bars
-        // still show under the controls. Below `Room::Wide` the bar keeps its cover and title in
-        // place while the controls sleep, so there the band stays under them.
+        // A band above the spectrum keeps the transport readable. Touch layouts shade the
+        // spectrum with a gradient. Desktop blurs it. The band fades with the controls and
+        // spectrum. Below `Room::Wide` it stays behind the cover and title when controls hide.
         let veiled = match narrow {
             true => 1.,
             false => 1. - hide,
@@ -1814,8 +1833,10 @@ impl Render for FullscreenView {
         let backdrops = cx
             .try_global::<Backdrops>()
             .map_or(1., |backdrops| backdrops.0);
-        if visualizer_presence > 0. && veiled > 0. && shared::effects() {
+        let touch = ui::touch::touch_layout();
+        if visualizer_presence > 0. && veiled > 0. && (touch || shared::effects()) {
             let band = viewport.height * VEIL;
+            let opacity = veiled * (visualizer_presence * VEIL_LEAD).min(1.);
             spectrum.push(
                 div()
                     .absolute()
@@ -1823,16 +1844,30 @@ impl Render for FullscreenView {
                     .right_0()
                     .bottom_0()
                     .h(band)
-                    .opacity(backdrops * veiled * (visualizer_presence * VEIL_LEAD).min(1.))
-                    .child(veil(
-                        VeilEdge::Bottom,
-                        VeilRamp::Steep,
-                        band,
-                        VEIL_BLUR,
-                        theme.background,
-                        corner.map_or_else(Corners::default, Corners::all),
-                        window,
-                    ))
+                    .map(|band_element| match touch {
+                        true => {
+                            // Carry the fade under the system navigation bar.
+                            let inset = window.insets().effective().bottom;
+                            band_element
+                                .bottom(-inset)
+                                .h(band + inset)
+                                .bg(linear_gradient(
+                                    180.,
+                                    linear_color_stop(theme.background.opacity(0.), 0.),
+                                    linear_color_stop(theme.background.opacity(opacity), 1.),
+                                ))
+                                .when_some(corner, |band, radius| band.rounded_b(radius))
+                        }
+                        false => band_element.opacity(backdrops * opacity).child(veil(
+                            VeilEdge::Bottom,
+                            VeilRamp::Steep,
+                            band,
+                            VEIL_BLUR,
+                            theme.background,
+                            corner.map_or_else(Corners::default, Corners::all),
+                            window,
+                        )),
+                    })
                     .into_any_element(),
             );
         }
@@ -1961,7 +1996,7 @@ impl Render for FullscreenView {
                         .map(|this| glide(this, shift, bleed, window))
                         // A split column carries the pill in its dock, and its cover
                         // holds still while the panel beside it enters.
-                        .when(!split, |this| entering(this, switching))
+                        .when(!split, |this| entering_whole(this, switching))
                         .child(self.artwork(side, raster_side, cover_scale, narrow, cx))
                         // The title and artist travel with the cover when a panel
                         // comes or goes. Below `Room::Wide` the bar along the bottom carries
@@ -2023,16 +2058,19 @@ impl Render for FullscreenView {
                             .size_full()
                         })
                         // The panel replays while the player renders around it. A switch fades it,
-                        // and a cached view would replay the opacity it was cached under.
-                        .child(entering(
-                            div().size_full().min_h_0().child(match switching > 0. {
-                                true => self.aside.clone().into_any_element(),
-                                false => self
-                                    .aside
-                                    .clone()
-                                    .cached(StyleRefinement::default().size_full())
-                                    .into_any_element(),
-                            }),
+                        // and a cached view would replay the opacity it was cached under, unless
+                        // the fade is the layer's rather than the primitives', as on touch.
+                        .child(entering_whole(
+                            div().size_full().min_h_0().child(
+                                match switching > 0. && !ui::touch::touch_layout() {
+                                    true => self.aside.clone().into_any_element(),
+                                    false => self
+                                        .aside
+                                        .clone()
+                                        .cached(StyleRefinement::default().size_full())
+                                        .into_any_element(),
+                                },
+                            ),
                             switching,
                         ))
                         .into_any_element()
@@ -2077,7 +2115,7 @@ impl Render for FullscreenView {
             .when(!perches.is_empty(), |this| {
                 let at = self.panel_bounds.get();
                 let origin = at.origin - self.root_origin.get();
-                this.child(entering(
+                this.child(entering_whole(
                     div()
                         .absolute()
                         .left(origin.x)

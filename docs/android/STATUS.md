@@ -1,6 +1,12 @@
 # Sonora on mobile: status
 
-Updated 2026-12-02 11:26 CET on the Ubuntu VM.
+Updated 2026-12-09.
+
+The Galaxy S21 has the optimized ARM64 Sonora Benchmark. The original Sonora
+title bar is restored. The phone mini-player remains one row, with 16 dp of
+horizontal padding on the S21. Verified both changes on the phone. The Navidrome
+endpoint responds, but the device snapshot helper could not fill Sonora's login
+form. The fullscreen player now uses cheaper effects on touch layouts.
 
 ## Done
 
@@ -12,7 +18,7 @@ Updated 2026-12-02 11:26 CET on the Ubuntu VM.
   server), and `open::` replaced by `host::open_url` everywhere.
 - `sonora/src/main.rs` is a binary over `sonora::run()` in `sonora/src/lib.rs`; on Android
   `NativeBridge.nativeStart` starts GPUI's thread through `android_host::entry!`.
-- Sonora uses gpui-mobile `7960682` from `sonora/android`, default features off. `a9c9dc5c` adds the
+- Sonora pins gpui-mobile, GPUI and wgpu to commits on Appolon's forks. `a9c9dc5c` adds the
   host hooks: `host::set_insets` with the keyboard apart from the system bars, `host::lifecycle`
   and `host::trim_memory` from the Activity and Application, the focused document, selection and
   keyboard options for the IME (`gpuiConfigureIme`, `gpuiPublishImeState`), and masked text for
@@ -51,19 +57,30 @@ Updated 2026-12-02 11:26 CET on the Ubuntu VM.
 - An accepted emulator call gave Sonora `LOSS_TRANSIENT` and paused the current song.
   Playback resumed at the paused position after the call ended.
   [Audio focus check](evidence/2026-12-02-touch-tables/README.md#final-build)
+- GPUI debug builds open on the API 36 emulator. The Android renderer omits Vulkan debug
+  object labels because the emulator driver crashes when it names an object.
+  [Crash analysis](evidence/2026-12-02-api36-vulkan-crash.md)
 
 ## In progress
 
-- Nothing uncommitted.
+- `e645eccb` sets a 48 dp minimum for table rows and phone-width player controls and hides
+  the fullscreen debug badge on touch layouts. The x86_64 APK and Linux workspace check
+  passed on the prior platform pin. Touch targets still need a device check on API 35.
+- `58b948fe` moves session restore and the media command handler ahead of the first surface.
+  The widget keeps a Play button before the session is ready. Playback after process death from
+  the widget still needs a device check.
+- Platform commits `63dc10c`, `d529288` and `873a533` use Android's refresh-rate callback,
+  handle deferred NativeActivity lifecycle events before sleeping, and skip frame requests
+  while a surface is detached. gpui-mobile passed 46 host tests and Android compile checks.
+  The Sonora APK still needs pacing measurements with the newer platform pin.
 
 ## Next
 
-1. Touch targets on a phone: list rows are about 30 dp and the transport and bar buttons about
-   32 dp across. Read the minimum hit size from `Room` and the metrics; hide the dev badge of the
-   title bar over the fullscreen player.
-2. Adopt gpui-mobile `3212347` (`host::start_before_surface`, `host::on_surface_ready`, the bridge
-   across Activity recreation) and start playback from the widget after process death, the
-   "`start` before a surface" entry of the contract.
+1. Verify the phone touch targets on API 35. Choose compact rows, try the outer edges of
+   the transport and fullscreen buttons, open the player tabs, and check the title bar.
+2. Verify `58b948fe` in the API 35 APK. Resume a saved fixture queue from the widget after
+   process death, confirm the media session plays without a Sonora Activity and then open
+   the app while it is playing.
 3. Check detail-page scroll restoration, queue reorder, permanent audio focus loss,
    denied focus, headphone loss, the widget in the launcher, and choosing
    and cancelling a file in the document picker.
@@ -78,15 +95,13 @@ Updated 2026-12-02 11:26 CET on the Ubuntu VM.
 7. Document export and persistent music folder grants through Android's Storage Access Framework.
 8. State-dependent predictive back: register the `OnBackInvokedCallback` only while the app
    handles back ("System back state" in the contract).
+9. Check cold restore with offline mode enabled. The offline startup observer starts an engine
+   for downloads, while the saved queue is adopted from the signed-in path.
+10. Seal provider credentials with the Android Keystore. The vault key already uses it, while
+    provider sign-ins still use the app's private account files.
 
 ## Blockers
 
-- **A GPUI debug build cannot render on `sonora_api36`.** The API 36 image's Vulkan driver
-  (`vulkan.ranchu.so`) takes `SIGSEGV` inside `vkSetDebugUtilsObjectNameEXT`, which `wgpu-hal`
-  calls for every object once `InstanceFlags::DEBUG` is set, as it is in any debug build. The
-  process dies 3.4 s after start, before the first window. Use `sonora_core` (API 35); a fix needs
-  `gpui_wgpu` to read `InstanceFlags::from_env_or_default()` (then `WGPU_DEBUG=0` on Android) or a
-  release build. [Crash analysis](evidence/2026-12-02-api36-vulkan-crash.md)
 - **The screen reader bridge panics with accessibility off.** With gpui-mobile's `a11y` feature
   on, `accesskit_android` unwraps `requestSendAccessibilityEvent`, which throws
   `IllegalStateException: Accessibility off` once the device tool's snapshot has switched
@@ -115,8 +130,7 @@ Updated 2026-12-02 11:26 CET on the Ubuntu VM.
   recreation. The minimal example's host Activity can now find its native library. Verify a fresh
   host launch, then repeat recreation, cold-start and frame pacing checks after Sonora updates
   its platform pin. See [platform status](https://github.com/Appolon24800/gpui-mobile/blob/sonora/android/SONORA-STATUS.md).
-- API 36 runtime, ARM64 runtime, and every measurement on a device with a GPU. The ARM64 library
-  type-checks and was never run.
+- Cold-start timings on the optimized ARM64 build.
 - Headphone and media buttons, permanent audio focus loss, and the pause when Android denies
   focus. A composing keyboard, the return key's submit action, keyboard insets and the clipboard in
   both directions.

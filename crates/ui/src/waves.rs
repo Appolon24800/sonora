@@ -23,6 +23,11 @@ const CEILING: f32 = 0.18;
 
 static WAVES: Effect = Effect::new("sonora-waves", include_str!("../shaders/waves.wgsl"));
 
+/// Registers the field's shader ahead of its first paint. See [`crate::register_effects`].
+pub(crate) fn register() {
+    WAVES.register();
+}
+
 /// Five soft pools of colour morphing over a stage, with no shape that holds and nothing sharper
 /// than a heavy blur, for a field that fills a whole surface. Each pool is laid over the ones
 /// before it, so the last colour reads on top. It fills its positioned parent, is opaque, and

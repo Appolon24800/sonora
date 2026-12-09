@@ -46,7 +46,7 @@ mpris-server.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-[target.'cfg(not(any(target_os = "linux", target_os = "freebsd")))'.dependencies]
+[target.'cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))'.dependencies]
 souvlaki.workspace = true
 
 [target.'cfg(windows)'.dependencies]

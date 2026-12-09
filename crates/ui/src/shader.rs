@@ -24,6 +24,12 @@ impl Effect {
         }
     }
 
+    /// Registers the effect with GPUI now rather than when it first paints, so a renderer that
+    /// compiles shaders ahead has it ready by then.
+    pub(crate) fn register(&self) {
+        self.shader();
+    }
+
     fn shader(&self) -> Option<Shader> {
         *self
             .shader

@@ -121,13 +121,12 @@ whenever the system reclaims its Activity.
 
 ### `start` before a surface
 
-- Signature: `host::start_with_assets(assets, launch)` keeps its shape; `launch` runs on GPUI's
-  thread as soon as `start` is called, with no window, and the first surface only opens one.
-- Semantics: today `launch` waits for the first surface, so a process that the system starts for
-  a media button, with no Activity, never builds the app. Sonora needs its state, session restore
-  and playback to exist from process start. `cx.open_window` would answer `Err` until a surface
-  exists, which Sonora already tolerates.
-- Status: `proposed`. Workaround: none; a media button with no Activity does nothing.
+- Signature: `host::start_before_surface_with_assets(assets, launch)` and
+  `host::on_surface_ready(open_android_window)`.
+- Semantics: Sonora initializes its state and restores the session before an Activity exists.
+  The first surface opens the shared Sonora window. Media and Keystore calls use the process
+  JVM because GPUI's JNI accessor gets its JVM from the Activity.
+- Status: `used`. The app and widget still need a device check together after process death.
 
 ### Insets
 

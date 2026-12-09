@@ -165,6 +165,9 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeBack<'caller>(
     _env: EnvUnowned<'caller>,
     _this: JObject<'caller>,
 ) {
+    // Going back starts a page's slide out, whose first frame would otherwise wait on the GPU
+    // waking from its sleep.
+    gpui::wake_gpu();
     match BACK.get() {
         Some(back) => back(),
         None => leave(),

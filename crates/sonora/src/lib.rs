@@ -234,6 +234,7 @@ fn start(
             .update(cx, |settings, cx| settings.set_system_theme(reported, cx));
     }
     ui::Theme::init(look, &overrides, cx);
+    ui::register_effects();
     ui::set_artwork_variants(spotify::SpotifyProvider::thumbnail_at, cx);
 
     let lingers = tray::install(show_window, toggle_window, cx);
@@ -300,7 +301,7 @@ fn start(
     )
     .detach();
     if !args.is_empty() {
-        sender.send(args.clone()).ok();
+        sender.send(args).ok();
     }
 
     // Commands skip the open batching, since nothing arrives in bursts there.

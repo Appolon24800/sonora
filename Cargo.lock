@@ -837,7 +837,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 [[package]]
 name = "bench_metrics"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "anyhow",
  "criterion",
@@ -1332,7 +1332,7 @@ dependencies = [
 [[package]]
 name = "collections"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "gpui_util",
  "indexmap",
@@ -1880,7 +1880,7 @@ dependencies = [
 [[package]]
 name = "derive_refineable"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2831,13 +2831,13 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.62.2",
+ "windows 0.61.3",
 ]
 
 [[package]]
 name = "gpui"
 version = "0.2.2"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2915,7 +2915,7 @@ dependencies = [
 [[package]]
 name = "gpui-mobile"
 version = "0.1.0"
-source = "git+https://github.com/Appolon24800/gpui-mobile?branch=sonora%2Fandroid#32123476b6daeac627a57950438f617133ee75f5"
+source = "git+https://github.com/Appolon24800/gpui-mobile?rev=1298b8c62b14e305beac6bc2588db7ce28488fbf#1298b8c62b14e305beac6bc2588db7ce28488fbf"
 dependencies = [
  "android-activity",
  "android_logger",
@@ -2948,7 +2948,7 @@ dependencies = [
 [[package]]
 name = "gpui_apple"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2988,7 +2988,7 @@ dependencies = [
 [[package]]
 name = "gpui_linux"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -3032,7 +3032,7 @@ dependencies = [
 [[package]]
 name = "gpui_macos"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3073,7 +3073,7 @@ dependencies = [
 [[package]]
 name = "gpui_macros"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -3084,7 +3084,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "anyhow",
  "gpui",
@@ -3096,7 +3096,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "schemars",
  "serde",
@@ -3106,7 +3106,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "anyhow",
  "log",
@@ -3116,7 +3116,7 @@ dependencies = [
 [[package]]
 name = "gpui_wgpu"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3144,7 +3144,7 @@ dependencies = [
 [[package]]
 name = "gpui_windows"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -3390,7 +3390,7 @@ dependencies = [
 [[package]]
 name = "http_client"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "anyhow",
  "bytes",
@@ -3505,7 +3505,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.61.2",
 ]
 
 [[package]]
@@ -4725,7 +4725,7 @@ dependencies = [
 [[package]]
 name = "naga"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -4750,7 +4750,7 @@ dependencies = [
 [[package]]
 name = "naga-types"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "hashbrown 0.17.2",
  "indexmap",
@@ -6507,7 +6507,7 @@ dependencies = [
 [[package]]
 name = "refineable"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "derive_refineable",
 ]
@@ -7002,7 +7002,7 @@ dependencies = [
 [[package]]
 name = "scheduler"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "async-task",
  "backtrace",
@@ -7848,7 +7848,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 [[package]]
 name = "sum_tree"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "heapless",
  "rayon",
@@ -9461,7 +9461,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 [[package]]
 name = "wgpu"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "arrayvec",
  "bitflags",
@@ -9489,7 +9489,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "arrayvec",
  "bit-set",
@@ -9524,7 +9524,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-apple"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "wgpu-hal",
 ]
@@ -9532,7 +9532,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-emscripten"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "wgpu-hal",
 ]
@@ -9540,7 +9540,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-linux-android-bsd"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "wgpu-hal",
 ]
@@ -9548,7 +9548,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-wasm"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "wgpu-hal",
 ]
@@ -9556,7 +9556,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-windows"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "wgpu-hal",
 ]
@@ -9564,7 +9564,7 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "android_system_properties",
  "arrayvec",
@@ -9616,7 +9616,7 @@ dependencies = [
 [[package]]
 name = "wgpu-naga-bridge"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "naga",
  "wgpu-types",
@@ -9625,7 +9625,7 @@ dependencies = [
 [[package]]
 name = "wgpu-sync"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "cfg-if",
  "lock_api",
@@ -9638,7 +9638,7 @@ dependencies = [
 [[package]]
 name = "wgpu-types"
 version = "30.0.0"
-source = "git+https://github.com/gfx-rs/wgpu?rev=cddb2f5d80dc0009b2ef6767635140cacf90a007#cddb2f5d80dc0009b2ef6767635140cacf90a007"
+source = "git+https://github.com/Appolon24800/wgpu?rev=2da8454f58762290e50629a3b7c02e0f2c856207#2da8454f58762290e50629a3b7c02e0f2c856207"
 dependencies = [
  "bitflags",
  "bytemuck",
@@ -10642,7 +10642,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "ztracing"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 dependencies = [
  "tracing",
  "ztracing_macro",
@@ -10651,7 +10651,7 @@ dependencies = [
 [[package]]
 name = "ztracing_macro"
 version = "0.1.0"
-source = "git+https://github.com/sonorahq/gpui?rev=d5f5fe3f3a3248dee85f57a60449abe9d645fe40#d5f5fe3f3a3248dee85f57a60449abe9d645fe40"
+source = "git+https://github.com/Appolon24800/gpui?rev=876d5631cbbae74948fffef44fa1e1ead4c6a57d#876d5631cbbae74948fffef44fa1e1ead4c6a57d"
 
 [[package]]
 name = "zune-core"

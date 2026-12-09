@@ -815,7 +815,10 @@ fn sideways(event: &ScrollEvent) -> bool {
 /// A shelf or rail title as a level two heading, so screen readers can jump from one shelf to
 /// the next. `id` has to be unique on the page.
 fn shelf_heading(id: impl Into<ElementId>, title: SharedString, cx: &App) -> Stateful<Div> {
+    // A long title ends in an ellipsis rather than pushing the paging arrows out of the row.
     heading(title.clone(), cx)
+        .min_w_0()
+        .truncate()
         .id(id)
         .role(Role::Heading)
         .aria_level(2)

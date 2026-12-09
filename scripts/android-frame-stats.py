@@ -67,7 +67,13 @@ def main() -> None:
     print(f"Mean FPS: {len(intervals) * NS_PER_SECOND / (times[-1] - times[0]):.2f}")
     print(f"Median frame interval (ms): {median(intervals) / NS_PER_MS:.2f}")
     print(f"P95 frame interval (ms): {intervals[math.ceil(0.95 * len(intervals)) - 1] / NS_PER_MS:.2f}")
+    print(f"P99 frame interval (ms): {intervals[math.ceil(0.99 * len(intervals)) - 1] / NS_PER_MS:.2f}")
     print(f"Longest frame interval (ms): {intervals[-1] / NS_PER_MS:.2f}")
+    if len(periods) == 1:
+        period, = periods
+        long_gaps = sum(2 * interval > 3 * period for interval in intervals)
+        print(f"Intervals over 1.5 refresh periods: {long_gaps}/{len(intervals)} "
+              f"({100 * long_gaps / len(intervals):.2f}%)")
 
 
 if __name__ == "__main__":

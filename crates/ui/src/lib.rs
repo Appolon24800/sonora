@@ -130,9 +130,18 @@ pub use motion::{
     Entrance, Fading, Glow, Glowed, Glowing, HoverFade, Motion, Motioned, PRESS_SCALE,
     PRESS_SCALE_CARD, Pace, Rising, Saver, Springs, Sprung, Stillness, css_ease, css_ease_out,
     dim_span, ease_in_out_cubic, ease_in_out_expo, ease_out_cubic, ease_out_expo, ease_out_quad,
-    entering, entrance_span, glow_fill, glowing, mix, paced, pressing, spring, veiled,
+    entering, entering_whole, entrance_span, glow_fill, glowing, mix, paced, pressing, spring,
+    veiled,
 };
 pub use notice::Notice;
+
+/// Registers every shader effect with GPUI at startup. A renderer that compiles shaders in the
+/// background then has them ready by the time a screen first paints one, instead of that frame
+/// waiting tens of milliseconds on the driver.
+pub fn register_effects() {
+    lattice::register();
+    waves::register();
+}
 pub use option_card::OptionCard;
 pub use otp::{OtpInput, OtpSlots};
 pub use palette::{CoverPalette, palette, tint};

@@ -170,7 +170,7 @@ pub(crate) fn transport(
     touch: bool,
     cx: &App,
 ) -> impl IntoElement {
-    let frosted = big && ambient::shown(cx);
+    let frosted = big && ambient::frosted(cx);
     let target = cx.theme().metrics.touch_target;
     let button = |button: Button| button.when(touch, |button| button.min_hit_size(target));
 
@@ -184,6 +184,17 @@ pub(crate) fn transport(
         .child(button(toggle(playback, big, frosted, cx)))
         .child(button(next(playback, frosted, cx)))
         .child(button(repeat(playback, frosted, cx)))
+}
+
+/// Fits play and next beside the track details in the phone mini-player.
+pub(crate) fn phone_transport(playback: &Entity<Playback>, cx: &App) -> impl IntoElement {
+    let target = cx.theme().metrics.touch_target;
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .child(toggle(playback, false, false, cx).min_hit_size(target))
+        .child(next(playback, false, cx).min_hit_size(target))
 }
 
 pub(crate) fn toggle(playback: &Entity<Playback>, big: bool, frosted: bool, cx: &App) -> Button {

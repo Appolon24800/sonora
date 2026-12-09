@@ -16,25 +16,29 @@ impl SettingsView {
     /// menus behave. How things look is on the Appearance tab.
     pub(super) fn general_groups(&self) -> Vec<Group> {
         let platform = host::capabilities();
-        vec![
-            Group::new("settings-group-startup").rows([
-                Slot::Startup,
-                Slot::Provider,
-                Slot::Language,
-            ]),
-            Group::new("settings-group-window")
-                .rows(
-                    platform
-                        .tray
-                        .then_some([Slot::Tray, Slot::TrayIcon])
-                        .into_iter()
-                        .flatten(),
-                )
-                .rows([Slot::NowPlayingOnFileOpen])
-                .rows(taskbar_slots())
-                .rows([Slot::Saver]),
-            Group::new("settings-group-context-menus").rows([Slot::AdaptiveMenu]),
-        ]
+        let mut groups = vec![Group::new("settings-group-startup").rows([
+            Slot::Startup,
+            Slot::Provider,
+            Slot::Language,
+        ])];
+        // A phone has no window of Sonora's own to manage, as the Appearance page knows too.
+        if platform.window_controls {
+            groups.push(
+                Group::new("settings-group-window")
+                    .rows(
+                        platform
+                            .tray
+                            .then_some([Slot::Tray, Slot::TrayIcon])
+                            .into_iter()
+                            .flatten(),
+                    )
+                    .rows([Slot::NowPlayingOnFileOpen])
+                    .rows(taskbar_slots())
+                    .rows([Slot::Saver]),
+            );
+        }
+        groups.push(Group::new("settings-group-context-menus").rows([Slot::AdaptiveMenu]));
+        groups
     }
 
     pub(super) fn startup_row(&self, cx: &mut Context<Self>) -> AnyElement {

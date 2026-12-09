@@ -42,7 +42,12 @@ fn main() {
 fn fonts() {
     let assets = workspace().join("assets/fonts");
 
-    let faces = embed::folder(&assets, "ttf");
+    let mut faces = embed::folder(&assets, "ttf");
+    // Android's own emoji font is COLR v1, which the text system cannot draw, so the app carries
+    // a bitmap one there. Desktop systems bring a colour emoji font of their own.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        faces.extend(embed::folder(assets.join("android"), "ttf"));
+    }
     let embedded = embed::embedded(&faces, |item| format!("fonts/{}.ttf", item.name));
     let source = format!("const FONTS: &[(&str, &[u8])] = {embedded};\n");
 

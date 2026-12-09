@@ -64,7 +64,22 @@ android {
         jvmTarget = "17"
     }
 
-    // scripts/android.py places libsonora.so here, so Gradle never drives a Rust build.
+    buildTypes {
+        create("benchmark") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
+    }
+
+    // scripts/android.py copies the Rust library for each build type before packaging.
+    sourceSets {
+        getByName("main").jniLibs.setSrcDirs(emptyList<String>())
+        getByName("debug").jniLibs.srcDir("src/main/jniLibs")
+        getByName("release").jniLibs.srcDir("src/main/jniLibs")
+        getByName("benchmark").jniLibs.srcDir(layout.buildDirectory.dir("sonora/benchmark/jniLibs"))
+    }
     packaging {
         jniLibs {
             useLegacyPackaging = false

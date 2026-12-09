@@ -4,15 +4,89 @@ Record the commit, APK build type, ABI, Android API level, device or AVD, screen
 size, display refresh rate and whether playback or a network load was active.
 Keep raw captures and the summary under `docs/android/evidence/`.
 
+## Physical phone baseline
+
+The target is 120 Hz during scrolling and player animations on a phone that
+supports it. At that rate, the display presents every 8.33 ms. Use a physical
+ARM64 phone with its GPU and confirm that Android stays at 120 Hz during the
+interaction. A software-rendered emulator can check the capture procedure,
+input and app behavior. Its timings cannot establish the phone's frame rate.
+
+Build the benchmark APK and install it on the phone:
+
+```sh
+python3 scripts/android.py build --benchmark --target aarch64-linux-android
+adb -s "$device" install -r android/app/build/outputs/apk/benchmark/app-benchmark.apk
+```
+
+The benchmark APK uses the Rust release profile and allows shell profiling on
+the phone. Its package is `app.sonora.benchmark`, with its own data and sign-ins.
+To record GPUI's per-frame timings, start a fresh app process with the launch
+extra `--ez frame_stats true`. The app appends timings to `frame_stats.txt` in
+its external files directory. Remove the old capture before a new run.
+Use the local fixture for comparable runs across phones. Start
+`python3 scripts/android-testserver.py --albums 128` on the build host for a
+512-track library. Run `adb -s "$device" reverse tcp:4567 tcp:4567` and sign in to
+`http://127.0.0.1:4567` in Sonora Benchmark with the fixture's test account.
+Substitute `app.sonora.benchmark` for `app.sonora` in the layer and log filters below.
+
+On each phone, record the model, Android version, active display mode,
+resolution, battery saver setting and thermal state. Capture one run on first
+use, then repeat each gesture at least five times with artwork and shaders
+already loaded. Cover a long Songs list, an artwork-heavy Home page, and the
+fullscreen player's opening and closing animations, with playback paused and
+playing. Keep cold start and idle as separate measurements.
+
+The Galaxy S21 benchmark kit in `~/android-port/bench` runs the same gestures
+against the installed ARM64 release build and its saved library. From that
+directory, run `./run.sh NAME 4`, then `python3 compare.py final1 NAME` to
+compare with the capture before the fullscreen effects changed. The aggregate
+drops round 1 as warm-up. Each run directory also holds the raw frame timings
+and SurfaceFlinger captures.
+
+Use the GPUI SurfaceView presentation timestamps below for the 120 Hz check.
+Save a Perfetto system trace alongside them to investigate stalls. On Android 12
+and later, FrameTimeline provides compositor context, with limited coverage for
+Sonora's SurfaceView. Start the capture, then repeat one interaction during the
+capture window. [Perfetto FrameTimeline documentation](https://perfetto.dev/docs/data-sources/frametimeline)
+
+```sh
+adb -s "$device" shell perfetto --txt -c - \
+  -o /data/misc/perfetto-traces/sonora-scroll.perfetto-trace <<'EOF'
+buffers: { size_kb: 8192 fill_policy: RING_BUFFER }
+data_sources {
+  config {
+    name: "linux.ftrace"
+    ftrace_config {
+      ftrace_events: "sched/sched_switch"
+      atrace_categories: "gfx"
+      atrace_categories: "view"
+    }
+  }
+}
+data_sources: { config { name: "android.surfaceflinger.frametimeline" } }
+duration_ms: 15000
+EOF
+adb -s "$device" pull /data/misc/perfetto-traces/sonora-scroll.perfetto-trace .
+```
+
+Record the actual display interval, the share of intervals longer than 1.5
+refresh periods, p50, p95 and p99 frame intervals, and the longest stall for each
+interaction. At a fixed 120 Hz, check that at least 95 percent of frames arrive
+on consecutive refreshes. Investigate any repeated two-refresh gaps or visible
+stalls against the trace. Record runs that change display modes separately and
+compare each interval with its active refresh rate.
+
 ## Capture the Sonora layer
 
 Open the device through T3 and use its `agent-device` command for all app launches
 and gestures. Use SurfaceFlinger to find Sonora's GPUI `SurfaceView` and capture
-its presentation history. Replace `layer` with the full name printed on the device.
+its presentation history. Set `device` to the phone or emulator's ADB serial and
+`layer` to the full name printed on the device.
 
 ```sh
-adb shell dumpsys SurfaceFlinger --list | rg 'SurfaceView.*app\.sonora'
-adb shell "dumpsys SurfaceFlinger --latency '$layer'" > latency.txt
+adb -s "$device" shell dumpsys SurfaceFlinger --list | rg 'SurfaceView.*app\.sonora'
+adb -s "$device" shell "dumpsys SurfaceFlinger --latency '$layer'" > latency.txt
 python3 scripts/android-frame-stats.py latency.txt
 ```
 
@@ -25,7 +99,8 @@ to overlap at the display's refresh rate. Save each dump to a separate file.
 
 ## Cold start
 
-Relaunch Sonora through `agent-device`. Use `adb logcat -v threadtime -v monotonic -v usec`
+Relaunch Sonora through `agent-device`. Use
+`adb -s "$device" logcat -v threadtime -v monotonic -v usec`
 to confirm that Android started a new `app.sonora` process. Save the process start
 line, its preceding `ActivityTaskManager` launch request and the first `--latency`
 dump from the new `SurfaceView`. Convert the launch request timestamp to
@@ -51,5 +126,8 @@ trial. Run at least five launches with each APK and report each value and the me
 
 For the active runs, use `--start-ns` and `--end-ns` to trim captures to the gesture
 or transition when those bounds are available on Android's monotonic clock.
+`/proc/uptime` includes time spent asleep and can differ from presentation
+timestamps on a phone. To exclude older frames, take a dump immediately before
+the interaction and use its last presented timestamp plus one as `--start-ns`.
 SurfaceFlinger counts buffers shown by the compositor. The count excludes a GPUI
 tick that produced no buffer and provides no breakdown of layout or GPU work.

@@ -133,9 +133,14 @@ def check(args: argparse.Namespace) -> None:
 
 
 def build(args: argparse.Namespace) -> None:
-    """Builds the debug library for each ABI, then the APK unless `--rust-only` is given."""
+    """Builds the native libraries, then the APK unless `--rust-only` is given."""
     targets = chosen(args)
     env = toolchain_env(targets)
+    benchmark = args.benchmark
+    profile, variant = ("release", "Benchmark") if benchmark else ("debug", "Debug")
+    native_dir = ANDROID / "app"
+    native_dir /= "build/sonora/benchmark/jniLibs" if benchmark else "src/main/jniLibs"
+    cargo_profile = ["--release"] if benchmark else []
     for target in targets:
         run(
             cargo(
@@ -147,14 +152,15 @@ def build(args: argparse.Namespace) -> None:
                 "cdylib",
                 "--target",
                 target,
+                *cargo_profile,
             ),
             env,
         )
-        libraries = ANDROID / "app/src/main/jniLibs" / TARGETS[target]
+        libraries = native_dir / TARGETS[target]
         libraries.mkdir(parents=True, exist_ok=True)
         output = Path(env.get("CARGO_TARGET_DIR", ROOT / "target"))
         shutil.copy2(
-            output / target / "debug" / f"lib{LIBRARY}.so",
+            output / target / profile / f"lib{LIBRARY}.so",
             libraries / f"lib{LIBRARY}.so",
         )
         # The NDK's C++ runtime, which cpal's AAudio backend and the C++ shims link against.
@@ -178,9 +184,9 @@ def build(args: argparse.Namespace) -> None:
             "--max-workers=2",
             "--no-daemon",
             f"-PsonoraAbis={abis}",
-            ":app:packageDebug",
+            f":app:package{variant}",
             "--rerun",
-            ":app:assembleDebug",
+            f":app:assemble{variant}",
         ],
         env,
         ANDROID,
@@ -222,8 +228,15 @@ def main() -> None:
         command = commands.add_parser(name, help=about)
         command.add_argument("--target", choices=TARGETS)
         command.add_argument("--rust-only", action="store_true")
-        if name != "build":
+        if name == "build":
+            command.add_argument(
+                "--benchmark",
+                action="store_true",
+                help="package optimized code in a separate profiling app",
+            )
+        else:
             command.add_argument("--no-build", action="store_true")
+            command.set_defaults(benchmark=False)
         command.set_defaults(run=action)
 
     args = parser.parse_args()

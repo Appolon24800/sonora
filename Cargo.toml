@@ -76,10 +76,10 @@ env_logger = "0.11"
 fastrand = "2.5"
 futures = "0.3"
 gethostname = "1.1"
-gpui-mobile = { git = "https://github.com/Appolon24800/gpui-mobile", branch = "sonora/android", default-features = false }
+gpui-mobile = { git = "https://github.com/Appolon24800/gpui-mobile", rev = "1298b8c62b14e305beac6bc2588db7ce28488fbf", default-features = false }
 fluent-bundle = "0.16"
-gpui = { git = "https://github.com/sonorahq/gpui", rev = "d5f5fe3f3a3248dee85f57a60449abe9d645fe40" }
-gpui_platform = { git = "https://github.com/sonorahq/gpui", rev = "d5f5fe3f3a3248dee85f57a60449abe9d645fe40", features = [
+gpui = { git = "https://github.com/Appolon24800/gpui", rev = "876d5631cbbae74948fffef44fa1e1ead4c6a57d" }
+gpui_platform = { git = "https://github.com/Appolon24800/gpui", rev = "876d5631cbbae74948fffef44fa1e1ead4c6a57d", features = [
     "font-kit",
     "wayland",
     "x11",
@@ -252,6 +252,7 @@ pulseaudio = "0.3.2"
 opensubsonic = { version = "0.7", default-features = false, features = ["rustls-no-provider"] }
 tokio = { version = "1.54", features = [
     "rt-multi-thread",
+    "fs",
     "net",
     "io-util",
     "macros",

@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Bounds, Div, DragMoveEvent, ElementId, Empty, Hsla, MouseButton, MouseDownEvent,
-    MouseUpEvent, Pixels, Point, Render, SharedString, Stateful, StyleRefinement, Window, canvas,
-    div, px, relative,
+    App, Bounds, Div, DragMoveEvent, ElementId, Empty, HitboxBehavior, Hsla, MouseButton,
+    MouseDownEvent, MouseUpEvent, Pixels, Point, Render, SharedString, Stateful, StyleRefinement,
+    TouchDragEvent, TouchPhase, Window, canvas, div, px, relative,
 };
 
 const TRACK: f32 = 0.5;
@@ -45,9 +45,12 @@ impl Render for Grab {
     }
 }
 
+/// Keeps the slider's measured bounds and active touch across renders.
+#[derive(Clone)]
 pub struct ScrubberState {
     id: SharedString,
     bounds: Rc<Cell<Bounds<Pixels>>>,
+    touch: Rc<Cell<Option<Point<Pixels>>>>,
 }
 
 impl ScrubberState {
@@ -55,6 +58,7 @@ impl ScrubberState {
         Self {
             id: id.into(),
             bounds: Rc::new(Cell::new(Bounds::default())),
+            touch: Rc::new(Cell::new(None)),
         }
     }
 
@@ -95,8 +99,7 @@ impl ScrubberState {
 #[derive(IntoElement)]
 pub struct Scrubber {
     base: Stateful<Div>,
-    id: SharedString,
-    bounds: Rc<Cell<Bounds<Pixels>>>,
+    state: ScrubberState,
     fraction: f32,
     filled: Hsla,
     empty: Hsla,
@@ -125,8 +128,7 @@ impl Scrubber {
     pub fn new(state: &ScrubberState, fraction: f32) -> Self {
         Self {
             base: div().id(ElementId::Name(state.id.clone())),
-            id: state.id.clone(),
-            bounds: state.bounds.clone(),
+            state: state.clone(),
             fraction: fraction.clamp(0., 1.),
             filled: gpui::white(),
             empty: gpui::black(),
@@ -265,8 +267,7 @@ impl RenderOnce for Scrubber {
 
         let Self {
             mut base,
-            id,
-            bounds,
+            state,
             fraction,
             filled,
             empty,
@@ -303,10 +304,9 @@ impl RenderOnce for Scrubber {
         // to leave it, not only the root.
         let lay = move |node: Div| node.when(off_grid, |node| node.pixel_snap(false));
 
-        let state = Rc::new(ScrubberState {
-            id: id.clone(),
-            bounds: bounds.clone(),
-        });
+        let id = state.id.clone();
+        let bounds = state.bounds.clone();
+        let active_touch = state.touch.clone();
         let on_move = on_move.map(Rc::new);
         let on_release = on_release.map(Rc::new);
 
@@ -326,6 +326,7 @@ impl RenderOnce for Scrubber {
         };
 
         let dragged = {
+            let state = state.clone();
             let on_move = on_move.clone();
             let mine = id.clone();
             move |event: &DragMoveEvent<Grab>, window: &mut Window, cx: &mut App| {
@@ -334,6 +335,33 @@ impl RenderOnce for Scrubber {
                 }
                 if let Some(handler) = on_move.as_ref() {
                     handler(&at(&state, event.event.position), window, cx);
+                }
+            }
+        };
+
+        let touch = {
+            let on_move = on_move.clone();
+            let on_release = on_release.clone();
+            move |event: &TouchDragEvent, window: &mut Window, cx: &mut App| {
+                cx.stop_propagation();
+                if event.phase != TouchPhase::Cancelled
+                    && let Some(handler) = on_move.as_ref()
+                {
+                    handler(&at(&state, event.position), window, cx);
+                }
+                if matches!(event.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                    state.touch.set(None);
+                    if let Some(release) = on_release.as_ref() {
+                        release(
+                            &MouseUpEvent {
+                                button: MouseButton::Left,
+                                position: event.position,
+                                ..Default::default()
+                            },
+                            window,
+                            cx,
+                        );
+                    }
                 }
             }
         };
@@ -559,9 +587,35 @@ impl RenderOnce for Scrubber {
                 |this| this.items_center().w_full().h(reach),
             )
             .child(
-                canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
+                canvas(
+                    move |bounds_on_screen, window, _| {
+                        bounds.set(bounds_on_screen);
+                        (enabled && steps)
+                            .then(|| window.insert_hitbox(bounds_on_screen, HitboxBehavior::Normal))
+                    },
+                    move |_, hitbox, window, _| {
+                        let Some(hitbox) = hitbox else { return };
+                        window.on_mouse_event(move |event: &TouchDragEvent, phase, window, cx| {
+                            if !phase.bubble() {
+                                return;
+                            }
+                            if event.phase == TouchPhase::Started {
+                                if window.default_prevented()
+                                    || !hitbox.is_hovered_at(event.start_position, window)
+                                {
+                                    return;
+                                }
+                                active_touch.set(Some(event.start_position));
+                                window.prevent_default();
+                            } else if active_touch.get() != Some(event.start_position) {
+                                return;
+                            }
+                            touch(event, window, cx);
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
             )
             .when(enabled, |this| {
                 this.cursor_pointer()

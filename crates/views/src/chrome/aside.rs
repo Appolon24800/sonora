@@ -4215,16 +4215,25 @@ fn adrift(
         return row.into_any_element();
     }
     let grid = snapped(shift, window);
+    // A touch screen's pixels are small enough that a row stepping whole device pixels moves as
+    // smoothly, and the rest of a pixel would cost every moving row an offscreen layer.
+    let rest = match ui::touch::touch_layout() {
+        true => px(0.),
+        false => shift - grid,
+    };
+    let row = row.top(grid);
 
     div()
         .w_full()
         .flex()
         .flex_col()
         .items_start()
-        .child(
-            row.top(grid)
-                .layer_translate(gpui::point(px(0.), shift - grid)),
-        )
+        .child(match rest == px(0.) {
+            true => row.into_any_element(),
+            false => row
+                .layer_translate(gpui::point(px(0.), rest))
+                .into_any_element(),
+        })
         .into_any_element()
 }
 

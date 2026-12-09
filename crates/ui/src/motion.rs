@@ -268,6 +268,10 @@ fn entrance() -> Animation {
 }
 
 pub fn veiled<E: Styled>(element: E, hidden: f32) -> E {
+    // On touch layouts the fade or scrim carries the transition without filtering the page.
+    if crate::touch::touch_layout() {
+        return element;
+    }
     let hidden = hidden.clamp(0., 1.);
 
     element
@@ -283,6 +287,17 @@ pub fn veiled<E: Styled>(element: E, hidden: f32) -> E {
 /// frame the cache was filled on.
 pub fn entering<E: Styled>(element: E, hidden: f32) -> E {
     veiled(element, hidden).opacity(1. - hidden.clamp(0., 1.))
+}
+
+/// [`entering`] that fades the element as one image on a touch layout, where the entrance has no
+/// filter of its own. Nothing is baked into its primitives, so a cached view under it replays as
+/// it was cached and a blurred layer kept under it stays kept while it fades. Elsewhere it is
+/// [`entering`].
+pub fn entering_whole<E: Styled>(element: E, hidden: f32) -> E {
+    match crate::touch::touch_layout() {
+        true => element.layer_opacity(1. - hidden.clamp(0., 1.)),
+        false => entering(element, hidden),
+    }
 }
 
 /// The entrance's fade with none of its filter, for the one thing that cannot ride the

@@ -11,9 +11,10 @@ use music::{Album, Track};
 use state::{Origin, Playback};
 use ui::{
     ActiveTheme as _, Artwork, Badge, Button, Flight, LEADING, MenuItem, Perch, Pin, Pinnable as _,
-    Skeleton, TableState, Tails as _, Text, Theme, Tipped as _, spoken,
+    Room, Skeleton, TableState, Tails as _, Text, Theme, Tipped as _, spoken,
 };
 
+use crate::chrome::Chrome;
 use crate::shared::tracks::{self, TrackSource};
 
 /// How wide the skeleton bars of a pending hero reach, for the title, the meta line and the
@@ -399,7 +400,16 @@ impl PageHero {
 
     /// The width a hero `width` wide leaves beside its cover for the title and the actions.
     pub(crate) fn room(width: Pixels, window: &Window, cx: &App) -> Pixels {
-        width - cx.theme().metrics.cover - COVER_GAP.to_pixels(window.rem_size())
+        match Self::stacked(window, cx) {
+            true => width,
+            false => width - cx.theme().metrics.cover - COVER_GAP.to_pixels(window.rem_size()),
+        }
+    }
+
+    /// Whether the cover stands above the title rather than beside it, which it does in a phone's
+    /// width, where the title and the actions would have no room beside it.
+    fn stacked(window: &Window, cx: &App) -> bool {
+        !Chrome::room(window, cx).fits(Room::Snug)
     }
 
     pub(crate) fn pin(mut self, pin: Option<Pin>) -> Self {
@@ -491,10 +501,11 @@ impl PageHero {
 }
 
 impl RenderOnce for PageHero {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
 
         let art = theme.metrics.cover;
+        let stacked = Self::stacked(window, cx);
         let drag_start = self.drag_start.map(Rc::from);
         let starter = drag_start.clone();
         let cover_click: Option<Rc<CoverHandler>> = self.cover_click.map(Rc::from);
@@ -504,7 +515,7 @@ impl RenderOnce for PageHero {
                 .id(self.id)
                 .flex()
                 .flex_none()
-                .items_end()
+                .map(|hero| stack(hero, stacked))
                 .gap(COVER_GAP)
                 .pb_6()
                 .child(
@@ -520,7 +531,7 @@ impl RenderOnce for PageHero {
                         .flex_col()
                         .flex_1()
                         .min_w_0()
-                        .h(art)
+                        .map(|column| beside(column, art, stacked))
                         .justify_end()
                         .gap_2()
                         .line_height(relative(LEADING))
@@ -549,7 +560,7 @@ impl RenderOnce for PageHero {
             .when_some(self.pin, |hero, pin| hero.pin(pin))
             .flex()
             .flex_none()
-            .items_end()
+            .map(|hero| stack(hero, stacked))
             .gap(COVER_GAP)
             .pb_6()
             .child({
@@ -613,7 +624,7 @@ impl RenderOnce for PageHero {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .h(art)
+                    .map(|column| beside(column, art, stacked))
                     .justify_end()
                     .gap_2()
                     .line_height(relative(LEADING))
@@ -679,6 +690,24 @@ fn eyebrow_label(label: SharedString, cx: &App) -> Stateful<Div> {
 
 /// A row as tall as one line of text at `size`, so the skeleton bar inside it takes the room of
 /// the text it stands in for and the hero keeps its layout once the page loads.
+/// Lays the hero's cover and its column out in a row along their bottoms, or stacked down the
+/// left edge when `stacked`.
+fn stack<E: Styled>(hero: E, stacked: bool) -> E {
+    match stacked {
+        true => hero.flex_col().items_start(),
+        false => hero.items_end(),
+    }
+}
+
+/// Sizes the column beside the cover to the cover's height, or across the page under it when
+/// `stacked`.
+fn beside<E: Styled>(column: E, art: Pixels, stacked: bool) -> E {
+    match stacked {
+        true => column.w_full(),
+        false => column.h(art),
+    }
+}
+
 fn skeleton_line(size: Pixels) -> Div {
     div().flex().items_center().h(size * LEADING)
 }

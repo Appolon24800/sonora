@@ -484,8 +484,11 @@ impl Render for Input {
                         .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
                 )
             })
+            // A touch screen has no keyboard to press the shortcut on, so the keys stay hidden.
             .when_some(
-                self.shortcut.clone().filter(|_| self.content.is_empty()),
+                self.shortcut
+                    .clone()
+                    .filter(|_| self.content.is_empty() && !crate::touch::touch_layout()),
                 |this, keystroke| this.child(crate::Kbd::new(keystroke)),
             )
             .when_some(context_menu, |this, menu| this.child(menu))

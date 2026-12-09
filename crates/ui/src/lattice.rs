@@ -21,6 +21,11 @@ const BEAM: f32 = 0.9;
 
 static LATTICE: Effect = Effect::new("sonora-lattice", include_str!("../shaders/lattice.wgsl"));
 
+/// Registers the field's shader ahead of its first paint. See [`crate::register_effects`].
+pub(crate) fn register() {
+    LATTICE.register();
+}
+
 /// A field of fine dots lit from beneath by three slow pools of colour and by one glow an owner
 /// can place, for a backdrop that fills a whole surface behind frosted content. It
 /// fills its positioned parent and is opaque.

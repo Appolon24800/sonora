@@ -1,9 +1,9 @@
 use std::rc::Rc;
 
 use ui::{
-    ActiveTheme as _, Card, Deck, DraggedPin, Edge, MenuItem, Panel, Picker, Pin, PinKind,
-    Pinnable as _, Popup, SNUG, Scroller, Shield, Side, Spot, Text, Vacancy, drop_gap, drop_into,
-    drop_marker,
+    ActiveTheme as _, Card, Deck, DraggedPin, Edge, Fading as _, MenuItem, Panel, Picker, Pin,
+    PinKind, Pinnable as _, Popup, SNUG, Scroller, Shield, Side, Spot, Text, Vacancy, drop_gap,
+    drop_into, drop_marker,
 };
 
 use gpui::accesskit::Role;
@@ -295,7 +295,7 @@ impl SidebarLeft {
 
         let room = super::Chrome::viewport(window).width - right;
         let narrow = room - self.width < SNUG;
-        let cramped = room - self.rail_width < SNUG;
+        let cramped = ui::touch::touch_layout() || room - self.rail_width < SNUG;
         if narrow == self.narrow && cramped == self.cramped {
             return;
         }
@@ -961,10 +961,14 @@ impl Render for SidebarLeft {
                         .left_0()
                         .right_0()
                         .bottom_0()
+                        // The page dims under the floating sidebar, as it does under a dialog,
+                        // so the half of it left showing reads as covered rather than cut off.
+                        .bg(theme.overlay)
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(|this, _: &MouseDownEvent, _, cx| this.dismiss(cx)),
-                        ),
+                        )
+                        .fading("sidebar-shield-in"),
                 )
                 .child(panel)
                 .into_any_element(),

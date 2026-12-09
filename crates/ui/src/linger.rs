@@ -239,7 +239,14 @@ impl Element for Host {
             // adds the difference.
             let fade = (shown / leaving.shown.max(f32::EPSILON)).min(1.);
             leaving.shown = shown;
-            match leaving.leave {
+            // On touch layouts the fade carries the exit without filtering, as `veiled` does for
+            // the entrance: a filtered replay redraws the surface and its frosting offscreen on
+            // every frame it leaves over.
+            let leave = match crate::touch::touch_layout() {
+                true => Leave::Fade,
+                false => leaving.leave,
+            };
+            match leave {
                 Leave::Fade => {
                     window.replay_span(*id, fade);
                 }

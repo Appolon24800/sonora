@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -32,6 +33,8 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.RequiresApi
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.inputmethod.EditorInfoCompat
 import java.lang.ref.WeakReference
 
@@ -58,6 +61,7 @@ class SonoraActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enterEdgeToEdge()
+        volumeControlStream = AudioManager.STREAM_MUSIC
         surfaceParent = FrameLayout(this)
         setContentView(surfaceParent)
         val surfaceView = SurfaceView(this)
@@ -71,6 +75,7 @@ class SonoraActivity : Activity() {
         InsetsHost.attach(surfaceParent)
         ActivityBridge.current = WeakReference(this)
         registerBack()
+        recordFrameStats()
         nativeAttach()
         nativeAppearance(isDark(resources.configuration))
         SurfaceHost.attach(surfaceView)
@@ -123,9 +128,14 @@ class SonoraActivity : Activity() {
     override fun onTouchEvent(event: MotionEvent): Boolean =
         nativeMotion(event) || super.onTouchEvent(event)
 
-    /** Hardware keys go to GPUI. Back is the system's to route, through [ActivityBridge]. */
+    /** GPUI handles keyboard input. Android handles back and media volume. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BACK,
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE -> return super.dispatchKeyEvent(event)
+        }
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
             nativeKey(event.keyCode, event.action, event.metaState)
             return true
@@ -137,6 +147,17 @@ class SonoraActivity : Activity() {
     @Deprecated("Replaced by OnBackInvokedCallback on Android 13 and later")
     override fun onBackPressed() {
         ActivityBridge.back()
+    }
+
+    /**
+     * For benchmarks: launched with `--ez frame_stats true`, GPUI appends its per-frame phase
+     * timings to `frame_stats.txt` in the app's external files folder, where `adb pull` reaches
+     * it. It must run before GPUI's first frame, which reads the variable once per process.
+     */
+    private fun recordFrameStats() {
+        if (!intent.getBooleanExtra("frame_stats", false)) return
+        val folder = getExternalFilesDir(null) ?: return
+        android.system.Os.setenv("GPUI_FRAME_STATS", "$folder/frame_stats.txt", true)
     }
 
     /** Registers for back for the Activity's life, so the gesture never leaves the app unasked. */
@@ -166,6 +187,10 @@ class SonoraActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun enterEdgeToEdge() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.statusBars())
+        }
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         window.isNavigationBarContrastEnforced = false
