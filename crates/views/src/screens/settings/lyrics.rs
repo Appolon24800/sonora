@@ -383,11 +383,12 @@ impl SettingsView {
 
     pub(super) fn blur_lyrics_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let on = self.settings.read(cx).blur_lyrics();
+        let (title, _) = inactive_lyrics_copy();
 
         self.row(
-            t!("settings-blur-lyrics"),
+            title.clone(),
             Switch::new("blur-lyrics", on)
-                .name(t!("settings-blur-lyrics"))
+                .name(title)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.settings
                         .update(cx, |settings, cx| settings.set_blur_lyrics(!on, cx));
@@ -449,6 +450,17 @@ impl SettingsView {
             );
 
         self.row(t!("settings-romanized-lyrics"), action.into_any_element())
+    }
+}
+
+/// Names the inactive-line effect in the settings row and search.
+pub(super) fn inactive_lyrics_copy() -> (SharedString, SharedString) {
+    match ui::touch::touch_layout() {
+        true => (t!("settings-dim-lyrics"), t!("settings-dim-lyrics-detail")),
+        false => (
+            t!("settings-blur-lyrics"),
+            t!("settings-blur-lyrics-detail"),
+        ),
     }
 }
 

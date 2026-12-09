@@ -1106,10 +1106,7 @@ impl SettingsView {
                 t!("settings-fullscreen-lyrics-size"),
                 t!("settings-fullscreen-lyrics-size-detail"),
             ),
-            Slot::BlurLyrics => (
-                t!("settings-blur-lyrics"),
-                t!("settings-blur-lyrics-detail"),
-            ),
+            Slot::BlurLyrics => lyrics::inactive_lyrics_copy(),
             Slot::ScrollPlainLyrics => (
                 t!("settings-scroll-plain-lyrics"),
                 t!("settings-scroll-plain-lyrics-detail"),

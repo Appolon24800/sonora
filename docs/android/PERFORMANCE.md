@@ -42,7 +42,8 @@ against the installed ARM64 release build and its saved library. From that
 directory, run `./run.sh NAME 4`, then `python3 compare.py final1 NAME` to
 compare with the capture before the fullscreen effects changed. The aggregate
 drops round 1 as warm-up. Each run directory also holds the raw frame timings
-and SurfaceFlinger captures.
+and SurfaceFlinger captures. For a fullscreen-only comparison, run
+`./run.sh NAME 4 fullscreen` for each APK and compare those two captures.
 
 Use the GPUI SurfaceView presentation timestamps below for the 120 Hz check.
 Save a Perfetto system trace alongside them to investigate stalls. On Android 12
