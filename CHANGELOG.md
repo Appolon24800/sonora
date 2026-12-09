@@ -17,6 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - On Android, adjust volume with the phone's buttons.
 - Android hides the system status bar and shows the compact player in a single row.
+- Sonora redraws only the part of the window that changed, so lyrics, playback and menus use less power.
 
 ### Fixed
 
