@@ -17,8 +17,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - On Android, adjust volume with the phone's buttons.
 - Android hides the system status bar and shows the compact player in a single row.
-- Android fullscreen uses a cover-tinted gradient and simpler visualizer effects.
-- On Android, inactive lyrics stay sharp and dim around the current line.
 
 ### Fixed
 

@@ -6,7 +6,7 @@ The Galaxy S21 has the optimized ARM64 Sonora Benchmark. The original Sonora
 title bar is restored. The phone mini-player remains one row, with 16 dp of
 horizontal padding on the S21. Verified both changes on the phone. The Navidrome
 endpoint responds, but the device snapshot helper could not fill Sonora's login
-form. The fullscreen player now uses cheaper effects on touch layouts.
+form.
 
 ## Done
 

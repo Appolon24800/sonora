@@ -44,8 +44,6 @@ const TAIL_ROWS: usize = 1;
 const BLUR: f32 = 0.13;
 const BACKGROUND_SINGING_BLUR: Pixels = px(0.75);
 const VEIL: f32 = 0.3;
-/// How much inactive lyrics dim on touch layouts, where each line stays sharp.
-const TOUCH_VEIL: f32 = 0.65;
 const HAZE: f32 = 0.45;
 const VERSE_FADE: f32 = 1.25;
 const PAST: f32 = 0.4;
@@ -1549,7 +1547,11 @@ impl Aside {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.seek_verse(notes_row, instrumental_start, cx);
                             }))
-                            .map(|this| shade_verse(this, softness, stepped(blur * softness)));
+                            .when(softness > 0., |this| this.opacity(1. - VEIL * softness))
+                            .map(|this| match stepped(blur * softness) {
+                                soft if soft > HAZE_LEAST => this.blur(soft),
+                                _ => this,
+                            });
                         rendered.push(adrift(notes, notes_translation, false, window));
                     }
 
@@ -1835,8 +1837,12 @@ impl Aside {
                         }))
                         .child(content);
 
-                    let verse_line =
-                        shade_verse(verse_line, softness, stepped(row_blur * softness));
+                    let verse_line = verse_line
+                        .when(softness > 0., |this| this.opacity(1. - VEIL * softness))
+                        .map(|this| match stepped(row_blur * softness) {
+                            soft if soft > HAZE_LEAST => this.blur(soft),
+                            _ => this,
+                        });
                     let verse_line = match (growing, shrinking, active) {
                         (_, true, false) => verse_line.text_color(paint),
                         (true, _, _) | (_, _, true) => {
@@ -1992,7 +1998,6 @@ impl Aside {
         // frame, and a sheet the listener scrolled holds its top.
         let kept = self.followed.filter(|_| self.pinned && lines.is_some());
 
-        let touch = ui::touch::touch_layout();
         let sheet = Scroller::new("lyrics", &self.verse_bar)
             .hold_while(!self.pinned || kept.is_some())
             .keep(kept)
@@ -2021,7 +2026,7 @@ impl Aside {
             .px(sheet_padding)
             .pt(over)
             .pb(under)
-            .when(effects() && !touch, |this| {
+            .when(effects(), |this| {
                 let fade = verse * VERSE_FADE;
                 this.fade_edges(fade, fade)
             })
@@ -2035,7 +2040,7 @@ impl Aside {
                     ("verse-sheet", self.verse_take as usize),
                     Animation::new(Motion::Base.span()).with_easing(ui::ease_in_out_cubic),
                     move |this, t| {
-                        this.when(!touch, |this| this.blur(verse * RESOLVE_BLUR * (1. - t)))
+                        this.blur(verse * RESOLVE_BLUR * (1. - t))
                             .opacity(1. - RESOLVE_FADE * (1. - t))
                     },
                 )
@@ -2728,7 +2733,7 @@ pub(crate) fn verse(
         false => 0.,
     };
 
-    let row = div()
+    div()
         .w_full()
         .px(look.size * VERSE_SIDE_PADDING)
         .py(look.size * VERSE_PADDING)
@@ -2752,19 +2757,12 @@ pub(crate) fn verse(
                     selected_romanization(&line.romanized, look.scripts),
                     |this, text| this.child(romanized_lyrics_lane(text, look.lane, theme)),
                 ),
-        );
-    shade_verse(row, haze, look.size * BLUR * haze)
-}
-
-/// Dims inactive lyric rows. Desktop also blurs rows that are far from the active line.
-fn shade_verse<E: Styled + FluentBuilder>(row: E, haze: f32, blur: Pixels) -> E {
-    let touch = ui::touch::touch_layout();
-    let dim = match touch {
-        true => TOUCH_VEIL,
-        false => VEIL,
-    };
-    row.when(haze > 0., |row| row.opacity(1. - dim * haze))
-        .when(!touch && blur > HAZE_LEAST, |row| row.blur(blur))
+        )
+        .when(haze > 0., |this| this.opacity(1. - VEIL * haze))
+        .map(|this| match look.size * BLUR * haze {
+            soft if soft > HAZE_LEAST => this.blur(soft),
+            _ => this,
+        })
 }
 
 /// The verse and lane sizes the sheet sets at `scale`, in the side panel or in Now playing,
@@ -4217,25 +4215,16 @@ fn adrift(
         return row.into_any_element();
     }
     let grid = snapped(shift, window);
-    // A touch screen's pixels are small enough that a row stepping whole device pixels moves as
-    // smoothly, and the rest of a pixel would cost every moving row an offscreen layer.
-    let rest = match ui::touch::touch_layout() {
-        true => px(0.),
-        false => shift - grid,
-    };
-    let row = row.top(grid);
 
     div()
         .w_full()
         .flex()
         .flex_col()
         .items_start()
-        .child(match rest == px(0.) {
-            true => row.into_any_element(),
-            false => row
-                .layer_translate(gpui::point(px(0.), rest))
-                .into_any_element(),
-        })
+        .child(
+            row.top(grid)
+                .layer_translate(gpui::point(px(0.), shift - grid)),
+        )
         .into_any_element()
 }
 

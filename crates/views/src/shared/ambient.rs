@@ -1,10 +1,11 @@
-//! The ambient background fills fullscreen with darkened cover colours so lyrics stay readable.
-//! Desktop draws the colours with the `ui::Waves` shader. Touch layouts draw a gradient.
-//! `Root` paints the field under everything, including the title bar. The field carries the
-//! window opacity so a see-through window stays see-through in fullscreen.
+//! The ambient background: a flowing colour field behind fullscreen, five colours folded into
+//! one another by slow waves in the `ui::Waves` shader, darkened so lyrics stay readable. `Root`
+//! owns the one entity, paints it under everything, title bar included, and paints no
+//! background of its own beneath it. The field stands in for the page and carries the window's
+//! own opacity, so a see-through window stays see-through in fullscreen.
 //!
-//! `ambient` shows or hides the background and enables frosted controls on desktop.
-//! `ambient_motion` decides whether the field drifts.
+//! `ambient` decides whether it is painted at all, and with it whether the fullscreen controls
+//! frost what they float over. `ambient_motion` decides whether the field drifts.
 //!
 //! The colours are the theme's `tint` and `tint_secondary`, which fullscreen samples off the
 //! cover whatever the adaptive theme setting says, resolved through `Theme::accent` rather than
@@ -15,10 +16,7 @@
 use std::time::Instant;
 
 use gpui::prelude::*;
-use gpui::{
-    App, Context, EventEmitter, Hsla, Pixels, Render, Rgba, Task, Window, div, linear_color_stop,
-    linear_gradient, px,
-};
+use gpui::{App, Context, EventEmitter, Hsla, Pixels, Render, Rgba, Task, Window, div, px};
 use state::Sonora;
 use ui::{ActiveTheme as _, CoverPalette, Theme};
 
@@ -42,10 +40,6 @@ const FIELD_SHRINK: f32 = 4.;
 /// second, so a frame moves it by one step and the drift shows no stepping. Each drift frame
 /// redraws all of fullscreen, which is what an integrated GPU pays for.
 const DRIFT_TICKS: u32 = 12;
-/// The gradient's resting angle and the range and duration of one drift cycle on touch layouts.
-const GRADIENT_ANGLE: f32 = 150.;
-const GRADIENT_SWING: f32 = 24.;
-const GRADIENT_PERIOD: f32 = 40.;
 /// How many ticks pass between frames while the colours still wash onto a new cover, which makes
 /// 30 Hz. The wash moves far faster than the drift and steps visibly at the drift's pace.
 const WASH_TICKS: u32 = 4;
@@ -307,18 +301,6 @@ impl Render for Ambient {
             .inset_0()
             .opacity(clarity)
             .map(|this| match self.framed {
-                _ if ui::touch::touch_layout() => {
-                    let [_, highlight, second, shadow, _] = colors;
-                    let angle = GRADIENT_ANGLE
-                        + GRADIENT_SWING
-                            * (elapsed * std::f32::consts::TAU / GRADIENT_PERIOD).sin();
-                    this.bg(linear_gradient(
-                        angle,
-                        linear_color_stop(shaded(highlight), 0.),
-                        linear_color_stop(shaded(blend(shadow, second, 0.25)), 1.),
-                    ))
-                    .when_some(radius, |field, radius| field.rounded(radius))
-                }
                 // A preview is small enough to draw at full size.
                 Some(_) => this.child(waves),
                 None => {
@@ -365,14 +347,10 @@ impl Render for Ambient {
     }
 }
 
-/// Whether the ambient background is on.
+/// Whether the ambient background is on. Fullscreen reads it for the frosted
+/// glass on its controls as well, which only has the field to blur.
 pub(crate) fn shown(cx: &App) -> bool {
     Sonora::global(cx).settings.read(cx).ambient()
-}
-
-/// Whether controls use frosted glass over the ambient background.
-pub(crate) fn frosted(cx: &App) -> bool {
-    shown(cx) && !ui::touch::touch_layout()
 }
 
 /// The radius of the window's own corners, where the chrome rounds them.

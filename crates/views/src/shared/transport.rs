@@ -170,7 +170,7 @@ pub(crate) fn transport(
     touch: bool,
     cx: &App,
 ) -> impl IntoElement {
-    let frosted = big && ambient::frosted(cx);
+    let frosted = big && ambient::shown(cx);
     let target = cx.theme().metrics.touch_target;
     let button = |button: Button| button.when(touch, |button| button.min_hit_size(target));
 

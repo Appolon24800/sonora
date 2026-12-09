@@ -76,10 +76,10 @@ env_logger = "0.11"
 fastrand = "2.5"
 futures = "0.3"
 gethostname = "1.1"
-gpui-mobile = { git = "https://github.com/Appolon24800/gpui-mobile", rev = "1298b8c62b14e305beac6bc2588db7ce28488fbf", default-features = false }
+gpui-mobile = { git = "https://github.com/Appolon24800/gpui-mobile", rev = "bf2b6be4c095e61140af4734310d7afafa158c05", default-features = false }
 fluent-bundle = "0.16"
-gpui = { git = "https://github.com/Appolon24800/gpui", rev = "876d5631cbbae74948fffef44fa1e1ead4c6a57d" }
-gpui_platform = { git = "https://github.com/Appolon24800/gpui", rev = "876d5631cbbae74948fffef44fa1e1ead4c6a57d", features = [
+gpui = { git = "https://github.com/Appolon24800/gpui", rev = "89d4efca61b228ebac3287c9b5c9f05d116279b1" }
+gpui_platform = { git = "https://github.com/Appolon24800/gpui", rev = "89d4efca61b228ebac3287c9b5c9f05d116279b1", features = [
     "font-kit",
     "wayland",
     "x11",

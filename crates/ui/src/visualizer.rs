@@ -202,10 +202,8 @@ impl RenderOnce for Visualizer {
                 this.child(bars(levels.clone(), max, bar_color, ride, corner))
             })
             .when(style.wave(), |this| {
-                this.when(!crate::touch::touch_layout(), |this| {
-                    this.child(glow(levels.clone(), color, corner))
-                })
-                .child(line(levels, color, corner))
+                this.child(glow(levels.clone(), color, corner))
+                    .child(line(levels, color, corner))
             });
 
         visualizer.style().refine(&overrides);
@@ -293,19 +291,13 @@ fn glow(levels: Levels, color: Hsla, corner: Option<Pixels>) -> Div {
 }
 
 fn line(levels: Levels, color: Hsla, corner: Option<Pixels>) -> impl IntoElement {
-    // A touch screen's pixels are fine enough that the antialiased line reads as soft without
-    // it, and the blur would cost the line an offscreen layer on every frame the music moves.
-    let soften = match crate::touch::touch_layout() {
-        true => None,
-        false => Some(px(LINE_BLUR)),
-    };
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| wave(bounds, &levels, color, 1., false, corner, window),
     )
     .absolute()
     .inset_0()
-    .when_some(soften, |this, blur| this.blur(blur))
+    .blur(px(LINE_BLUR))
 }
 
 /// Paints the wave into `bounds`, which is the visualizer's box divided by `shrink` across each
