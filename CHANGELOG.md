@@ -23,6 +23,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Sonora redraws only the part of the window that changed, so lyrics, playback and menus use less power.
 - The Android player draws in about a third of the GPU time, so its lyrics view reaches 120 Hz on a Galaxy S21.
 - On Android, the sidebar and the song on the mini player keep the speed of the finger that lets go of them.
+- On Android, views whose frames ran a little past one refresh, such as lyrics while lines move, draw faster instead of waiting for every other refresh.
 
 ### Fixed
 

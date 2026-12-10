@@ -2915,7 +2915,7 @@ dependencies = [
 [[package]]
 name = "gpui-mobile"
 version = "0.1.0"
-source = "git+https://github.com/Appolon24800/gpui-mobile?rev=1e4e694b444897f8a2e0a5f1696b94cb52de6c9e#1e4e694b444897f8a2e0a5f1696b94cb52de6c9e"
+source = "git+https://github.com/Appolon24800/gpui-mobile?rev=c4e91c1ccd9b8c1a83de22cf61c5501592fc94c8#c4e91c1ccd9b8c1a83de22cf61c5501592fc94c8"
 dependencies = [
  "android-activity",
  "android_logger",
