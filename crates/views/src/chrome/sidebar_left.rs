@@ -2,9 +2,9 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use ui::{
-    ActiveTheme as _, Card, Deck, DraggedPin, Edge, MenuItem, Panel, Picker, Pin, PinKind,
-    Pinnable as _, Popup, SNUG, Scroller, Shield, Side, Spot, Sprung, Text, Vacancy, drop_gap,
-    drop_into, drop_marker,
+    ActiveTheme as _, Card, Deck, DraggedPin, Edge, FLICK, MenuItem, Panel, Picker, Pin, PinKind,
+    Pinnable as _, Popup, SNUG, Scroller, Shield, Side, Spot, Sprung, Text, Trail, Vacancy,
+    drop_gap, drop_into, drop_marker,
 };
 
 use gpui::accesskit::Role;
@@ -88,8 +88,9 @@ const ROW_INSET: Pixels = px(12.);
 /// How far a finger moves before its drag chooses between scrolling the page and pulling the
 /// sidebar.
 const SLOP: Pixels = px(8.);
-/// How fast, in pixels a millisecond, a finger has to travel for its drag to count as a flick.
-const FLICK: f32 = 0.5;
+/// How far a finger has to carry the sidebar before letting go fast counts as a flick. A tap
+/// that slipped moves less.
+const FLICK_FROM: Pixels = px(16.);
 /// The spring the overlaid sidebar slides in and out on.
 const SLIDE: SpringConfig = ui::spring(0.3, 0.);
 /// How near its goal the slide has to be to stop asking for frames.
@@ -97,13 +98,14 @@ const SLIDE_REST: f32 = 0.002;
 
 /// A finger dragging sideways over the page or the overlaid sidebar, as far as the sidebar is
 /// concerned.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Pull {
     x: Pixels,
     y: Pixels,
     /// Whether the drag pulls the sidebar, which it decides once it has left the slop.
     sideways: Option<bool>,
-    since: Option<Instant>,
+    /// Where the finger went, for the speed it lets go at.
+    trail: Trail,
 }
 
 /// Says the overlaid sidebar moved under a finger, so the page gives way with it.
@@ -302,22 +304,20 @@ impl SidebarLeft {
 
     /// Follows a finger dragging sideways. Over the page it can draw the sidebar out, and over
     /// the sidebar it can push it back. The drag chooses once it has left the slop, so a scroll
-    /// up or down the page never moves the sidebar. Let go past halfway, or with a flick, and
-    /// the sidebar settles where the finger was taking it.
+    /// up or down the page never moves the sidebar. A flick carries it on the way the finger was
+    /// going, at the speed the finger let go. Without one it settles past halfway.
     pub fn drag(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.cramped {
             return false;
         }
         let delta = event.delta.pixel_delta(px(1.));
+        let now = Instant::now();
         let open = self.is_open();
         let breadth = (self.breadth() / px(1.)).max(1.);
         // A drag only exists from the moment the finger lands to the moment it lifts. What the
         // page's momentum sends after that belongs to no drag.
         let mut pull = match (self.pull, event.touch_phase) {
-            (None, TouchPhase::Started) => Pull {
-                since: Some(Instant::now()),
-                ..Pull::default()
-            },
+            (None, TouchPhase::Started) => Pull::default(),
             (None, _) => return false,
             (Some(pull), _) => pull,
         };
@@ -326,6 +326,7 @@ impl SidebarLeft {
             TouchPhase::Started => {
                 pull.x += delta.x;
                 pull.y += delta.y;
+                pull.trail.push(now, pull.x / px(1.));
                 false
             }
             TouchPhase::Moved => {
@@ -346,6 +347,7 @@ impl SidebarLeft {
                     self.slide
                         .get_or_insert_with(|| Sprung::at(from))
                         .jump(shown);
+                    pull.trail.push(now, pull.x / px(1.));
                     cx.emit(Pulled);
                 }
                 taken
@@ -355,11 +357,16 @@ impl SidebarLeft {
                 if pull.sideways != Some(true) {
                     return false;
                 }
-                let flick = pull.since.is_some_and(|since| {
-                    pull.x.abs() > SLOP * 2.
-                        && since.elapsed().as_secs_f32() * 1000. < pull.x.abs() / px(1.) / FLICK
-                });
-                self.forced = Some(flick || self.shown() >= 0.5);
+                let speed = pull.trail.speed(now);
+                let target = match pull.x.abs() > FLICK_FROM && speed.abs() >= FLICK {
+                    // The way the finger was going when it let go, which can be the way back.
+                    true => speed > 0.,
+                    false => self.shown() >= 0.5,
+                };
+                self.forced = Some(target);
+                if let Some(slide) = self.slide.as_mut() {
+                    slide.fling(speed / breadth, f32::from(target), SLIDE);
+                }
                 cx.notify();
                 cx.emit(Pulled);
                 return false;

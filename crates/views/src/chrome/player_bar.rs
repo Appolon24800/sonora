@@ -19,7 +19,8 @@ use state::{
     AppSettings, Playback, PlayerBarIsland, PlayerBarLayout, Queue, QueuePosition, SideTab, Sonora,
 };
 use ui::{
-    Artwork, Button, Flight, Pinnable, Popup, Room, Scrollbar, ScrubberState, Springs, Sprung,
+    Artwork, Button, FLICK, Flight, Pinnable, Popup, Room, Scrollbar, ScrubberState, Springs,
+    Sprung, Trail,
 };
 
 use crate::chrome::sessions_button::SessionsButton;
@@ -101,8 +102,9 @@ const SWIPE_SLOP: Pixels = px(8.);
 /// How far towards a side, as a share of the song's room, a drag has to carry the song before
 /// letting go changes it.
 const SWIPE_REACH: f32 = 0.3;
-/// How fast, in pixels a millisecond, a finger has to travel for its drag to count as a flick.
-const SWIPE_FLICK: f32 = 0.55;
+/// How far a finger has to carry the song before letting go fast counts as a flick. A tap that
+/// slipped moves less.
+const SWIPE_FLICK_FROM: Pixels = px(16.);
 /// How far up a finger has to drag the mini player before it opens the player.
 const SWIPE_OPEN: Pixels = px(28.);
 /// The springs a song leaves the mini player on and the next one arrives on.
@@ -128,7 +130,8 @@ struct Swipe {
     y: Pixels,
     /// The way the drag is headed, once it has left the slop.
     way: Option<Way>,
-    since: Option<Instant>,
+    /// Where the finger went, for the speed it lets go at.
+    trail: Trail,
     /// Whether the drag has opened the player, which it does once.
     opened: bool,
 }
@@ -1166,14 +1169,12 @@ impl PlayerBar {
             return;
         }
         let delta = event.delta.pixel_delta(px(1.));
+        let now = Instant::now();
         // A swipe only exists from the moment the finger lands to the moment it lifts. What the
         // page's momentum sends after that belongs to no swipe.
         let mut swipe = match event.touch_phase {
             // Every new touch starts a swipe of its own.
-            TouchPhase::Started => Swipe {
-                since: Some(Instant::now()),
-                ..Swipe::default()
-            },
+            TouchPhase::Started => Swipe::default(),
             TouchPhase::Moved | TouchPhase::Ended => match self.swipe {
                 Some(swipe) => swipe,
                 None => return,
@@ -1188,6 +1189,7 @@ impl PlayerBar {
             TouchPhase::Started => {
                 swipe.x += delta.x;
                 swipe.y += delta.y;
+                swipe.trail.push(now, swipe.x / px(1.));
             }
             TouchPhase::Moved => {
                 swipe.x += delta.x;
@@ -1214,6 +1216,7 @@ impl PlayerBar {
                         let stage = self.stage.get() / px(1.);
                         let eased = x * stage / (stage + x.abs());
                         self.slide.get_or_insert_with(|| Sprung::at(0.)).jump(eased);
+                        swipe.trail.push(now, x);
                     }
                     Some(Way::Up) if !swipe.opened && swipe.y < -SWIPE_OPEN => {
                         swipe.opened = true;
@@ -1228,14 +1231,14 @@ impl PlayerBar {
                     return;
                 };
                 let x = self.slide.as_ref().map_or(0., Sprung::position);
-                let flick = swipe.since.is_some_and(|since| {
-                    swipe.x.abs() > SWIPE_SLOP * 2.
-                        && since.elapsed().as_secs_f32() * 1000.
-                            < swipe.x.abs() / px(1.) / SWIPE_FLICK
-                });
+                let speed = swipe.trail.speed(now);
+                // A flick is fast at the let-go and on its way.
+                let flick = swipe.x.abs() > SWIPE_FLICK_FROM
+                    && speed.abs() >= FLICK
+                    && (speed > 0.) == (swipe.x > Pixels::ZERO);
                 let stage = self.stage.get() / px(1.);
                 if flick || x.abs() >= stage * SWIPE_REACH {
-                    self.skip(way, cx);
+                    self.skip(way, speed, cx);
                 }
                 // The swipe is over, so it is not put back.
                 cx.notify();
@@ -1248,10 +1251,10 @@ impl PlayerBar {
         cx.notify();
     }
 
-    /// Sends the song on its way towards `way`. It goes on off its side on its own, and the change
-    /// follows once it has gone, so that the next one, or the previous one, comes in from the
-    /// other side.
-    fn skip(&mut self, way: Way, cx: &mut Context<Self>) {
+    /// Sends the song on its way towards `way`, keeping the `speed`, in pixels a second, a finger
+    /// let go of it at. It goes on off its side on its own, and the change follows once it has
+    /// gone, so that the next one, or the previous one, comes in from the other side.
+    fn skip(&mut self, way: Way, speed: f32, cx: &mut Context<Self>) {
         if self.leaving.is_some() {
             return;
         }
@@ -1261,7 +1264,16 @@ impl PlayerBar {
         };
         let stage = self.stage.get() / px(1.);
         let slide = self.slide.get_or_insert_with(|| Sprung::at(0.));
-        self.leaving = Some((from, Sprung::at(slide.position())));
+        let mut leaving = Sprung::at(slide.position());
+        leaving.fling(
+            speed,
+            match way {
+                Way::Next => stage,
+                _ => -stage,
+            },
+            SONG_OUT,
+        );
+        self.leaving = Some((from, leaving));
         // The song that comes in waits off the other side.
         slide.jump(match way {
             Way::Next => stage,

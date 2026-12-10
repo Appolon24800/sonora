@@ -22,10 +22,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - On Android, tap the song on the mini player or drag it up to open the player, and drag it left or right to change song. The mini player has no next or fullscreen button.
 - Sonora redraws only the part of the window that changed, so lyrics, playback and menus use less power.
 - The Android player draws in about a third of the GPU time, so its lyrics view reaches 120 Hz on a Galaxy S21.
+- On Android, the sidebar and the song on the mini player keep the speed of the finger that lets go of them.
 
 ### Fixed
 
 - Android dialogs keep their fields reachable when the keyboard opens.
+- On Android, a quick swipe closes the sidebar instead of bringing it back, and a short one changes the song on the mini player.
 
 - Import playlist… opens M3U and M3U8 files again on Windows and Linux, and Playlist from folder… turns a folder of music into a playlist.
 - Android opens the system document picker when you import an equalizer preset, a playlist file or playlist artwork.
