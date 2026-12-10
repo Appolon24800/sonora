@@ -186,7 +186,8 @@ pub(crate) fn transport(
         .child(button(repeat(playback, frosted, cx)))
 }
 
-/// Fits play and next beside the track details in the phone mini-player.
+/// Fits play beside the track details in the phone mini-player. A swipe across the mini-player
+/// changes the song, so it has no button for that.
 pub(crate) fn phone_transport(playback: &Entity<Playback>, cx: &App) -> impl IntoElement {
     let target = cx.theme().metrics.touch_target;
     div()
@@ -194,7 +195,6 @@ pub(crate) fn phone_transport(playback: &Entity<Playback>, cx: &App) -> impl Int
         .flex_none()
         .items_center()
         .child(toggle(playback, false, false, cx).min_hit_size(target))
-        .child(next(playback, false, cx).min_hit_size(target))
 }
 
 pub(crate) fn toggle(playback: &Entity<Playback>, big: bool, frosted: bool, cx: &App) -> Button {

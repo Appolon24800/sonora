@@ -3,26 +3,31 @@ use ui::ActiveTheme as _;
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
-use std::time::Duration;
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, MouseButton, MouseDownEvent, MouseMoveEvent,
-    Pixels, Point, Render, SharedString, Stateful, Task,
+    AnyElement, App, Bounds, Context, DispatchPhase, Entity, EventEmitter, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, ScrollEvent, SharedString, SpringConfig,
+    Stateful, Task, TouchPhase,
 };
-use gpui::{Div, Window, deferred, div, px, rems};
+use gpui::{Div, Window, canvas, deferred, div, px, rems, svg};
 use i18n::t;
 use input::{ShowMembers, ToggleFullscreen, ToggleLyrics, ToggleQueue};
 use state::{
     AppSettings, Playback, PlayerBarIsland, PlayerBarLayout, Queue, QueuePosition, SideTab, Sonora,
 };
-use ui::{Artwork, Button, Flight, Pinnable, Popup, Room, Scrollbar, ScrubberState, Sprung};
+use ui::{
+    Artwork, Button, Flight, Pinnable, Popup, Room, Scrollbar, ScrubberState, Springs, Sprung,
+};
 
 use crate::chrome::sessions_button::SessionsButton;
 use crate::chrome::timeline::{Released, Timeline};
 use crate::chrome::{Chrome, SidebarRight};
 use crate::chrome::{jam, members};
 use crate::shared::menus::ItemMenu;
-use crate::shared::now_playing::track_details;
+use crate::shared::now_playing::{track_details, track_unlinked};
 use crate::shared::pins::Pinned as _;
 use crate::shared::transport::{
     COVER_FLIGHT, CoverAway, CoverRoom, ShellSwap, moved, phone_transport, transport,
@@ -91,6 +96,42 @@ const SEEK_SPRING: Duration = Duration::from_millis(420);
 const SEEK_BOUNCE: f32 = 0.2;
 /// How close to open or shut the seek line's spring has to come to count as landed.
 const SEEK_REST: f32 = 1e-3;
+/// How far a finger moves over the mini player before its drag chooses a way.
+const SWIPE_SLOP: Pixels = px(8.);
+/// How far towards a side, as a share of the song's room, a drag has to carry the song before
+/// letting go changes it.
+const SWIPE_REACH: f32 = 0.3;
+/// How fast, in pixels a millisecond, a finger has to travel for its drag to count as a flick.
+const SWIPE_FLICK: f32 = 0.55;
+/// How far up a finger has to drag the mini player before it opens the player.
+const SWIPE_OPEN: Pixels = px(28.);
+/// The springs a song leaves the mini player on and the next one arrives on.
+const SONG_OUT: SpringConfig = Springs::SWAP_OUT;
+const SONG_IN: SpringConfig = Springs::SWAP_IN;
+const SONG_REST: f32 = 1e-3;
+
+/// Where a finger dragging over the mini player on a touch layout is headed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Next,
+    Previous,
+    /// Up, which opens the player.
+    Up,
+    /// Anywhere else, which moves nothing.
+    Away,
+}
+
+/// A finger dragging over the mini player on a touch layout, from the moment it lands.
+#[derive(Clone, Copy, Default)]
+struct Swipe {
+    x: Pixels,
+    y: Pixels,
+    /// The way the drag is headed, once it has left the slop.
+    way: Option<Way>,
+    since: Option<Instant>,
+    /// Whether the drag has opened the player, which it does once.
+    opened: bool,
+}
 
 /// How the bar draws its volume control.
 #[derive(Clone, Copy)]
@@ -141,6 +182,19 @@ pub(crate) struct PlayerBar {
     span: Option<Pixels>,
     /// Whether the pointer rests on the bar, which holds a floating island where it stands.
     held: bool,
+    /// A finger dragging over the mini player on a touch layout, while it is down.
+    swipe: Option<Swipe>,
+    /// How wide the room the song stands in is, as the mini player last laid it out.
+    stage: Rc<Cell<Pixels>>,
+    /// Where the song's cover and title stand across that room, in pixels from rest. A finger
+    /// carries them, and once a swipe changes the song the next one's come in from the other
+    /// side.
+    slide: Option<Sprung>,
+    /// The song a finished swipe sent on its way, with its own slide.
+    leaving: Option<(music::Track, Sprung)>,
+    /// The change a finished swipe asked for, which happens once the song on its way has gone.
+    /// Changing the song redraws everything, and that stall lands where nothing moves.
+    pending: Option<Way>,
 }
 
 /// Says that the pointer came to rest on the bar or left it. The workspace holds a floating
@@ -204,6 +258,11 @@ impl PlayerBar {
             dwell: None,
             span: None,
             held: false,
+            swipe: None,
+            stage: Rc::default(),
+            slide: None,
+            leaving: None,
+            pending: None,
         }
     }
 
@@ -428,10 +487,14 @@ impl PlayerBar {
             .when(room, |this| this.child(self.details(cx)))
     }
 
-    /// The title and artist block beside the cover.
+    /// The title and artist beside the cover. On a touch layout a tap anywhere on the mini player
+    /// opens the player, so there the title is no link to its album.
     fn details(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.playback.read(cx).shown_track(cx);
-        track_details(shown.as_ref(), &self.playback, false, Self::menu_at, cx)
+        match ui::touch::touch_layout() {
+            true => track_unlinked(shown.as_ref(), &self.playback, Self::menu_at, cx),
+            false => track_details(shown.as_ref(), &self.playback, false, Self::menu_at, cx),
+        }
     }
 
     fn menu_at(&mut self, position: Point<Pixels>, _: &mut Window, cx: &mut Context<Self>) {
@@ -461,10 +524,13 @@ impl PlayerBar {
             .id("now-playing-artwork")
             .relative()
             .when_some(track.and_then(|track| track.pin()), Pinnable::pin)
-            .when_some(
-                track.and_then(|track| track.album_id.clone()),
-                |this, album| this.link(Destination::Album(album.into())),
-            )
+            // On a touch layout a tap on the mini player opens the player, the cover included.
+            .when(!ui::touch::touch_layout(), |this| {
+                this.when_some(
+                    track.and_then(|track| track.album_id.clone()),
+                    |this, album| this.link(Destination::Album(album.into())),
+                )
+            })
             .when_some(album, |this, album| this.aria_label(album))
             .when(track.is_some(), |this| {
                 this.on_mouse_down(
@@ -1090,6 +1156,192 @@ impl PlayerBar {
     }
 }
 
+impl PlayerBar {
+    /// Follows a finger dragging over the mini player on a touch layout. Sideways it carries the
+    /// song towards the next one or the previous one, and up it opens the player. The drag
+    /// chooses once it has left the slop, so it never turns from one into the other.
+    fn swipe(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A song is on its way to the next one, which no new swipe can cut short.
+        if self.pending.is_some() {
+            return;
+        }
+        let delta = event.delta.pixel_delta(px(1.));
+        // A swipe only exists from the moment the finger lands to the moment it lifts. What the
+        // page's momentum sends after that belongs to no swipe.
+        let mut swipe = match event.touch_phase {
+            // Every new touch starts a swipe of its own.
+            TouchPhase::Started => Swipe {
+                since: Some(Instant::now()),
+                ..Swipe::default()
+            },
+            TouchPhase::Moved | TouchPhase::Ended => match self.swipe {
+                Some(swipe) => swipe,
+                None => return,
+            },
+            TouchPhase::Cancelled => {
+                self.swipe = None;
+                return;
+            }
+        };
+        match event.touch_phase {
+            // The first step carries the whole distance the finger has gone so far.
+            TouchPhase::Started => {
+                swipe.x += delta.x;
+                swipe.y += delta.y;
+            }
+            TouchPhase::Moved => {
+                swipe.x += delta.x;
+                swipe.y += delta.y;
+                if swipe.way.is_none() && (swipe.x.abs() > SWIPE_SLOP || swipe.y.abs() > SWIPE_SLOP)
+                {
+                    swipe.way = Some(
+                        match (
+                            swipe.x.abs() > swipe.y.abs(),
+                            swipe.x > Pixels::ZERO,
+                            swipe.y > Pixels::ZERO,
+                        ) {
+                            (true, true, _) => Way::Previous,
+                            (true, false, _) => Way::Next,
+                            (false, _, false) => Way::Up,
+                            (false, _, true) => Way::Away,
+                        },
+                    );
+                }
+                match swipe.way {
+                    Some(Way::Next | Way::Previous) => {
+                        // The song follows the finger, giving less ground the further it goes.
+                        let x = swipe.x / px(1.);
+                        let stage = self.stage.get() / px(1.);
+                        let eased = x * stage / (stage + x.abs());
+                        self.slide.get_or_insert_with(|| Sprung::at(0.)).jump(eased);
+                    }
+                    Some(Way::Up) if !swipe.opened && swipe.y < -SWIPE_OPEN => {
+                        swipe.opened = true;
+                        window.dispatch_action(Box::new(ToggleFullscreen), cx);
+                    }
+                    _ => {}
+                }
+            }
+            TouchPhase::Ended => {
+                self.swipe = None;
+                let Some(way @ (Way::Next | Way::Previous)) = swipe.way else {
+                    return;
+                };
+                let x = self.slide.as_ref().map_or(0., Sprung::position);
+                let flick = swipe.since.is_some_and(|since| {
+                    swipe.x.abs() > SWIPE_SLOP * 2.
+                        && since.elapsed().as_secs_f32() * 1000.
+                            < swipe.x.abs() / px(1.) / SWIPE_FLICK
+                });
+                let stage = self.stage.get() / px(1.);
+                if flick || x.abs() >= stage * SWIPE_REACH {
+                    self.skip(way, cx);
+                }
+                // The swipe is over, so it is not put back.
+                cx.notify();
+                return;
+            }
+            // The system took the touch, which changes nothing.
+            TouchPhase::Cancelled => return,
+        }
+        self.swipe = Some(swipe);
+        cx.notify();
+    }
+
+    /// Sends the song on its way towards `way`. It goes on off its side on its own, and the change
+    /// follows once it has gone, so that the next one, or the previous one, comes in from the
+    /// other side.
+    fn skip(&mut self, way: Way, cx: &mut Context<Self>) {
+        if self.leaving.is_some() {
+            return;
+        }
+        let Some(from) = self.playback.read(cx).shown_track(cx) else {
+            self.slide.get_or_insert_with(|| Sprung::at(0.)).jump(0.);
+            return;
+        };
+        let stage = self.stage.get() / px(1.);
+        let slide = self.slide.get_or_insert_with(|| Sprung::at(0.));
+        self.leaving = Some((from, Sprung::at(slide.position())));
+        // The song that comes in waits off the other side.
+        slide.jump(match way {
+            Way::Next => stage,
+            _ => -stage,
+        });
+        self.pending = Some(way);
+    }
+
+    /// Changes the song a finished swipe asked for.
+    fn arrive(&mut self, way: Way, cx: &mut Context<Self>) {
+        self.playback.update(cx, |playback, cx| match way {
+            Way::Previous => playback.previous(cx),
+            _ => playback.next(cx),
+        });
+    }
+
+    /// The song's cover and title as the mini player shows them, for the song a swipe sent on
+    /// its way. It takes no part in the cover's flight to the player.
+    fn departed(
+        &self,
+        track: &music::Track,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(rems(COVER_GAP))
+            .flex_1()
+            .min_w_0()
+            .child(
+                div()
+                    .flex_none()
+                    .child(Artwork::new(track.cover.clone()).size(Self::cover(window, cx))),
+            )
+            .child(track_unlinked(
+                Some(track),
+                &self.playback,
+                Self::menu_at,
+                cx,
+            ))
+    }
+
+    /// The round mark that says which way the song is going. It comes up with the pull, from
+    /// nothing to whole at the reach that changes the song.
+    fn hint(way: Way, pull: f32, cx: &App) -> impl IntoElement {
+        let theme = *cx.theme();
+        let size = theme.metrics.control;
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.popover)
+                    .shadow_md()
+                    .opacity(pull)
+                    .size(size * (0.7 + 0.3 * pull))
+                    .child(
+                        svg()
+                            .path(icons::path(match way {
+                                Way::Previous => "icons/skip-back.svg",
+                                _ => "icons/skip-forward.svg",
+                            }))
+                            .size(theme.metrics.control_small)
+                            .text_color(theme.foreground),
+                    ),
+            )
+    }
+}
+
 impl Render for PlayerBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
@@ -1124,6 +1376,42 @@ impl Render for PlayerBar {
             // The ground runs on over the foot's room and under a cutout at a side, with the
             // controls clear of both.
             let sides = window.insets().effective();
+            let stage = self.stage.clone();
+            let me = cx.entity().downgrade();
+            let swipe = self.swipe;
+            let slide = self.slide.get_or_insert_with(|| Sprung::at(0.));
+            let x = match swipe.is_some() {
+                // Under a finger the song stands where the finger put it.
+                true => slide.position(),
+                false => slide.follow(0., SONG_IN, SONG_REST, window, cx),
+            };
+            // The song on its way keeps going the way it was sent, and is let go of at the end.
+            let leaving = self.leaving.as_mut().and_then(|(track, slide)| {
+                let target = match slide.position() > 0. {
+                    true => self.stage.get(),
+                    false => -self.stage.get(),
+                };
+                let x = slide.follow(target / px(1.), SONG_OUT, 1., window, cx);
+                (!slide.resting()).then(|| (track.clone(), x))
+            });
+            if leaving.is_none() {
+                self.leaving = None;
+                // The song has gone, so the change follows, out of the draw.
+                if let Some(way) = self.pending.take() {
+                    cx.on_next_frame(window, move |this, _, cx| this.arrive(way, cx));
+                }
+            }
+            // While a finger carries the song sideways, the mark says which way it is going.
+            let carried =
+                swipe.is_some_and(|swipe| matches!(swipe.way, Some(Way::Next | Way::Previous)));
+            let pull = match carried {
+                true => (x.abs() / (self.stage.get() / px(1.)) / SWIPE_REACH).min(1.),
+                false => 0.,
+            };
+            let way = match x > 0. {
+                true => Way::Previous,
+                false => Way::Next,
+            };
             return base
                 .relative()
                 .flex()
@@ -1135,9 +1423,83 @@ impl Render for PlayerBar {
                 .pr(theme.metrics.pad * 2. + sides.right)
                 .items_center()
                 .gap_2()
-                .child(self.now_playing(true, window, cx))
+                // A finger's drag over the bar, caught at the window before anything on the page
+                // can scroll with it. The bar's own box is what it is caught over, since what
+                // stands on the bar moves under the finger.
+                .child(
+                    canvas(
+                        move |bounds, _, _| bounds,
+                        move |bounds: Bounds<Pixels>, _, window, _| {
+                            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                                if phase != DispatchPhase::Capture
+                                    || !bounds.contains(&event.position)
+                                {
+                                    return;
+                                }
+                                me.update(cx, |bar, cx| bar.swipe(event, window, cx)).ok();
+                                cx.stop_propagation();
+                            });
+                        },
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+                .child(
+                    // The room the song stands in, which whatever leaves or arrives stays inside.
+                    // A tap on the song opens the player, so for a screen reader the room is the
+                    // button that does that.
+                    div()
+                        .id("mini-player-open")
+                        .role(Role::Button)
+                        .aria_label(t!("player-fullscreen"))
+                        .cursor_pointer()
+                        .on_click(|_, window, cx| {
+                            window.dispatch_action(Box::new(ToggleFullscreen), cx)
+                        })
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .overflow_hidden()
+                        .child(
+                            canvas(
+                                move |bounds, _, _| stage.set(bounds.size.width),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                        .when_some(leaving, |this, (track, x)| {
+                            this.child(
+                                // Moved by layout rather than in a layer, which would cost
+                                // a pass to encode and one to submit every frame.
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left(px(x))
+                                    .right(px(-x))
+                                    .flex()
+                                    .items_center()
+                                    .child(self.departed(&track, window, cx)),
+                            )
+                        })
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .map(|this| match x == 0. {
+                                    true => this.inset_0(),
+                                    false => this.left(px(x)).right(px(-x)),
+                                })
+                                .flex()
+                                .items_center()
+                                .child(self.now_playing(true, window, cx)),
+                        )
+                        .when(pull > 0., |this| this.child(Self::hint(way, pull, cx))),
+                )
                 .child(phone_transport(&self.playback, cx))
-                .child(self.fullscreen_button(touch, cx))
                 .when_some(context_menu, |this, menu| this.child(menu));
         }
 

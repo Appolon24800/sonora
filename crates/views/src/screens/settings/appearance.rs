@@ -554,18 +554,25 @@ impl SettingsView {
         let picker = Picker::new(ENTRIES, &self.popovers, t!("settings-entries-pick"))
             .width(Picker::REGULAR)
             .sticky()
-            .items(NavEntry::ALL.map(|entry| {
-                let shown = entry_shown(entry, self.settings.read(cx));
+            // Settings stands in the sidebar's account and settings category, so it is not a row
+            // the listener can add here.
+            .items(
+                NavEntry::ALL
+                    .into_iter()
+                    .filter(|entry| *entry != NavEntry::Settings)
+                    .map(|entry| {
+                        let shown = entry_shown(entry, self.settings.read(cx));
 
-                MenuItem::new(entry.id(), i18n::lookup(entry.key(), None))
-                    .selected(shown)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings.update(cx, |settings, cx| {
-                            set_entry_shown(entry, !shown, settings, cx)
-                        });
-                        cx.notify();
-                    }))
-            }));
+                        MenuItem::new(entry.id(), i18n::lookup(entry.key(), None))
+                            .selected(shown)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.settings.update(cx, |settings, cx| {
+                                    set_entry_shown(entry, !shown, settings, cx)
+                                });
+                                cx.notify();
+                            }))
+                    }),
+            );
 
         self.row(
             t!("settings-entries"),

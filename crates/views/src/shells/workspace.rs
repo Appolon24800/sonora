@@ -3,8 +3,8 @@ use std::time::Duration;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyView, App, Context, Corners, Div, Entity, FocusHandle, Pixels, Render, SpringConfig,
-    StyleRefinement, px,
+    AnyView, App, Bounds, Context, Corners, DispatchPhase, Div, Entity, FocusHandle, Pixels,
+    Render, ScrollEvent, SpringConfig, StyleRefinement, canvas, point, px, size,
 };
 use gpui::{Window, deferred, div, linear_color_stop, linear_gradient};
 use input::WORKSPACE_CONTEXT;
@@ -16,8 +16,8 @@ use ui::{
 };
 
 use crate::chrome::{
-    AppNotice, Chrome, Held, PlayerBar, SidebarLeft, SidebarRight, SwipeCue, TitleBarOptions,
-    sheet_frame,
+    AppNotice, Chrome, Held, PlayerBar, Pulled, SidebarLeft, SidebarRight, SwipeCue,
+    TitleBarOptions, Toolbar, sheet_frame,
 };
 use crate::shells::Shell;
 
@@ -53,6 +53,9 @@ pub(crate) struct Workspace {
     /// not, since a cached view that redraws builds every view in it again, and it caches its
     /// own parts instead.
     cached: bool,
+    /// The page's tools, which the title bar holds wherever there is one and a strip of their
+    /// own holds on a touch layout.
+    tools: Option<Entity<Toolbar>>,
     transition: Option<Entrance>,
     focus: FocusHandle,
     left_slide: Slide,
@@ -100,6 +103,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         let sidebar = cx.new(SidebarLeft::new);
+        // The page gives way as the overlaid sidebar moves, under a finger or on its spring.
+        cx.subscribe(&sidebar, |_, _, _: &Pulled, cx| cx.notify())
+            .detach();
         let sidebar_right = cx.new(|cx| SidebarRight::new(queue.clone(), playback.clone(), cx));
         let player_bar = cx.new(|cx| PlayerBar::new(playback.clone(), queue, cx));
         // The island holds still under the pointer and moves on once it leaves.
@@ -118,6 +124,7 @@ impl Workspace {
             content,
             header: None,
             cached: true,
+            tools: None,
             transition: None,
             focus: cx.focus_handle(),
             left_slide: Slide::default(),
@@ -182,7 +189,7 @@ impl Workspace {
     /// Closes the left sidebar while it floats over the page, as the system back action does.
     /// A sidebar that stands beside the content is part of the layout and stays.
     pub fn close_sidebar(&self, cx: &mut Context<Self>) -> bool {
-        match self.sidebar.read(cx).overlays() {
+        match self.sidebar.read(cx).covers() {
             true => self.sidebar.update(cx, |sidebar, cx| sidebar.toggle(cx)),
             false => return false,
         }
@@ -217,6 +224,14 @@ impl Workspace {
         self.header = header;
         self.cached = cached;
         cx.notify();
+    }
+
+    /// Shows the tools of the page now on show, or none where the page has none.
+    pub fn set_tools(&mut self, tools: Option<Entity<Toolbar>>, cx: &mut Context<Self>) {
+        if self.tools != tools {
+            self.tools = tools;
+            cx.notify();
+        }
     }
 
     pub fn reveal_content(&mut self, cx: &mut Context<Self>) -> Duration {
@@ -419,6 +434,12 @@ impl Render for Workspace {
         // A cutout at a side takes the row's edge. The player bar below covers that room with
         // its own ground, as the title bar does above.
         let sides = window.insets().effective();
+        // A touch layout has no title bar. A page's tools stand in a strip of their own there,
+        // and every other page keeps clear of the cutout at the top itself.
+        let tools = ui::touch::touch_layout()
+            .then_some(self.tools.clone())
+            .flatten();
+        let bare = ui::touch::touch_layout() && tools.is_none();
         // The scrim is what fades the outgoing page: it is the page's own colour at
         // full strength, so covering the content with it costs no layout and the
         // content view keeps its cache. A see-through window has no such colour. The
@@ -466,6 +487,21 @@ impl Render for Workspace {
             .min_h_0()
             .key_context(super::shell_context(WORKSPACE_CONTEXT))
             .track_focus(&self.focus)
+            // The page's tools, right where the title bar would hold them.
+            .when_some(tools, |this, tools| {
+                this.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .w_full()
+                        .items_center()
+                        .justify_end()
+                        .pt(sides.top)
+                        .pl(sides.left)
+                        .pr(sides.right)
+                        .child(tools),
+                )
+            })
             .on_action(|_: &SelectNext, window, cx| {
                 if let Some(table) = shown_listing(cx) {
                     table.focus(window, cx);
@@ -539,6 +575,7 @@ impl Render for Workspace {
                     .flex()
                     .flex_1()
                     .min_h_0()
+                    .when(bare, |this| this.pt(sides.top))
                     .pl(sides.left)
                     .pr(sides.right)
                     // Under an opaque window the chrome backs the whole row. A see-through one
@@ -581,11 +618,59 @@ impl Render for Workspace {
                             .when(covered, |this| this.hidden())
                             // A two-finger swipe across the page steps through its history,
                             // as in a browser.
-                            .on_scroll({
-                                let cue = self.swipe_cue.clone();
-                                move |event, window, cx| {
-                                    cue.update(cx, |cue, cx| cue.follow(event, window, cx));
+                            // A touchpad swipe turns the page. On a touch layout the sheet
+                            // catches a finger's drag first, so nothing it passes on turns one.
+                            .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
+                                if !ui::touch::touch_layout() {
+                                    this.swipe_cue
+                                        .update(cx, |cue, cx| cue.follow(event, window, cx));
                                 }
+                            }))
+                            // Over the page, a finger dragging towards the right pulls the
+                            // sidebar out. This catches the drag before a rail under the finger
+                            // can scroll with it, and above the player bar, which has its own.
+                            .when(ui::touch::touch_layout(), |this| {
+                                let sidebar = self.sidebar.downgrade();
+                                this.child(
+                                    canvas(
+                                        move |bounds, _, _| bounds,
+                                        move |bounds: Bounds<Pixels>, _, window, _| {
+                                            // The sheet gives way as the sidebar comes out, so its own box
+                                            // moves past a finger that is dragging it. The
+                                            // page is that box put back where it rests.
+                                            let page = Bounds {
+                                                origin: point(
+                                                    bounds.origin.x - overlay_width,
+                                                    bounds.origin.y,
+                                                ),
+                                                size: size(
+                                                    bounds.size.width + overlay_width,
+                                                    (bounds.size.height - bar_height)
+                                                        .max(Pixels::ZERO),
+                                                ),
+                                            };
+                                            window.on_mouse_event(
+                                                move |event: &ScrollEvent, phase, window, cx| {
+                                                    if phase != DispatchPhase::Capture
+                                                        || !page.contains(&event.position)
+                                                    {
+                                                        return;
+                                                    }
+                                                    let taken = sidebar
+                                                        .update(cx, |sidebar, cx| {
+                                                            sidebar.drag(event, window, cx)
+                                                        })
+                                                        .unwrap_or(false);
+                                                    if taken {
+                                                        cx.stop_propagation();
+                                                    }
+                                                },
+                                            );
+                                        },
+                                    )
+                                    .absolute()
+                                    .size_full(),
+                                )
                             })
                             .child(
                                 div()
@@ -636,9 +721,11 @@ impl Render for Workspace {
                             .child(self.swipe_cue.clone())
                             .child(sheet_frame(corners, edges, cx)),
                     )
-                    .child(sidebar_right)
-                    .when(overlay, |this| this.child(self.sidebar.clone())),
+                    .child(sidebar_right),
             )
+            // Over the row and the tools alike, from the window's top on a touch layout, where
+            // no title bar stands above it.
+            .when(overlay, |this| this.child(self.sidebar.clone()))
             .child(
                 div()
                     .relative()

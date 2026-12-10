@@ -110,7 +110,7 @@ impl Stage {
     fn measure(window: &Window, cx: &App) -> Self {
         let metrics = cx.theme().metrics;
         let edges = window.insets().effective();
-        let title = snapped(metrics.title_bar, window);
+        let title = Chrome::crown(window, cx);
         let origin = point(edges.left, edges.top + title);
         let visible = Chrome::viewport(window);
         // The stage runs down to the screen's edge, over the room the player bar's ground takes

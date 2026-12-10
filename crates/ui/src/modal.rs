@@ -226,7 +226,11 @@ impl RenderOnce for Modal {
         // coordinates and deferred, so a page with chrome floating over it cannot cover the
         // modal or crop it. The scrim dims the title bar with the rest of the window, and the
         // panel centres in the room under the bar.
-        let chrome = snapped(theme.metrics.title_bar, window);
+        // A touch layout has no title bar above the room a dialog centres in.
+        let chrome = match crate::touch::touch_layout() {
+            true => Pixels::ZERO,
+            false => snapped(theme.metrics.title_bar, window),
+        };
         let viewport = window.viewport_size();
         let edges = window.insets().effective();
         let frame = div()

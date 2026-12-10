@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{Context, ElementId, Hsla};
+use gpui::{Context, ElementId, Hsla, SharedString};
 use router::NavEntry;
 use state::AppSettings;
 use ui::Button;
@@ -14,9 +14,19 @@ pub(crate) fn nav_row(
     tint: Hsla,
     accent: Hsla,
 ) -> Button {
+    nav_label(id, i18n::lookup(key, None), tint, accent)
+}
+
+/// A navigation row whose label is its own, for a row that stands for no navigation entry.
+pub(crate) fn nav_label(
+    id: impl Into<ElementId>,
+    label: SharedString,
+    tint: Hsla,
+    accent: Hsla,
+) -> Button {
     Button::new(id)
         .ghost()
-        .label(i18n::lookup(key, None))
+        .label(label)
         .tint(tint)
         .gap_2p5()
         .justify_start()

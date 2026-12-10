@@ -29,6 +29,28 @@ pub(crate) fn track_details<V: 'static>(
     open_menu: OpenMenu<V>,
     cx: &mut Context<V>,
 ) -> gpui::Div {
+    details(track, playback, centered, true, open_menu, cx)
+}
+
+/// [`track_details`] with a title that goes nowhere, for a place where a tap on it means
+/// something else: the phone's mini player opens the player.
+pub(crate) fn track_unlinked<V: 'static>(
+    track: Option<&music::Track>,
+    playback: &Entity<Playback>,
+    open_menu: OpenMenu<V>,
+    cx: &mut Context<V>,
+) -> gpui::Div {
+    details(track, playback, false, false, open_menu, cx)
+}
+
+fn details<V: 'static>(
+    track: Option<&music::Track>,
+    playback: &Entity<Playback>,
+    centered: bool,
+    linked: bool,
+    open_menu: OpenMenu<V>,
+    cx: &mut Context<V>,
+) -> gpui::Div {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let artists = theme.text(ui::Text::Small);
@@ -46,12 +68,12 @@ pub(crate) fn track_details<V: 'static>(
             div()
                 .id("now-playing-track")
                 .when_some(track.pin(), Pinnable::pin)
-                .map(|this| match track.album_id.clone() {
-                    Some(album_id) => this
+                .map(|this| match (linked, track.album_id.clone()) {
+                    (true, Some(album_id)) => this
                         .aria_label(name.clone())
                         .hover(|style| style.underline())
                         .link(Destination::Album(album_id.into())),
-                    None => this.role(Role::Label).aria_value(name.clone()),
+                    _ => this.role(Role::Label).aria_value(name.clone()),
                 })
                 .on_mouse_down(
                     MouseButton::Right,

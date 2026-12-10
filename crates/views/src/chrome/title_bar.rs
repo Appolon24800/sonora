@@ -15,9 +15,10 @@ use ui::{ActiveTheme as _, Badge, Button, Menu, MenuItem, Picker, Popovers, Spin
 
 use crate::chrome::SidebarRight;
 use crate::chrome::downloads::DownloadsButton;
+use crate::shared::accounts;
 use i18n::t;
 use input::Refresh;
-use router::{Destination, Navigation, Screen, SettingsPage, navigate, open_settings};
+use router::{Destination, Navigation, SettingsPage, navigate, open_settings};
 use state::{AppSettings, ProviderInfo, Session, Sonora, Source};
 
 const SYSTEM_ZOOMS: bool = cfg!(target_os = "windows");
@@ -678,13 +679,6 @@ fn dev_badge() -> impl IntoElement {
         .child(Badge::text(text).justify_start().overflow_hidden())
 }
 
-/// Opens the screen chosen as the startup page in Settings, where a newly switched provider lands.
-fn open_startup(cx: &mut App) {
-    let startup = Sonora::global(cx).settings.read(cx).startup().to_owned();
-    let screen = Screen::from_id(&startup).unwrap_or(Screen::Home);
-    navigate(screen.destination(), cx);
-}
-
 /// The window controls Sonora draws. `traffic_light` holds whether the dots are reversed when
 /// they are drawn as traffic lights, and is `None` for the plain controls.
 fn window_controls(leading: bool, traffic_light: Option<bool>) -> AnyElement {
@@ -716,13 +710,7 @@ fn switch_item(
     let session = session.clone();
     MenuItem::new(SharedString::from(format!("account-{slug}")), label)
         .selected(active)
-        .on_click(move |_, _, cx| {
-            let before = session.read(cx).provider_slug();
-            session.update(cx, |session, cx| session.switch(slug, cx));
-            if session.read(cx).provider_slug() != before {
-                open_startup(cx);
-            }
-        })
+        .on_click(move |_, _, cx| accounts::switch(&session, slug, cx))
 }
 
 /// The account menu's offline entry. Picking it with no music folder chosen asks for one first.
@@ -731,16 +719,5 @@ fn offline_item(session: &Entity<Session>, active: bool) -> MenuItem {
     MenuItem::new("account-offline", t!("login-offline-title"))
         .icon(crate::shared::blend::LOCAL_MARK)
         .selected(active)
-        .on_click(move |_, _, cx| {
-            if session.read(cx).local_only() {
-                return;
-            }
-            match session.read(cx).local_paths().is_empty() {
-                true => crate::shared::local::choose_offline_folder(open_startup, cx),
-                false => {
-                    session.update(cx, |session, cx| session.use_local(cx));
-                    open_startup(cx);
-                }
-            }
-        })
+        .on_click(move |_, _, cx| accounts::go_offline(&session, cx))
 }

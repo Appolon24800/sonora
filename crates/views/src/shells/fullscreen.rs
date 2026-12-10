@@ -1152,7 +1152,10 @@ impl FullscreenView {
             .items_center()
             .gap_2()
             .w_full()
-            .child(label("fullscreen-elapsed", clock(elapsed), true))
+            // The elapsed clock hugs the row's start, where the title above it starts too. Its
+            // box is wide enough for a clock that runs past ten minutes, and right-aligned in it
+            // the text of a shorter track stood a digit further in than that title.
+            .child(label("fullscreen-elapsed", clock(elapsed), false))
             .child(
                 div().flex_1().min_w_0().child(
                     Scrubber::new(&self.seek, progress)
@@ -1702,7 +1705,7 @@ impl Render for FullscreenView {
         // The player runs down to the screen's edge, over the system bar or cutout at the foot,
         // and keeps everything that answers the pointer clear of that room.
         let ground = Chrome::foot(window);
-        let stack = theme.metrics.title_bar + rem * (COLUMN_GAP * 2.) + foot + meta;
+        let stack = Chrome::crown(window, cx) + rem * (COLUMN_GAP * 2.) + foot + meta;
         // The dock reserves the cap it clamps itself to while fading, and nothing at all once
         // it is hidden, which is the whole difference between the awake and the resting fit.
         let dock = match (narrow, split) {
@@ -1724,7 +1727,7 @@ impl Render for FullscreenView {
         // that overhangs the top edge loses a strip off the cover itself, which is the whole
         // reason the resting size can never reach further up than the room above the cover.
         let slack = (viewport.height - stack - dock - near).max(Pixels::ZERO);
-        let above = theme.metrics.title_bar + slack / 2. - px(COVER_LAYER_PAD);
+        let above = Chrome::crown(window, cx) + slack / 2. - px(COVER_LAYER_PAD);
         // Below `Room::Wide` the bar keeps its footprint while the controls sleep, so the cover
         // has nothing to grow into.
         let far = match narrow {
@@ -1907,7 +1910,11 @@ impl Render for FullscreenView {
                     true => rem * 2.,
                     false => rem * 1.25,
                 };
-                this.pl(page + edges.left).pr(page + edges.right)
+                // A touch layout has no title bar over the player, so the cutout's room at the
+                // top is the player's own to keep clear.
+                this.when(ui::touch::touch_layout(), |this| this.pt(edges.top))
+                    .pl(page + edges.left)
+                    .pr(page + edges.right)
             })
             .pb(foot + ground)
             .on_click(|event: &ClickEvent, window, cx| {

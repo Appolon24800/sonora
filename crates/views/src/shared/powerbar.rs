@@ -549,7 +549,7 @@ impl Render for Powerbar {
         let fade = shown.clamp(0., 1.);
         let gone = 1. - fade;
 
-        let chrome = snapped(theme.metrics.title_bar, window);
+        let chrome = Chrome::crown(window, cx);
         let edges = window.insets().effective();
         let visible = Chrome::viewport(window);
         let room = (visible.height - chrome).max(Pixels::ZERO);

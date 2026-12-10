@@ -12,11 +12,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Sonora uses its own Android launcher icon and adapts to themed icons.
 - Add the Sonora home-screen widget to see the current track and control playback.
 - Resume the last track from the Android home-screen widget without opening Sonora.
+- The sidebar has an Account and settings category with every stored account, Manage accounts and Settings.
 
 ### Changed
 
 - On Android, adjust volume with the phone's buttons.
 - Android hides the system status bar and shows the compact player in a single row.
+- On Android, pages have no title bar. A drag towards the right over a page opens the sidebar, which slides under the finger, and a page's tools sit at the top right.
+- On Android, tap the song on the mini player or drag it up to open the player, and drag it left or right to change song. The mini player has no next or fullscreen button.
 - Sonora redraws only the part of the window that changed, so lyrics, playback and menus use less power.
 
 ### Fixed
@@ -29,6 +32,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Copy and paste text between Sonora and other Android apps.
 - Android adjusts the player and sidebars to fit around display cutouts and the keyboard.
 - On Android, the title bar and the player bar run to the screen's edges around the camera cutout and the gesture bar.
+- The player's elapsed time starts where the song title does.
 - Android Settings hides controls for the desktop tray, window, updater, audio device picker and Discord.
 - Tap a song once to play it on Android.
 - Android gives library rows and the player controls more room to tap on a phone.

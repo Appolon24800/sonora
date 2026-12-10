@@ -27,7 +27,7 @@ pub(crate) use player_bar::{BarParts, COVER_GAP, Held, PlayerBar, Volume};
 pub(crate) use session::{SessionCode, SessionJoin};
 pub(crate) use sessions_button::SessionsButton;
 pub(crate) use sheet::{SHEET_EDGE, inner_corners, sheet_frame};
-pub(crate) use sidebar_left::SidebarLeft;
+pub(crate) use sidebar_left::{Pulled, SidebarLeft};
 pub(crate) use sidebar_right::SidebarRight;
 pub(crate) use swipe_cue::SwipeCue;
 pub(crate) use theme_invite::ThemeInvite;
@@ -243,6 +243,15 @@ impl Chrome {
                 cx.refresh_windows();
             }
         });
+    }
+
+    /// How much room the title bar takes above the page. A touch layout has none, and the page
+    /// keeps only the cutout's room there, which the workspace and the player pad themselves.
+    pub fn crown(window: &Window, cx: &App) -> Pixels {
+        match ui::touch::touch_layout() {
+            true => Pixels::ZERO,
+            false => ui::snapped(cx.theme().metrics.title_bar, window),
+        }
     }
 
     /// The room along the window's foot that a bar's ground runs on under its controls, so the

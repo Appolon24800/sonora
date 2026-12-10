@@ -750,7 +750,7 @@ impl Render for LoginView {
                     .gap_4()
                     .size_full()
                     .p(theme.metrics.pad)
-                    .pt(theme.metrics.title_bar + edges.top)
+                    .pt(crate::chrome::Chrome::crown(window, cx) + edges.top)
                     .pl(edges.left.max(theme.metrics.pad))
                     .pr(edges.right.max(theme.metrics.pad))
                     .pb(edges.bottom.max(theme.metrics.pad))

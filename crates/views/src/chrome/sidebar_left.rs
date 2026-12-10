@@ -1,51 +1,50 @@
 use std::rc::Rc;
+use std::time::Instant;
 
 use ui::{
-    ActiveTheme as _, Card, Deck, DraggedPin, Edge, Fading as _, MenuItem, Panel, Picker, Pin,
-    PinKind, Pinnable as _, Popup, SNUG, Scroller, Shield, Side, Spot, Text, Vacancy, drop_gap,
+    ActiveTheme as _, Card, Deck, DraggedPin, Edge, MenuItem, Panel, Picker, Pin, PinKind,
+    Pinnable as _, Popup, SNUG, Scroller, Shield, Side, Spot, Sprung, Text, Vacancy, drop_gap,
     drop_into, drop_marker,
 };
 
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, DragMoveEvent, Entity, FontWeight, MouseButton, MouseDownEvent,
-    Pixels, Point, Render, ScrollHandle, SharedString, svg,
+    AnyElement, App, Context, DragMoveEvent, Entity, EventEmitter, FontWeight, MouseButton,
+    MouseDownEvent, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString, SpringConfig,
+    TouchPhase, svg,
 };
 use gpui::{Window, div, px};
 use input::OpenSearch;
 use music::Shape;
 use router::{
-    Destination, LibraryTab, NavEntry, Navigation, NavigationEvent, SettingsPage, navigate,
-    open_settings,
+    Destination, LibraryTab, NavEntry, Navigation, NavigationEvent, navigate, open_settings,
 };
-use state::{AppSettings, Leaving, Library, Origin, PinSort, Pins, Playback, Shelf, Sonora};
+use state::{
+    AppSettings, Leaving, Library, Origin, PinSort, Pins, Playback, Session, Shelf, Sonora,
+};
 
+use crate::shared::accounts;
 use crate::shared::menus::{ItemMenu, item_menu};
-use crate::shared::nav::{entry_shown, nav_icon, nav_row};
+use crate::shared::nav::{entry_shown, nav_icon, nav_label, nav_row};
 use crate::shared::pins::leaving;
 use crate::shared::playlist_editor::{Edit, PlaylistEditor};
+use i18n::t;
 
 /// The one drag list the pinned section keeps, so a pin dropped anywhere in it lands in order.
 const PINS: &str = "sidebar-pins";
 
 /// The sidebar's navigation rows in order: the entry that can hide each, its icon and where it goes.
-/// Recents and then Settings sit right under Search, and the four library rows after them each
-/// open one page of the merged streaming and local library. Settings lives in the account menu of
-/// the title bar and shows here only when added. It opens on the settings page last visited
-/// rather than on the one named here.
-pub(crate) const NAV: [(NavEntry, &str, Destination); 8] = [
+/// Recents sits right under Search, and the four library rows after them each open one page of
+/// the merged streaming and local library. Settings is not among them: it stands in the account
+/// and settings category at the foot of the list, on every layout.
+pub(crate) const NAV: [(NavEntry, &str, Destination); 7] = [
     (NavEntry::Home, "icons/house.svg", Destination::Home),
     (NavEntry::Search, "icons/search.svg", Destination::Search),
     (
         NavEntry::History,
         "icons/rotate-ccw-clock.svg",
         Destination::History,
-    ),
-    (
-        NavEntry::Settings,
-        "icons/settings.svg",
-        Destination::Settings(SettingsPage::Providers),
     ),
     (
         NavEntry::Songs,
@@ -86,6 +85,29 @@ const BAR_INSET: Pixels = px(2.);
 /// The side padding of a navigation row, which the library heading lines up with. It matches
 /// the regular `ui::Button`.
 const ROW_INSET: Pixels = px(12.);
+/// How far a finger moves before its drag chooses between scrolling the page and pulling the
+/// sidebar.
+const SLOP: Pixels = px(8.);
+/// How fast, in pixels a millisecond, a finger has to travel for its drag to count as a flick.
+const FLICK: f32 = 0.5;
+/// The spring the overlaid sidebar slides in and out on.
+const SLIDE: SpringConfig = ui::spring(0.3, 0.);
+/// How near its goal the slide has to be to stop asking for frames.
+const SLIDE_REST: f32 = 0.002;
+
+/// A finger dragging sideways over the page or the overlaid sidebar, as far as the sidebar is
+/// concerned.
+#[derive(Clone, Copy, Default)]
+struct Pull {
+    x: Pixels,
+    y: Pixels,
+    /// Whether the drag pulls the sidebar, which it decides once it has left the slop.
+    sideways: Option<bool>,
+    since: Option<Instant>,
+}
+
+/// Says the overlaid sidebar moved under a finger, so the page gives way with it.
+pub(crate) struct Pulled;
 
 pub(crate) struct SidebarLeft {
     settings: Entity<AppSettings>,
@@ -109,6 +131,11 @@ pub(crate) struct SidebarLeft {
     /// How many times the listener has opened or closed the sidebar. The page springs aside only
     /// when this moves, so an edge drag or a window resize never sets the sidebar sliding.
     slides: usize,
+    /// How far the overlaid sidebar stands out of the window's edge, from hidden at 0 to open at
+    /// 1. It springs there and back, and follows a finger dragging it.
+    slide: Option<Sprung>,
+    /// The finger dragging at the moment, if it started over the page or the sidebar.
+    pull: Option<Pull>,
     pinned_open: bool,
     dropping: bool,
     drop_gap: Option<usize>,
@@ -117,11 +144,14 @@ pub(crate) struct SidebarLeft {
     playback: Entity<Playback>,
     pins: Entity<Pins>,
     library: Entity<Library>,
+    session: Entity<Session>,
     track_menu: ItemMenu,
     context_menu: Option<(Pin, Point<Pixels>)>,
     scrollbar: Entity<ui::Scrollbar>,
     popovers: ui::Popovers,
 }
+
+impl EventEmitter<Pulled> for SidebarLeft {}
 
 impl SidebarLeft {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -129,9 +159,11 @@ impl SidebarLeft {
         let playback = Sonora::global(cx).playback.clone();
         let pins = Sonora::global(cx).pins.clone();
         let library = Sonora::global(cx).library.clone();
+        let session = Sonora::global(cx).session.clone();
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
         cx.observe(&pins, |_, _, cx| cx.notify()).detach();
         cx.observe(&playback, |_, _, cx| cx.notify()).detach();
+        cx.observe(&session, |_, _, cx| cx.notify()).detach();
         let chrome = super::Chrome::entity(cx);
         cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
         let me = cx.entity_id();
@@ -170,6 +202,8 @@ impl SidebarLeft {
             closing: false,
             lingering: false,
             slides: 0,
+            slide: None,
+            pull: None,
             pinned_open,
             dropping: false,
             drop_gap: None,
@@ -177,6 +211,7 @@ impl SidebarLeft {
             playback,
             pins,
             library,
+            session,
             track_menu: ItemMenu::new(playlist_scrollbar, cx),
             context_menu: None,
             scrollbar,
@@ -204,8 +239,25 @@ impl SidebarLeft {
         self.forced.unwrap_or(self.open && !self.cramped)
     }
 
-    pub fn overlays(&self) -> bool {
+    /// Whether the sidebar covers the page and the system's back action should close it.
+    pub fn covers(&self) -> bool {
         self.cramped && self.is_open()
+    }
+
+    /// Whether the sidebar is drawn over the page: open, or on its way there or back.
+    pub fn overlays(&self) -> bool {
+        self.covers() || self.shown() > 0.
+    }
+
+    /// How far the overlaid sidebar stands out of the window's edge, from hidden at 0 to open at 1.
+    fn shown(&self) -> f32 {
+        self.slide.map_or_else(
+            || match self.is_open() {
+                true => 1.,
+                false => 0.,
+            },
+            |slide| slide.position(),
+        )
     }
 
     /// Whether the window has folded a full sidebar onto the rail by itself. An overlaid one
@@ -241,14 +293,89 @@ impl SidebarLeft {
     }
 
     pub fn overlay_width(&self) -> Pixels {
-        match self.overlays() {
-            true => self.breadth(),
+        // The page gives way in step with the sidebar, so the two travel together.
+        match self.cramped {
+            true => self.breadth() * self.shown(),
             false => Pixels::ZERO,
         }
     }
 
+    /// Follows a finger dragging sideways. Over the page it can draw the sidebar out, and over
+    /// the sidebar it can push it back. The drag chooses once it has left the slop, so a scroll
+    /// up or down the page never moves the sidebar. Let go past halfway, or with a flick, and
+    /// the sidebar settles where the finger was taking it.
+    pub fn drag(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.cramped {
+            return false;
+        }
+        let delta = event.delta.pixel_delta(px(1.));
+        let open = self.is_open();
+        let breadth = (self.breadth() / px(1.)).max(1.);
+        // A drag only exists from the moment the finger lands to the moment it lifts. What the
+        // page's momentum sends after that belongs to no drag.
+        let mut pull = match (self.pull, event.touch_phase) {
+            (None, TouchPhase::Started) => Pull {
+                since: Some(Instant::now()),
+                ..Pull::default()
+            },
+            (None, _) => return false,
+            (Some(pull), _) => pull,
+        };
+        let taken = match event.touch_phase {
+            // The first step carries the whole distance the finger has gone so far.
+            TouchPhase::Started => {
+                pull.x += delta.x;
+                pull.y += delta.y;
+                false
+            }
+            TouchPhase::Moved => {
+                pull.x += delta.x;
+                pull.y += delta.y;
+                if pull.sideways.is_none() && (pull.x.abs() > SLOP || pull.y.abs() > SLOP) {
+                    // Out over the page, and back in over the sidebar.
+                    let towards = (pull.x > Pixels::ZERO) != open;
+                    pull.sideways = Some(towards && pull.x.abs() > pull.y.abs());
+                }
+                let taken = pull.sideways == Some(true);
+                if taken {
+                    let from = match open {
+                        true => 1.,
+                        false => 0.,
+                    };
+                    let shown = (from + pull.x / px(1.) / breadth).clamp(0., 1.);
+                    self.slide
+                        .get_or_insert_with(|| Sprung::at(from))
+                        .jump(shown);
+                    cx.emit(Pulled);
+                }
+                taken
+            }
+            TouchPhase::Ended => {
+                self.pull = None;
+                if pull.sideways != Some(true) {
+                    return false;
+                }
+                let flick = pull.since.is_some_and(|since| {
+                    pull.x.abs() > SLOP * 2.
+                        && since.elapsed().as_secs_f32() * 1000. < pull.x.abs() / px(1.) / FLICK
+                });
+                self.forced = Some(flick || self.shown() >= 0.5);
+                cx.notify();
+                cx.emit(Pulled);
+                return false;
+            }
+            // The system took the touch, which leaves the sidebar where the finger left it.
+            TouchPhase::Cancelled => {
+                self.pull = None;
+                false
+            }
+        };
+        self.pull = Some(pull);
+        taken
+    }
+
     fn dismiss(&mut self, cx: &mut Context<Self>) {
-        if !self.overlays() {
+        if !self.covers() {
             return;
         }
         self.forced = Some(false);
@@ -353,8 +480,8 @@ impl SidebarLeft {
                 .filter(|index| entry_shown(NAV[*index].0, self.settings.read(cx)))
                 .collect()
         };
-        let top = shown(0..4, cx);
-        let library = shown(4..NAV.len(), cx);
+        let top = shown(0..3, cx);
+        let library = shown(3..NAV.len(), cx);
         let mut rows = Vec::new();
         if self.folded() {
             for (group, indices) in [top, library]
@@ -369,6 +496,7 @@ impl SidebarLeft {
                     rows.push(self.nav(index, cx));
                 }
             }
+            rows.extend(self.accounts(cx));
             return rows;
         }
         for index in top {
@@ -381,7 +509,151 @@ impl SidebarLeft {
             }
             rows.push(self.gap(cx));
         }
+        rows.extend(self.accounts(cx));
         rows
+    }
+
+    /// The account and settings category: every place the listener can play from, then where
+    /// accounts are managed and the settings themselves. On the rail the accounts are one menu.
+    fn accounts(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = *cx.theme();
+        let accent = theme.sidebar_accent;
+        let muted = theme.muted_foreground;
+        let in_settings = self.trail.read(cx).current().in_settings();
+        let lit = |on: bool| match on {
+            true => theme.foreground,
+            false => muted,
+        };
+        let session = self.session.read(cx);
+        let stored = accounts::accounts(session);
+        let offline = accounts::offline(session);
+        if self.folded() {
+            let mut rows = vec![self.divider(cx)];
+            if !stored.is_empty() || offline.is_some() {
+                rows.push(
+                    Picker::icon(
+                        "sidebar-account",
+                        &self.popovers,
+                        "icons/circle-user-round.svg",
+                    )
+                    .tooltip("tool-account")
+                    .name(t!("tool-account"))
+                    .width(Picker::REGULAR)
+                    .items(self.account_items(&stored, offline, in_settings))
+                    .into_any_element(),
+                );
+            }
+            rows.push(
+                nav_icon(
+                    "nav-settings",
+                    "nav-settings",
+                    "icons/settings.svg",
+                    lit(in_settings),
+                    accent,
+                )
+                .lit(in_settings, accent)
+                .when(in_settings, |button| button.aria_selected(true))
+                .on_click(|_, _, cx| open_settings(cx))
+                .into_any_element(),
+            );
+            return rows;
+        }
+        let mut rows = vec![self.section("sidebar-account", cx)];
+        for account in stored {
+            let active = account.active;
+            let slug = account.slug;
+            rows.push(
+                nav_label(
+                    SharedString::from(format!("sidebar-account-{slug}")),
+                    account.label,
+                    lit(active),
+                    accent,
+                )
+                .icon(account.icon)
+                .lit(active, accent)
+                .when(active, |button| button.aria_selected(true))
+                .on_click(
+                    cx.listener(move |this, _, _, cx| accounts::switch(&this.session, slug, cx)),
+                )
+                .into_any_element(),
+            );
+        }
+        if let Some(active) = offline {
+            rows.push(
+                nav_label(
+                    "sidebar-account-offline",
+                    t!("login-offline-title"),
+                    lit(active),
+                    accent,
+                )
+                .icon(crate::shared::blend::LOCAL_MARK)
+                .lit(active, accent)
+                .when(active, |button| button.aria_selected(true))
+                .on_click(cx.listener(|this, _, _, cx| accounts::go_offline(&this.session, cx)))
+                .into_any_element(),
+            );
+        }
+        rows.push(
+            nav_row("sidebar-manage-accounts", "account-manage", muted, accent)
+                .icon("icons/user-round.svg")
+                .on_click(|_, _, cx| accounts::manage(cx))
+                .into_any_element(),
+        );
+        rows.push(
+            nav_row("nav-settings", "nav-settings", lit(in_settings), accent)
+                .icon("icons/settings.svg")
+                .lit(in_settings, accent)
+                .when(in_settings, |button| button.aria_selected(true))
+                .on_click(|_, _, cx| open_settings(cx))
+                .into_any_element(),
+        );
+        rows.push(self.gap(cx));
+        rows
+    }
+
+    /// The rail's account menu: the same rows as the category, flat, then the two settings pages.
+    fn account_items(
+        &self,
+        stored: &[accounts::Account],
+        offline: Option<bool>,
+        in_settings: bool,
+    ) -> Vec<MenuItem> {
+        let mut items: Vec<MenuItem> = stored
+            .iter()
+            .map(|account| {
+                let session = self.session.clone();
+                let slug = account.slug;
+                MenuItem::new(
+                    SharedString::from(format!("sidebar-account-{slug}")),
+                    account.label.clone(),
+                )
+                .icon(account.icon)
+                .selected(account.active)
+                .on_click(move |_, _, cx| accounts::switch(&session, slug, cx))
+            })
+            .collect();
+        if let Some(active) = offline {
+            let session = self.session.clone();
+            items.push(
+                MenuItem::new("sidebar-account-offline", t!("login-offline-title"))
+                    .icon(crate::shared::blend::LOCAL_MARK)
+                    .selected(active)
+                    .on_click(move |_, _, cx| accounts::go_offline(&session, cx)),
+            );
+        }
+        items.push(MenuItem::separator("sidebar-account-pages"));
+        items.push(
+            MenuItem::new("sidebar-manage-accounts", t!("account-manage"))
+                .icon("icons/user-round.svg")
+                .on_click(|_, _, cx| accounts::manage(cx)),
+        );
+        items.push(
+            MenuItem::new("nav-settings", t!("nav-settings"))
+                .icon("icons/settings.svg")
+                .selected(in_settings)
+                .on_click(|_, _, cx| open_settings(cx)),
+        );
+        items
     }
 
     /// A heading over a group of entries, set like a settings group's heading. It starts where
@@ -750,13 +1022,10 @@ impl SidebarLeft {
 
         row.lit(active, accent)
             .when(active, |button| button.aria_selected(true))
-            .on_click(
-                move |_, window, cx| match (entry, destination.in_settings()) {
-                    (NavEntry::Search, _) => window.dispatch_action(Box::new(OpenSearch), cx),
-                    (_, true) => open_settings(cx),
-                    (_, false) => navigate(destination.clone(), cx),
-                },
-            )
+            .on_click(move |_, window, cx| match entry {
+                NavEntry::Search => window.dispatch_action(Box::new(OpenSearch), cx),
+                _ => navigate(destination.clone(), cx),
+            })
             .into_any_element()
     }
 
@@ -843,7 +1112,33 @@ impl Render for SidebarLeft {
         rows.extend(self.pins(window, cx));
 
         let overlaid = self.overlays();
+        let open = self.covers();
         let rail = self.folded();
+        // With no title bar over the sidebar, its first row keeps clear of the cutout itself.
+        let cutout = match ui::touch::touch_layout() {
+            true => window.insets().effective().top,
+            false => Pixels::ZERO,
+        };
+        let shown = match self.pull.is_some() {
+            // Under a finger the slide goes where the finger put it and nowhere else.
+            true => self.shown(),
+            false => {
+                let slide = self.slide.get_or_insert_with(|| match open {
+                    true => Sprung::at(1.),
+                    false => Sprung::at(0.),
+                });
+                slide.follow(
+                    match open {
+                        true => 1.,
+                        false => 0.,
+                    },
+                    SLIDE,
+                    SLIDE_REST,
+                    window,
+                    cx,
+                )
+            }
+        };
         // The rail is too narrow to give the bar a strip of its own, so there it only marks
         // where the rows are while they scroll.
         self.scrollbar
@@ -932,8 +1227,9 @@ impl Render for SidebarLeft {
                                     .flex_col()
                                     .gap_1()
                                     .w_full()
-                                    // The first row keeps a little clear of the title bar.
-                                    .pt(theme.metrics.pad)
+                                    // The first row keeps a little clear of the title bar,
+                                    // and of the cutout where no title bar stands over it.
+                                    .pt(theme.metrics.pad.max(cutout))
                                     .pb_3()
                                     .map(|column| match rail {
                                         true => column.px(window.rem_size() * RAIL_INSET),
@@ -970,13 +1266,18 @@ impl Render for SidebarLeft {
                         // The page dims under the floating sidebar, as it does under a dialog,
                         // so the half of it left showing reads as covered rather than cut off.
                         .bg(theme.overlay)
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _: &MouseDownEvent, _, cx| this.dismiss(cx)),
-                        )
-                        .fading("sidebar-shield-in"),
+                        // While the sidebar slides away it still covers the page, but no
+                        // longer answers it.
+                        .opacity(shown.min(1.))
+                        .when(open, |shield| {
+                            shield.on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _: &MouseDownEvent, _, cx| this.dismiss(cx)),
+                            )
+                        }),
                 )
-                .child(panel)
+                // The sidebar slides out of the window's edge, under a finger or on its spring.
+                .child(panel.left(self.breadth() * (shown - 1.)))
                 .into_any_element(),
         }
     }

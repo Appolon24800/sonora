@@ -59,6 +59,7 @@ nav-home = Home
 nav-search = Search
 nav-library = Your Library
 sidebar-library = Library
+sidebar-account = Account and settings
 nav-settings = Settings
 account-manage = Manage accounts
 account-label-numbered = { $label } ({ $number })

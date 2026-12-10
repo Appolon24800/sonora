@@ -2,10 +2,11 @@
 
 Updated 2026-12-10.
 
-The Galaxy S21 has the optimized ARM64 Sonora Benchmark. The title bar and the player bar reach
-the screen's edges around the camera cutout and the gesture bar, checked on the phone in both
-orientations and with the keyboard open. The original Sonora
-title bar is restored. The phone mini-player remains one row, with 16 dp of
+The Galaxy S21 has the optimized ARM64 Sonora Benchmark. The player bar reaches the screen's
+edges around the camera cutout and the gesture bar, checked on the phone in both orientations
+and with the keyboard open. On a touch layout there is no title bar: a drag towards the right
+opens the sidebar, a tap or a drag up on the mini player opens the player, and a drag sideways
+changes the song, all checked on the phone. The phone mini-player remains one row, with 16 dp of
 horizontal padding on the S21. Verified both changes on the phone. The Navidrome
 endpoint responds, but the device snapshot helper could not fill Sonora's login
 form.
@@ -35,6 +36,15 @@ form.
   ([evidence](evidence/2026-12-09-edge-to-edge-bars/README.md)). The title bar hides Sonora's
   window controls when `host::capabilities().window_controls` is false. Contract entries under
   "Needed by application" in [PLATFORM-CONTRACT.md](PLATFORM-CONTRACT.md).
+- A touch layout has no title bar. A drag towards the right over a page pulls the sidebar out,
+  which slides on a spring and settles open past halfway or on a flick. A page's tools stand in
+  a strip at the top right. The mini player opens on a tap on the song or a drag up, and a drag
+  left or right sends the song off that side before the song changes and the next or previous
+  one comes in from the other side. Every layout has an Account and settings category in the
+  sidebar, and `Chrome::crown` says how much room the title bar takes where there is one
+  ([evidence](evidence/2026-12-10-touch-navigation/README.md)). On the S21 the song change and
+  the drawer's slide have a median frame gap of 8 ms. The drawer under a finger, and the
+  player's open and close, do not hold 120 fps.
 - `1c83dfa9` and `4e98581d` make system back work: the Kotlin entry point links in every build
   variant, and back closes what the page closes, a covering sidebar, a menu or a form, then steps
   through history, and moves the task to the background at the root.
@@ -82,7 +92,7 @@ form.
 ## Next
 
 1. Verify the phone touch targets on API 35. Choose compact rows, try the outer edges of
-   the transport and fullscreen buttons, open the player tabs, and check the title bar.
+   the transport and fullscreen buttons, open the player tabs.
 2. Verify `58b948fe` in the API 35 APK. Resume a saved fixture queue from the widget after
    process death, confirm the media session plays without a Sonora Activity and then open
    the app while it is playing.

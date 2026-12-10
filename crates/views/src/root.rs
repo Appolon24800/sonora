@@ -1141,6 +1141,7 @@ impl Root {
         self.toolbar = toolbar;
 
         self.shells.workspace.update(cx, |workspace, cx| {
+            workspace.set_tools(self.toolbar.clone(), cx);
             workspace.set_content(content, header, cached, cx)
         });
         cx.notify();
@@ -1504,7 +1505,9 @@ impl Render for Root {
         // The shell on its way out keeps the theme it wore, so a light workspace stays light
         // under the dark fullscreen coming in and the dark player stays dark over the workspace.
         let parted = self.parted.unwrap_or(theme);
-        let bar = ui::snapped(theme.metrics.title_bar, window);
+        // A touch layout has no title bar. The sidebar opens from a swipe, the system goes back,
+        // account and settings sit in the sidebar, and a page's tools stand in the workspace.
+        let bar = Chrome::crown(window, cx);
         // While fullscreen opens, the workspace it leaves stays whole under the title bar and the
         // player's ground fades in over it. gpui fades each primitive on its own rather than a
         // subtree as one, so fading the workspace out instead would keep its stacked panels
@@ -1527,10 +1530,12 @@ impl Render for Root {
                     &parted,
                     bar + edges.top,
                     radius,
-                    Some(match parted.transparent {
-                        true => Ground::Bar,
-                        false => Ground::Page,
-                    }),
+                    match (parted.transparent, bar > Pixels::ZERO) {
+                        (true, true) => Some(Ground::Bar),
+                        (false, _) => Some(Ground::Page),
+                        // With no title bar to turn clear, nothing up there is chrome's to paint.
+                        (true, false) => None,
+                    },
                     div()
                         .flex()
                         .flex_col()
@@ -1726,25 +1731,27 @@ impl Render for Root {
             })
             // The bar only changes when it is told to, so a frame drawn for the lyrics or the
             // progress bar replays it rather than building it again.
-            .child(
-                div()
-                    .w_full()
-                    .flex_none()
-                    // A see-through workspace's bar paints its own ground, so it fades in with
-                    // the rest of the workspace rather than standing whole under the player
-                    // leaving.
-                    .when(hidden > 0. && grounded, |this| {
-                        this.opacity(stacked(hidden, parted.background.a))
-                    })
-                    .child(
-                        self.title_bar.clone().cached(
-                            StyleRefinement::default()
-                                .w_full()
-                                .h(bar + edges.top)
-                                .flex_none(),
+            .when(bar > Pixels::ZERO, |this| {
+                this.child(
+                    div()
+                        .w_full()
+                        .flex_none()
+                        // A see-through workspace's bar paints its own ground, so it fades in
+                        // with the rest of the workspace rather than standing whole under the
+                        // player leaving.
+                        .when(hidden > 0. && grounded, |this| {
+                            this.opacity(stacked(hidden, parted.background.a))
+                        })
+                        .child(
+                            self.title_bar.clone().cached(
+                                StyleRefinement::default()
+                                    .w_full()
+                                    .h(bar + edges.top)
+                                    .flex_none(),
+                            ),
                         ),
-                    ),
-            )
+                )
+            })
             .when(!show_sign_in, |this| this.child(shell));
         // A closed menu or dialog fades out here, over everything else in the window.
         let root = root.child(ui::lingers());
