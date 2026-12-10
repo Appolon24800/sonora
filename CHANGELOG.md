@@ -21,6 +21,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - On Android, pages have no title bar. A drag towards the right over a page opens the sidebar, which slides under the finger, and a page's tools sit at the top right.
 - On Android, tap the song on the mini player or drag it up to open the player, and drag it left or right to change song. The mini player has no next or fullscreen button.
 - Sonora redraws only the part of the window that changed, so lyrics, playback and menus use less power.
+- The Android player draws in about a third of the GPU time, so its lyrics view reaches 120 Hz on a Galaxy S21.
 
 ### Fixed
 

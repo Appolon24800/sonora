@@ -43,8 +43,15 @@ form.
   one comes in from the other side. Every layout has an Account and settings category in the
   sidebar, and `Chrome::crown` says how much room the title bar takes where there is one
   ([evidence](evidence/2026-12-10-touch-navigation/README.md)). On the S21 the song change and
-  the drawer's slide have a median frame gap of 8 ms. The drawer under a finger, and the
-  player's open and close, do not hold 120 fps.
+  the drawer's slide have a median frame gap of 8 ms. The drawer under a finger does not hold
+  120 fps.
+- The player draws in about a third of the GPU work it did and keeps every pixel. Fragment
+  shaders read their record once per vertex, each layer composite runs the shader for its own
+  case, a frame-level layer that does not blur is kept while what it drew is unchanged, and the
+  visualizer's box stands only as tall as its wave. On the S21 the lyrics view holds 120 Hz while
+  its lines are still and the artwork view holds it in a quiet passage
+  ([evidence](evidence/2026-12-10-player-gpu-time/README.md)). gpui `perf/frame-reuse` is at
+  `b989394` and gpui-mobile `sonora/fullscreen-renderer` at `1e4e694`.
 - `1c83dfa9` and `4e98581d` make system back work: the Kotlin entry point links in every build
   variant, and back closes what the page closes, a covering sidebar, a menu or a form, then steps
   through history, and moves the task to the background at the root.
@@ -114,6 +121,10 @@ form.
    for downloads, while the saved queue is adopted from the signed-in path.
 10. Seal provider credentials with the Android Keystore. The vault key already uses it, while
     provider sign-ins still use the app's private account files.
+11. Bring the rest of the player to 120 fps on the S21 at its held GPU clock: the artwork view in
+    a loud passage, opening and closing the player, and the frames that move the lyrics to the
+    next verse. Each takes more than one refresh of GPU and CPU time
+    ([where it goes](evidence/2026-12-10-player-gpu-time/README.md#what-the-remaining-time-is)).
 
 ## Blockers
 
@@ -141,6 +152,8 @@ form.
 
 ## Unverified
 
+- The player's frame times on the Pixel 10a, which was not attached. The S21 figures are in
+  [the GPU time evidence](evidence/2026-12-10-player-gpu-time/README.md).
 - The updated gpui-mobile host waits for each surface release and uses the new density after
   recreation. The minimal example's host Activity can now find its native library. Verify a fresh
   host launch, then repeat recreation, cold-start and frame pacing checks after Sonora updates

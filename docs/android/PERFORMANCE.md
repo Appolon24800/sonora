@@ -137,3 +137,27 @@ timestamps on a phone. To exclude older frames, take a dump immediately before
 the interaction and use its last presented timestamp plus one as `--start-ns`.
 SurfaceFlinger counts buffers shown by the compositor. The count excludes a GPUI
 tick that produced no buffer and provides no breakdown of layout or GPU work.
+
+## GPU time and the phone's clock
+
+A `G` line in the frame statistics is the GPU's time on one frame, from a timestamp
+before its first command to one after its last. The GPU changes clock with the load.
+The Galaxy S21 runs at 840 MHz for a moment after a touch and at 443 MHz while a view
+keeps animating. Record the clock next to the capture and compare runs as the work they
+come to at the top clock, `ms × MHz / 840`:
+
+```sh
+adb -s "$device" shell 'while true; do echo "$(date +%s%3N) $(cat /sys/class/kgsl/kgsl-3d0/devfreq/cur_freq)"; sleep 0.1; done' > gpufreq.txt
+```
+
+A frame is shown on the next refresh only if the CPU and the GPU hand it over within one
+refresh. The CPU prepares the frame first, about 4 ms in the player, and the GPU starts
+when the app submits it. At 120 Hz that leaves the GPU about 4 ms at the held clock. A
+view that takes longer lands on every other refresh, at 60 Hz.
+
+To find what a frame spends its GPU time on, draw the same window with one primitive
+left out and compare, or write a timestamp at the start of each render pass. On Adreno a
+timestamp inside a pass makes the GPU flush, so a run with them is slower than the run it
+measures and its pass times are an upper bound. Check a renderer change that should keep
+the picture against the build before it on a paused screen, where nothing else moves.
+[Method and results](evidence/2026-12-10-player-gpu-time/README.md)
