@@ -37,21 +37,26 @@ form.
   window controls when `host::capabilities().window_controls` is false. Contract entries under
   "Needed by application" in [PLATFORM-CONTRACT.md](PLATFORM-CONTRACT.md).
 - A touch layout has no title bar. A drag towards the right over a page pulls the sidebar out,
-  which slides on a spring and settles open past halfway or on a flick. A page's tools stand in
+  which slides on a spring, settles the way a flick goes and otherwise past halfway, and keeps
+  the speed of the finger. A flick on the open sidebar closes it
+  ([evidence](evidence/2026-12-10-flick-gestures/README.md)). A page's tools stand in
   a strip at the top right. The mini player opens on a tap on the song or a drag up, and a drag
   left or right sends the song off that side before the song changes and the next or previous
   one comes in from the other side. Every layout has an Account and settings category in the
   sidebar, and `Chrome::crown` says how much room the title bar takes where there is one
   ([evidence](evidence/2026-12-10-touch-navigation/README.md)). On the S21 the song change and
-  the drawer's slide have a median frame gap of 8 ms. The drawer under a finger does not hold
-  120 fps.
+  the drawer's slide have a median frame gap of 8 ms. Home under a finger draws 95 to 97 frames
+  a second, with a 95th percentile gap of 14 to 17 ms, so it does not hold 120 fps.
 - The player draws in about a third of the GPU work it did and keeps every pixel. Fragment
   shaders read their record once per vertex, each layer composite runs the shader for its own
   case, a frame-level layer that does not blur is kept while what it drew is unchanged, and the
   visualizer's box stands only as tall as its wave. On the S21 the lyrics view holds 120 Hz while
   its lines are still and the artwork view holds it in a quiet passage
   ([evidence](evidence/2026-12-10-player-gpu-time/README.md)). gpui `perf/frame-reuse` is at
-  `b989394` and gpui-mobile `sonora/fullscreen-renderer` at `1e4e694`.
+  `b989394` and gpui-mobile `sonora/fullscreen-renderer` at `c4e91c1`. The host paces frames
+  by the refresh interval its vsync thread measures, so a frame between one and two refreshes
+  long no longer waits for every other vsync
+  ([evidence](evidence/2026-12-10-flick-gestures/README.md)).
 - `1c83dfa9` and `4e98581d` make system back work: the Kotlin entry point links in every build
   variant, and back closes what the page closes, a covering sidebar, a menu or a form, then steps
   through history, and moves the task to the background at the root.

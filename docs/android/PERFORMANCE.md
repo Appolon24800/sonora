@@ -121,6 +121,11 @@ trial. Run at least five launches with each APK and report each value and the me
 - **Scrolling.** Open a long Sonora list, wait for the rows to load, and scroll it
   through the device tool. Capture each gesture window with its direction, duration
   and start position. Report the presented frames, mean FPS and p95 frame interval.
+  A finger is only as fast as the touches it gets: `agent-device gesture pan`
+  injects about 60 samples a second and holds what a drag draws to 60 frames a
+  second, so measure a drag with `adb shell input swipe`, which gave about 120 a
+  second on the Galaxy S21. Start measuring 12 s or more after a relaunch, because
+  right after an install the phone hands input over late.
 - **Player animation.** Open and close the fullscreen player. Save each transition
   as its own sample. Record the screen and playback state before the gesture and
   report the same frame metrics.
