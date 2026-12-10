@@ -869,6 +869,129 @@ impl Sprung {
         }
         self.state.position
     }
+
+    /// Keeps the speed something was let go at for the run [`Self::follow`] makes towards `target`
+    /// on `config`, so a thing a finger threw does not stop and set off again. `velocity` is in
+    /// units a second, signed towards greater positions, and counts for nothing when it points
+    /// away from `target`. A spring without bounce keeps its word: the speed is cut to what
+    /// reaches `target` without passing it. One with bounce swings out a little further for it.
+    /// Call it once, where the finger lifts.
+    pub fn fling(&mut self, velocity: f32, target: f32, config: SpringConfig) {
+        let gap = target - self.state.position;
+        let (frequency, damping) = config.canonical();
+        // A critically damped spring reaches its target without passing it only while its speed
+        // is at most the gap times the spring's natural frequency. An overdamped one takes more.
+        let room = gap.abs()
+            * frequency
+            * match damping > 1. {
+                true => damping + (damping * damping - 1.).sqrt(),
+                false => 1.,
+            };
+        self.state.velocity = match velocity * gap > 0. {
+            true => velocity.clamp(-room, room),
+            false => 0.,
+        };
+    }
+}
+
+/// How far back the speed a finger lets go at is read, so it is the end of its gesture and not
+/// its start.
+const RELEASE_WINDOW: Duration = Duration::from_millis(100);
+/// A finger that stayed still this long before it lifts had stopped, so how it moved before no
+/// longer counts. The platform's own trackers take 40 ms from the touch's time. A trail is read
+/// when the input is handled, which a long frame can delay by more than that.
+const RELEASE_STOP: Duration = Duration::from_millis(60);
+/// Readings this close together arrived behind the same frame, under one clock reading.
+const RELEASE_TOGETHER: Duration = Duration::from_millis(1);
+/// The least time a speed is read over. A drag whole within it arrived behind a single frame,
+/// which only a flick does.
+const RELEASE_LEAST: Duration = Duration::from_millis(8);
+/// The readings a trail keeps, more than its window holds at any frame rate.
+const RELEASE_SAMPLES: usize = 16;
+
+/// How fast, in pixels a second, a finger has to let go of a drag for it to count as a flick.
+/// Below it, what it dragged settles by where it was left.
+pub const FLICK: f32 = 250.;
+
+/// Where a finger went along one axis while it dragged something, kept for the speed it let go
+/// at. Feed it the position at every step of the drag and ask [`Self::speed`] where the finger
+/// lifts. The speed comes from when the input was handled, not from the touch's own clock, which
+/// no scroll event carries.
+#[derive(Clone, Copy, Debug)]
+pub struct Trail {
+    /// When the finger stood at each position, the oldest first, as many as `kept` hold.
+    readings: [Reading; RELEASE_SAMPLES],
+    kept: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Reading {
+    when: Instant,
+    position: f32,
+}
+
+impl Default for Trail {
+    fn default() -> Self {
+        Self {
+            readings: [Reading {
+                when: Instant::now(),
+                position: 0.,
+            }; RELEASE_SAMPLES],
+            kept: 0,
+        }
+    }
+}
+
+impl Trail {
+    /// Records that the finger stood at `position` at `now`.
+    pub fn push(&mut self, now: Instant, position: f32) {
+        // Input queued behind a frame arrives at once under one clock reading. Only its last
+        // step says where the finger is, so it takes the place of the others. The first reading
+        // stays, as the place the finger set out from.
+        if let Some(last) = self.readings[..self.kept].last_mut()
+            && self.kept > 1
+            && now.saturating_duration_since(last.when) < RELEASE_TOGETHER
+        {
+            last.when = now;
+            last.position = position;
+            return;
+        }
+        if self.kept == RELEASE_SAMPLES {
+            self.readings.copy_within(1..RELEASE_SAMPLES, 0);
+            self.kept -= 1;
+        }
+        self.readings[self.kept] = Reading {
+            when: now,
+            position,
+        };
+        self.kept += 1;
+    }
+
+    /// How fast the finger moved at its last reading before `now`, in units a second and signed
+    /// towards greater positions. It is read over the last 100 ms, or over the whole drag when
+    /// that is shorter. A finger still for 60 ms before `now` lets go at rest, as does one that
+    /// left no second reading.
+    pub fn speed(&self, now: Instant) -> f32 {
+        let readings = &self.readings[..self.kept];
+        let Some(newest) = readings.last() else {
+            return 0.;
+        };
+        if now.saturating_duration_since(newest.when) > RELEASE_STOP {
+            return 0.;
+        }
+        let old = readings
+            .iter()
+            .rev()
+            .find(|reading| newest.when.saturating_duration_since(reading.when) >= RELEASE_WINDOW)
+            .unwrap_or(&readings[0]);
+        let span = newest.when.saturating_duration_since(old.when);
+        match span < RELEASE_LEAST {
+            // The whole drag came in behind one frame, which only a flick does, so it is read as
+            // one: as fast as if it had taken the least time.
+            true => (newest.position - readings[0].position) / RELEASE_LEAST.as_secs_f32(),
+            false => (newest.position - old.position) / span.as_secs_f32(),
+        }
+    }
 }
 
 /// Whether a pressable element is held down, and the scale it shrinks on.
