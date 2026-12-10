@@ -31,6 +31,7 @@ Pixel 10a was not attached.
 | Drag right on the mini player | The song leaves right under the skip-back mark, and the previous song comes in from the left. |
 | Songs, Albums, an album page | Their tools stand at the top right. [Tools](tools.jpg) Home has none, also after going back from the album. |
 | Landscape | No title bar, tools at the top right, and the bar keeps its wide layout. |
+| Desktop, release build in an isolated profile on a virtual display | The title bar stays. The category lists Guest mode, Offline, Manage accounts and Settings, with the active account lit. Narrowed to 700 px the sidebar becomes an overlay, as before. |
 
 ## Frame times
 
