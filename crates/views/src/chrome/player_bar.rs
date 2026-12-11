@@ -233,6 +233,7 @@ impl PlayerBar {
         }
         cx.observe_global::<ShellSwap>(|_, cx| cx.notify()).detach();
         cx.observe_global::<CoverRoom>(|_, cx| cx.notify()).detach();
+        cx.observe_global::<CoverAway>(|_, cx| cx.notify()).detach();
 
         let me = cx.entity_id();
         let playlist_scrollbar = cx.new(|_| Scrollbar::inset().watching(me));

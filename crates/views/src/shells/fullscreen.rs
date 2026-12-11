@@ -164,6 +164,9 @@ pub struct FullscreenView {
     /// Whether the player is the shell on show. While it fades out over the workspace its cover
     /// flies back into the player bar.
     on_show: bool,
+    /// Whether the cover on show takes the player's fade as it opens, which only the artwork tab
+    /// does from `Room::Wide` up.
+    cover_fades: bool,
     /// The player's own top left corner, which a fading panel is placed against.
     root_origin: Rc<Cell<Point<Pixels>>>,
     /// Where the panel last drew, which is where it fades out once the pill closes it.
@@ -250,7 +253,7 @@ impl FullscreenView {
             .detach();
         cx.observe_global::<CoverRoom>(|this, cx| this.redraw(cx))
             .detach();
-        cx.observe_global::<CoverFade>(|this, cx| this.redraw(cx))
+        cx.observe_global::<CoverFade>(|this, cx| this.follow_cover_fade(cx))
             .detach();
         cx.observe_global::<Backdrops>(|this, cx| this.redraw(cx))
             .detach();
@@ -308,6 +311,7 @@ impl FullscreenView {
             root_bounds: Rc::new(Cell::new(Bounds::default())),
             cover_zoom: Rc::default(),
             on_show: false,
+            cover_fades: false,
             root_origin: Rc::default(),
             panel_bounds: Rc::new(Cell::new(Bounds::default())),
             leaving: None,
@@ -354,6 +358,15 @@ impl FullscreenView {
     fn redraw(&mut self, cx: &mut Context<Self>) {
         if self.on_show {
             cx.notify();
+        }
+    }
+
+    /// Redraws for the cover's fade only while the cover takes it. Below `Room::Wide` the bar's
+    /// cover rises whole out of the bar while the player opens, so the fade passes it by, and
+    /// a player that redraws for nothing loses the cache that carries it through the move.
+    fn follow_cover_fade(&mut self, cx: &mut Context<Self>) {
+        if self.cover_fades {
+            self.redraw(cx);
         }
     }
 
@@ -675,6 +688,7 @@ impl FullscreenView {
         // As the player opens, its cover comes into view with the rest of it while it flies. Below
         // `Room::Wide` it is the bar's own cover rising whole out of the bar beside controls that
         // stay put.
+        self.cover_fades = !narrow;
         let fade = match narrow {
             true => 1.,
             false => cx.try_global::<CoverFade>().map_or(1., |fade| fade.0),

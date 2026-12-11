@@ -942,9 +942,6 @@ impl Root {
     }
 
     /// How much of the shell its entrance still hides, asking for the next frame while it runs.
-    /// A see-through window fades the shell itself, so every frame of that fade is a full
-    /// refresh, or the workspace's cached views would replay the opacity they were first
-    /// painted with.
     fn shell_hidden(&mut self, window: &mut Window, cx: &Context<Self>) -> f32 {
         let Some(entrance) = self.shell_entrance else {
             return 0.;
@@ -954,17 +951,13 @@ impl Root {
             return 0.;
         }
         if entrance.running() {
-            match cx.theme().transparent {
-                true => window.on_next_frame(|window, _| window.refresh()),
-                false => window.request_animation_frame(),
-            }
+            window.request_animation_frame();
         }
         entrance.hidden()
     }
 
     /// How much of the fullscreen player its opening zoom still hides, stepping the spring and
-    /// asking for the next frame while it runs. The player holds cached views, which replay the
-    /// opacity they were first painted with, so every frame of the fade repaints the window.
+    /// asking for the next frame while it runs.
     fn fullscreen_hidden(&mut self, window: &mut Window, cx: &Context<Self>) -> f32 {
         let Some(zoom) = self.shell_zoom.as_mut() else {
             return 0.;
@@ -974,14 +967,14 @@ impl Root {
             RootView::Workspace => 0.,
         };
         match hidden > 0. {
-            true => window.on_next_frame(|window, _| window.refresh()),
+            true => window.request_animation_frame(),
             false => self.shell_zoom = None,
         }
         hidden
     }
 
     /// How much of the fullscreen player still shows over the workspace as it closes, stepping
-    /// the spring and repainting the window for every frame of the fade, as its opening does.
+    /// the spring and asking for the next frame for every frame of the fade, as its opening does.
     /// It runs at the pace the cover flies back to the player bar, and answers 0 for one frame
     /// more once it is done, `None` when no player is closing.
     fn fullscreen_left(&mut self, window: &mut Window, cx: &Context<Self>) -> Option<f32> {
@@ -997,7 +990,7 @@ impl Root {
             self.shell_left = false;
             return None;
         }
-        window.on_next_frame(|window, _| window.refresh());
+        window.request_animation_frame();
         Some(left)
     }
 
@@ -1483,19 +1476,19 @@ impl Render for Root {
         {
             cx.set_global(Backdrops(backdrops));
         }
-        // A settled player replays while the ambient field under it drifts. Every move between
-        // the shells renders it whole, since a cached view would replay the opacity and zoom it
-        // was cached under.
-        let settled = zooming == 0. && hidden == 0. && left.is_none();
+        // The player replays while the ambient field under it drifts, and through a move between
+        // the shells too. What moves is the fade and the zoom around it, which a cached view is
+        // replayed under, and whatever changes inside it notifies it. The moves ask for their
+        // frames of the root alone for the same reason: a full repaint would render every cached
+        // view of the window on every frame of the move, the page behind the player included.
         let shell = match self.view {
             RootView::Workspace => self.shells.workspace.clone().into_any_element(),
-            RootView::Fullscreen if settled => self
+            RootView::Fullscreen => self
                 .shells
                 .fullscreen
                 .clone()
                 .cached(StyleRefinement::default().flex_1().min_h_0().w_full())
                 .into_any_element(),
-            RootView::Fullscreen => self.shells.fullscreen.clone().into_any_element(),
         };
         // How far above the bottom of the window the toasts hang.
         let floor = match self.view {
@@ -1616,7 +1609,10 @@ impl Render for Root {
                                 // so the player brings its own as it fades.
                                 false => grounded.then_some(Ground::Page),
                             },
-                            self.shells.fullscreen.clone(),
+                            self.shells
+                                .fullscreen
+                                .clone()
+                                .cached(StyleRefinement::default().flex_1().min_h_0().w_full()),
                         )),
                 )
             })
