@@ -25,6 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - On Android, the sidebar and the song on the mini player keep the speed of the finger that lets go of them.
 - On Android, views whose frames ran a little past one refresh, such as lyrics while lines move, draw faster instead of waiting for every other refresh.
 - On Android, the player opens and closes more smoothly, without drawing the page behind it and its blurred lyrics again on every frame of the move.
+- On Android, Home and the lists under a finger keep up with the display more often, and the player opens again after a pause without a hesitation.
 
 ### Fixed
 
