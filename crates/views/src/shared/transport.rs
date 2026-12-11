@@ -178,7 +178,7 @@ pub(crate) fn transport(
         .flex()
         .items_center()
         .gap_2()
-        .when(touch, |row| row.gap_0())
+        .when(touch, |row| row.gap_0().w_full().justify_between())
         .child(button(shuffle(playback, frosted, cx)))
         .child(button(previous(playback, frosted, cx)))
         .child(button(toggle(playback, big, frosted, cx)))

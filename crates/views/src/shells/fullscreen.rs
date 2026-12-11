@@ -1,3 +1,5 @@
+mod dismiss;
+
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -39,6 +41,7 @@ use crate::shared::volume::{
 };
 use crate::shared::{self, ambient};
 use crate::shells::Shell;
+use dismiss::Dismiss;
 use ui::{VeilEdge, VeilRamp, veil};
 
 /// How many body text heights across the face of whoever queued the playing song stands.
@@ -125,6 +128,7 @@ pub struct FullscreenView {
     settings: Entity<AppSettings>,
     aside: Entity<Aside>,
     panel: Option<SideTab>,
+    dismiss: Dismiss,
     /// How much of the content the pill just switched to is still hidden, springing from 1 to 0
     /// at the pace the cover travels, so a panel fades in while the cover slides aside. A spring
     /// steps from the first frame the content draws, so a slow first layout cannot eat the
@@ -281,6 +285,7 @@ impl FullscreenView {
             settings,
             aside,
             panel,
+            dismiss: Dismiss::default(),
             switch: None,
             seek: ScrubberState::new("fullscreen-seek"),
             pending: None,
@@ -339,6 +344,7 @@ impl FullscreenView {
         self.on_show = shown;
         match shown {
             true => {
+                self.dismiss = Dismiss::default();
                 self.flip(true);
                 self.hidden = SpringState {
                     position: 0.,
@@ -372,6 +378,7 @@ impl FullscreenView {
 
     /// Selects the fullscreen panel and restarts the controls' idle timer.
     fn show(&mut self, panel: Option<SideTab>, cx: &mut Context<Self>) {
+        self.dismiss = Dismiss::default();
         if panel != self.panel && !cx.reduce_motion() {
             let visible = self
                 .switch
@@ -1088,7 +1095,7 @@ impl FullscreenView {
                 hide,
             )
             .into_any_element(),
-            seek: dozing(self.seek(cx), hide).into_any_element(),
+            seek: dozing(self.seek(touch, cx), hide).into_any_element(),
             tools: Some(
                 dozing(PlayerBar::tools_like(self.sessions.clone(), cx), hide).into_any_element(),
             ),
@@ -1105,9 +1112,10 @@ impl FullscreenView {
             // The bar occludes the page, whose own listener would never hear the pointer here.
             .on_mouse_move(cx.listener(Self::hover))
             .on_click(|_, _, cx| cx.stop_propagation());
-        // It stands on the player's own ground. The border along the bar's top keeps its width
-        // here and draws nothing, so the controls inside stand where the bar has them.
-        let base = base.border_t_1().border_color(gpui::transparent_black());
+        // Reserve the same border as the desktop player bar.
+        let base = base.when(!ui::touch::touch_layout(), |this| {
+            this.border_t_1().border_color(gpui::transparent_black())
+        });
         PlayerBar::arrange(base, parts, window, cx)
     }
 
@@ -1129,7 +1137,7 @@ impl FullscreenView {
             .child(transport(&self.playback, big, touch, cx))
     }
 
-    fn seek(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn seek(&self, touch: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = *cx.theme();
         let muted = theme.muted_foreground;
         let empty = muted.opacity(0.3);
@@ -1192,7 +1200,7 @@ impl FullscreenView {
                 ),
             )
             .child(
-                label("fullscreen-total", end.text, false)
+                label("fullscreen-total", end.text, touch)
                     .when_some(end.spoken, |this, spoken| this.aria_value(spoken)),
             )
     }
@@ -1227,7 +1235,7 @@ impl FullscreenView {
             .items_center()
             .gap_3()
             .w_full()
-            .child(self.seek(cx))
+            .child(self.seek(false, cx))
             .child(
                 self.transport_row("fullscreen-transport", true, false, cx)
                     .relative()
@@ -1766,6 +1774,7 @@ impl Render for FullscreenView {
             true => settle(self.dock_natural.get() / 2.),
             false => Pixels::ZERO,
         };
+        let pull = self.dismiss.offset(slack / 2., self.on_show, window, cx);
         let lift = settle((far - side) / 2.);
         // The cover grows past the column's top and the meta sinks past its bottom while the
         // column glides, so its layer keeps room for both. A split column already fills the
@@ -1985,6 +1994,10 @@ impl Render for FullscreenView {
                 .left_0()
             })
             .children(behind)
+            .when(
+                ui::touch::touch_layout() && staged && self.on_show,
+                |this| this.child(self.dismiss_zone(narrow, foot + ground, cx)),
+            )
             .child({
                 let column = staged.then(|| {
                     div()
@@ -1995,7 +2008,10 @@ impl Render for FullscreenView {
                         .gap_5()
                         .min_w_0()
                         .when_else(split, |this| this.flex_1().h_full(), |this| this.w_full())
-                        .map(|this| glide(this, shift, bleed, window))
+                        .map(|this| match pull > Pixels::ZERO {
+                            true => this.py(bleed).my(-bleed).top(shift + pull),
+                            false => glide(this, shift, bleed, window),
+                        })
                         // A split column carries the pill in its dock, and its cover
                         // holds still while the panel beside it enters.
                         .when(!split, |this| entering(this, switching))

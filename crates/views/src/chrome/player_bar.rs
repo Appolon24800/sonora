@@ -654,14 +654,14 @@ impl PlayerBar {
     }
 
     /// How wide the row of the bar along the window's foot is inside its padding.
-    fn strip_row(window: &Window, cx: &App) -> Pixels {
-        Chrome::viewport(window).width - Self::strip_pad(window, cx) * 2.
+    fn strip_row(window: &Window) -> Pixels {
+        Chrome::viewport(window).width - Self::strip_pad(window) * 2.
     }
 
-    /// Horizontal padding around the strip. Phone widths give the controls more room.
-    fn strip_pad(window: &Window, cx: &App) -> Pixels {
+    /// On phones each row accounts for the padding inside its outer buttons.
+    fn strip_pad(window: &Window) -> Pixels {
         match Self::touch_controls(window) {
-            true => cx.theme().metrics.pad,
+            true => Pixels::ZERO,
             false => window.rem_size() * BAR_PAD,
         }
     }
@@ -817,7 +817,10 @@ impl PlayerBar {
         let metrics = cx.theme().metrics;
         let layout = Self::layout(cx);
         let height = match (Self::touch_controls(window), Self::stacked(window, layout)) {
-            (true, _) => metrics.player_bar.max(metrics.touch_target * 2.) + metrics.pad * 4.,
+            (true, _) => {
+                // Track, seek bar and transport, with room above and below.
+                Self::cover_side(window, cx) + metrics.pad * (SEEK_HIT + 2.) + metrics.touch_target
+            }
             (false, true) => metrics.player_bar + metrics.pad * 3.,
             (false, false) => Self::row_height(layout, cx),
         };
@@ -861,7 +864,7 @@ impl PlayerBar {
     /// How a bar along the window's foot draws its volume control at this width, in whatever
     /// layout it has. The narrow fullscreen player draws its own the same way.
     pub(crate) fn volume(window: &Window, cx: &App) -> Volume {
-        Self::volume_in(Self::strip_row(window, cx), window, cx)
+        Self::volume_in(Self::strip_row(window), window, cx)
     }
 
     /// How the bar draws its volume control with `row` across inside its padding.
@@ -960,6 +963,7 @@ impl PlayerBar {
             |this| ui::bar_surface(this, cx).text_color(theme.popover_foreground),
             |this| match island {
                 true => this.bg(theme.popover).text_color(theme.popover_foreground),
+                false if ui::touch::touch_layout() => this.bg(theme.background),
                 false => this.bg(theme.sidebar),
             },
         )
@@ -967,17 +971,20 @@ impl PlayerBar {
         // edge already parts from the page. The border only keeps the line's room and the line
         // is a child drawn before the bar's content, since gpui paints a border over children
         // and it would cut through the volume bubble that rises past the top of a compact bar.
-        .when(transparent && !island, |this| {
-            this.border_t_1().child(
-                div()
-                    .absolute()
-                    .top(-EDGE)
-                    .left_0()
-                    .right_0()
-                    .h(EDGE)
-                    .bg(theme.border),
-            )
-        })
+        .when(
+            transparent && !island && !ui::touch::touch_layout(),
+            |this| {
+                this.border_t_1().child(
+                    div()
+                        .absolute()
+                        .top(-EDGE)
+                        .left_0()
+                        .right_0()
+                        .h(EDGE)
+                        .bg(theme.border),
+                )
+            },
+        )
         .when(island, |this| {
             this.when_else(
                 theme.radius == px(0.),
@@ -1022,13 +1029,12 @@ impl PlayerBar {
         let layout = Self::layout(cx);
         let sides = window.insets().effective();
         let foot = Chrome::foot(window);
-        // A stacked bar keeps its two rows off its edges, and the ground under the lower one
-        // runs on over the foot's room.
-        let row_pad = match Self::stacked(window, layout) {
-            true => window.rem_size() / 2.,
-            false => Pixels::ZERO,
+        let row_pad = match (Self::touch_controls(window), Self::stacked(window, layout)) {
+            (true, _) => cx.theme().metrics.pad,
+            (false, true) => window.rem_size() / 2.,
+            (false, false) => Pixels::ZERO,
         };
-        let pad = Self::strip_pad(window, cx);
+        let pad = Self::strip_pad(window);
         base.flex()
             .w_full()
             .h(Self::strip_height(window, cx) + foot)
@@ -1049,7 +1055,25 @@ impl PlayerBar {
         cx: &App,
     ) -> Stateful<Div> {
         let base = Self::frame(base, window, cx);
-        Self::lay_out(base, parts, Self::strip_row(window, cx), None, window, cx)
+        if Self::touch_controls(window) {
+            // Five touch targets beside the cover leave almost no room for the title.
+            // Match the cover and clocks to the icons inside the outer buttons.
+            let inset = (cx.theme().metrics.touch_target - px(ICON_GLYPH)) / 2.;
+            return base
+                .flex_col()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .pl(inset)
+                        .child(parts.now_playing)
+                        .children(parts.tools)
+                        .child(parts.corner),
+                )
+                .child(div().px(inset).child(parts.seek))
+                .child(parts.transport);
+        }
+        Self::lay_out(base, parts, Self::strip_row(window), None, window, cx)
     }
 
     /// Lays `parts` out in `base`, already sized and padded with `row` across inside, the way
@@ -1590,7 +1614,7 @@ impl Render for PlayerBar {
                 let base = base.flex().w_full().h(pill).flex_none().pl(lead).pr(pad);
                 (base, span - clear * 2. - pad - lead)
             }
-            false => (Self::frame(base, window, cx), Self::strip_row(window, cx)),
+            false => (Self::frame(base, window, cx), Self::strip_row(window)),
         };
 
         let content = match (stacked, layout) {
