@@ -137,6 +137,9 @@ lofty = "0.25"
 log = "0.4"
 md-5 = "0.11"
 mdns-sd = "0.22"
+# `local_dynamic_tls` because Android loads the app's library with `dlopen`, which refuses one
+# that keeps thread storage of the initial-exec kind.
+mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }
 moka = { version = "0.12", features = ["future", "sync"] }
 mpris-server = "0.10"
 ndk = "0.9"

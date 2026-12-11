@@ -55,6 +55,7 @@ gpui_platform.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 android_host.workspace = true
+mimalloc.workspace = true
 rquickjs-sys = { workspace = true, features = ["bindgen"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -21,6 +21,14 @@ pub fn tune() {
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 pub fn tune() {}
 
+/// The allocator of the Android app. The system's there takes a compare-and-swap on every
+/// allocation and every free, and a frame of the app makes about five thousand of them: on a
+/// Galaxy S21, warm, this one took about a tenth off what the app draws on a frame of Home under
+/// a finger.
+#[cfg(target_os = "android")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// Logs the memory footprint every `INTERVAL` when debug logging is on for this module, and does
 /// nothing otherwise. The log file keeps it off, so it runs only when `RUST_LOG` or `SONORA_LOG`
 /// asks for `sonora::memory=debug`.
