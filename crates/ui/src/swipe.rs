@@ -28,15 +28,18 @@ struct Swipe {
 
 impl Global for Swipe {}
 
-/// Claims the touchpad gesture under way for a sideways scroller with somewhere to go, so moving
-/// a rail never turns the page as well. Call it from the scroller's own wheel listener, which
-/// runs before the page's.
+/// A horizontal rail takes a sideways gesture before the page or the drawer.
+/// Keep it even at the end of the rail so reversing direction still scrolls it.
 pub fn hold_swipe(event: &ScrollEvent, scroll: &ScrollHandle, cx: &mut App) {
     if event.delta.precise()
         && event.delta.pixel_delta(px(1.)).x != Pixels::ZERO
         && scroll.max_offset().x > Pixels::ZERO
     {
-        cx.default_global::<Swipe>().held = true;
+        if crate::touch::touch_layout() {
+            cx.stop_propagation();
+        } else {
+            cx.default_global::<Swipe>().held = true;
+        }
     }
 }
 

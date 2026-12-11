@@ -248,7 +248,7 @@ impl SidebarLeft {
 
     /// Whether the sidebar is drawn over the page: open, or on its way there or back.
     pub fn overlays(&self) -> bool {
-        self.covers() || self.shown() > 0.
+        self.cramped && (self.is_open() || self.shown() > 0.)
     }
 
     /// How far the overlaid sidebar stands out of the window's edge, from hidden at 0 to open at 1.
@@ -294,12 +294,20 @@ impl SidebarLeft {
         }
     }
 
-    pub fn overlay_width(&self) -> Pixels {
-        // The page gives way in step with the sidebar, so the two travel together.
-        match self.cramped {
-            true => self.breadth() * self.shown(),
-            false => Pixels::ZERO,
+    /// Step before the workspace decides whether to mount the overlay. On the last
+    /// frame the page must lose the shield as soon as the drawer reaches zero.
+    pub fn advance_overlay(&mut self, window: &Window, cx: &App) -> Pixels {
+        if !self.cramped {
+            self.slide = None;
+            return Pixels::ZERO;
         }
+        if !self.pull.is_some_and(|pull| pull.sideways == Some(true)) {
+            let target = f32::from(self.covers());
+            self.slide
+                .get_or_insert_with(|| Sprung::at(target))
+                .follow(target, SLIDE, SLIDE_REST, window, cx);
+        }
+        self.breadth() * self.shown()
     }
 
     /// Follows a finger dragging sideways. Over the page it can draw the sidebar out, and over
@@ -316,10 +324,12 @@ impl SidebarLeft {
         let breadth = (self.breadth() / px(1.)).max(1.);
         // A drag only exists from the moment the finger lands to the moment it lifts. What the
         // page's momentum sends after that belongs to no drag.
-        let mut pull = match (self.pull, event.touch_phase) {
-            (None, TouchPhase::Started) => Pull::default(),
-            (None, _) => return false,
-            (Some(pull), _) => pull,
+        let mut pull = match event.touch_phase {
+            TouchPhase::Started => Pull::default(),
+            _ => match self.pull {
+                Some(pull) => pull,
+                None => return false,
+            },
         };
         let taken = match event.touch_phase {
             // The first step carries the whole distance the finger has gone so far.
@@ -371,10 +381,11 @@ impl SidebarLeft {
                 cx.emit(Pulled);
                 return false;
             }
-            // The system took the touch, which leaves the sidebar where the finger left it.
+            // Return to the previous position if Android takes over the gesture.
             TouchPhase::Cancelled => {
                 self.pull = None;
-                false
+                cx.emit(Pulled);
+                return false;
             }
         };
         self.pull = Some(pull);
@@ -1115,10 +1126,14 @@ impl Render for SidebarLeft {
         }
         let closing = self.closing;
 
+        let overlaid = self.overlays();
+        if self.cramped && !overlaid {
+            return div().hidden().into_any_element();
+        }
+
         let mut rows = self.navigation(cx);
         rows.extend(self.pins(window, cx));
 
-        let overlaid = self.overlays();
         let open = self.covers();
         let rail = self.folded();
         // With no title bar over the sidebar, its first row keeps clear of the cutout itself.
@@ -1126,26 +1141,7 @@ impl Render for SidebarLeft {
             true => window.insets().effective().top,
             false => Pixels::ZERO,
         };
-        let shown = match self.pull.is_some() {
-            // Under a finger the slide goes where the finger put it and nowhere else.
-            true => self.shown(),
-            false => {
-                let slide = self.slide.get_or_insert_with(|| match open {
-                    true => Sprung::at(1.),
-                    false => Sprung::at(0.),
-                });
-                slide.follow(
-                    match open {
-                        true => 1.,
-                        false => 0.,
-                    },
-                    SLIDE,
-                    SLIDE_REST,
-                    window,
-                    cx,
-                )
-            }
-        };
+        let shown = self.shown();
         // The rail is too narrow to give the bar a strip of its own, so there it only marks
         // where the rows are while they scroll.
         self.scrollbar
@@ -1183,7 +1179,9 @@ impl Render for SidebarLeft {
                 }
                 cx.notify();
             }))
-            .when(!self.is_open() && !self.lingering, |this| this.hidden())
+            .when(!overlaid && !self.is_open() && !self.lingering, |this| {
+                this.hidden()
+            })
             .bg(sidebar_bg)
             // Beside the page the sheet's own edge parts them. An overlaid sidebar floats over
             // the page from the window's edge and keeps its own.

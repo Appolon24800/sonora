@@ -286,9 +286,10 @@ impl Shell for Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let reserved = self.sidebar_right.read(cx).reserved_width();
-        self.sidebar
-            .update(cx, |sidebar, cx| sidebar.adapt(reserved, window, cx));
-        let overlay_width = self.sidebar.read(cx).overlay_width();
+        let overlay_width = self.sidebar.update(cx, |sidebar, cx| {
+            sidebar.adapt(reserved, window, cx);
+            sidebar.advance_overlay(window, cx)
+        });
         // Each sidebar beside the page slides out and back, and the page gives way as it goes.
         let left_target = self.sidebar.read(cx).occupied_width();
         let right_target = self.sidebar_right.read(cx).occupied_width(window);
@@ -434,12 +435,13 @@ impl Render for Workspace {
         // A cutout at a side takes the row's edge. The player bar below covers that room with
         // its own ground, as the title bar does above.
         let sides = window.insets().effective();
-        // A touch layout has no title bar. A page's tools stand in a strip of their own there,
-        // and every other page keeps clear of the cutout at the top itself.
-        let tools = ui::touch::touch_layout()
-            .then_some(self.tools.clone())
-            .flatten();
-        let bare = ui::touch::touch_layout() && tools.is_none();
+        // Home scrolls behind the camera and pads its first row. Keep fixed controls
+        // on the other pages below the cutout.
+        let touch = ui::touch::touch_layout();
+        let tools = touch.then_some(self.tools.clone()).flatten();
+        let home =
+            self.content.entity_type() == std::any::TypeId::of::<crate::screens::home::HomeView>();
+        let bare = touch && tools.is_none() && !home;
         // The scrim is what fades the outgoing page: it is the page's own colour at
         // full strength, so covering the content with it costs no layout and the
         // content view keeps its cache. A see-through window has no such colour. The
@@ -581,7 +583,7 @@ impl Render for Workspace {
                     // Under an opaque window the chrome backs the whole row. A see-through one
                     // stacks the alpha of every fill laid over another, so there each sidebar and
                     // the sheet paint only their own part of it.
-                    .when(!theme.transparent, |this| this.bg(theme.sidebar))
+                    .when(!theme.transparent && !touch, |this| this.bg(theme.sidebar))
                     // The right sidebar comes after the sheet, so a blur on the page would find
                     // nothing painted beside its right edge yet and let the desktop through
                     // there. Its fill is laid first instead.
@@ -618,17 +620,14 @@ impl Render for Workspace {
                             .when(covered, |this| this.hidden())
                             // A two-finger swipe across the page steps through its history,
                             // as in a browser.
-                            // A touchpad swipe turns the page. On a touch layout the sheet
-                            // catches a finger's drag first, so nothing it passes on turns one.
                             .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
                                 if !ui::touch::touch_layout() {
                                     this.swipe_cue
                                         .update(cx, |cue, cx| cue.follow(event, window, cx));
                                 }
                             }))
-                            // Over the page, a finger dragging towards the right pulls the
-                            // sidebar out. This catches the drag before a rail under the finger
-                            // can scroll with it, and above the player bar, which has its own.
+                            // Let a horizontal list take the swipe first. Listen across the
+                            // whole page so a swipe over the open drawer can also close it.
                             .when(ui::touch::touch_layout(), |this| {
                                 let sidebar = self.sidebar.downgrade();
                                 this.child(
@@ -651,7 +650,7 @@ impl Render for Workspace {
                                             };
                                             window.on_mouse_event(
                                                 move |event: &ScrollEvent, phase, window, cx| {
-                                                    if phase != DispatchPhase::Capture
+                                                    if phase != DispatchPhase::Bubble
                                                         || !page.contains(&event.position)
                                                     {
                                                         return;
@@ -719,7 +718,7 @@ impl Render for Workspace {
                                 this.child(island_fade(bar_height, foot, window, cx))
                             })
                             .child(self.swipe_cue.clone())
-                            .child(sheet_frame(corners, edges, cx)),
+                            .when(!touch, |this| this.child(sheet_frame(corners, edges, cx))),
                     )
                     .child(sidebar_right),
             )

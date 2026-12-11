@@ -198,6 +198,13 @@ impl Render for HomeView {
         // The side padding sits on whole pixels, so Quick picks and the shelves under it are
         // laid out from one width and end on the same pixel at either side.
         let pad = window.pixel_snap(theme.metrics.inset + Chrome::margin(window, cx));
+        let top = match ui::touch::touch_layout() {
+            true => theme
+                .metrics
+                .inset
+                .max(window.insets().effective().top + theme.metrics.pad),
+            false => theme.metrics.inset,
+        };
         let available = (Chrome::content(window, cx) - pad * 2.).max(ui::MIN_CONTENT);
         if (available - self.width).abs() >= STEADY {
             self.width = available;
@@ -228,7 +235,8 @@ impl Render for HomeView {
             .hold()
             .bottom_inset(crate::chrome::Chrome::track_bottom(cx))
             .top_inset(crate::chrome::Chrome::sheet_corners(cx).top_right)
-            .py(theme.metrics.inset)
+            .pt(top)
+            .pb(theme.metrics.inset)
             .px(pad)
             .child(
                 div()
