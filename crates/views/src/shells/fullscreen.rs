@@ -638,6 +638,21 @@ impl FullscreenView {
         cx.notify();
     }
 
+    /// The flight reports its scale during prepaint. Use the direction from
+    /// the same report so the first frame of a dismissal keeps the full cover's corners.
+    fn cover_radius(&self, narrow: bool, cx: &App) -> Pixels {
+        let zoom = self.cover_zoom.get();
+        let (tight, round) = (Artwork::rounding(cx), cx.theme().radius * 2.);
+        if zoom.to < 1. {
+            return zoom.radius(round, tight);
+        }
+        // A wide player keeps its full cover when a panel opens beside it.
+        match !narrow && self.switch.is_some() {
+            true => zoom.radius(round, round),
+            false => zoom.radius(tight, round),
+        }
+    }
+
     fn artwork(
         &mut self,
         layout_side: Pixels,
@@ -646,18 +661,7 @@ impl FullscreenView {
         narrow: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        // The cover leaves the player bar with that cover's tight corners, which round out to
-        // its own as it lands, and tighten again on the way back. A panel coming or going only
-        // scales it between two sizes of its own, so it keeps its own corners the whole way.
-        // Below `Room::Wide` a panel shrinks it into the corner of the bar, so there it comes
-        // back from that cover's tight corners too.
-        let (tight, round) = (Artwork::rounding(cx), cx.theme().radius * 2.);
-        let zoom = self.cover_zoom.get();
-        let radius = match (self.on_show, self.switch.is_some()) {
-            (true, true) if !narrow => zoom.radius(round, round),
-            (true, _) => zoom.radius(tight, round),
-            (false, _) => zoom.radius(round, tight),
-        };
+        let radius = self.cover_radius(narrow, cx);
         let pad = px(COVER_LAYER_PAD);
         let inset = (layout_side - raster_side) / 2. - pad;
         let (album, small, local_id, named) = match self.playback.read(cx).shown_track(cx) {
@@ -990,14 +994,13 @@ impl FullscreenView {
             let track = self.playback.read(cx).shown_track(cx)?;
             track.cover.map(SharedString::from)
         });
-        let zoom = self.cover_zoom.get();
         Some(
             div().absolute().left(origin.x).top(origin.y).child(
                 Flight::new(
                     "fullscreen-cover-landing",
                     Artwork::new(url)
                         .size(at.size.width)
-                        .corner_radius(zoom.radius(cx.theme().radius * 2., Artwork::rounding(cx))),
+                        .corner_radius(self.cover_radius(true, cx)),
                 )
                 .transfer_spring(Springs::ARTWORK_FLIGHT)
                 .heads_to(Some(STRIP_FLIGHT))
