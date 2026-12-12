@@ -6,7 +6,7 @@ use gpui::{
 };
 use input::FILTER_CONTEXT;
 use ui::{Activate, Dismiss, Input, Listing, PageDown, PageUp, SelectNext, SelectPrevious};
-use ui::{Button, Slots};
+use ui::{ActiveTheme as _, Button, Slots};
 
 const WIDEST: Pixels = px(280.);
 /// The room between two tools, in rems.
@@ -223,8 +223,28 @@ impl Render for Toolbar {
         });
         self.slots.settle();
 
+        // Keep the search field below the camera until its closing animation ends.
+        let top = match ui::touch::touch_layout() {
+            false => Pixels::ZERO,
+            true => {
+                let metrics = cx.theme().metrics;
+                let safe = window.insets().effective();
+                let count = tools.len() + usize::from(self.apply.is_some());
+                let width = (metrics.control_small + metrics.pad * 2.) * count as f32;
+                let beside = field.as_ref().is_none_or(Option::is_none)
+                    && host::top_cutout_right().is_some_and(|right| {
+                        let edge = px(right as f32 / window.scale_factor());
+                        window.viewport_size().width - safe.right - edge >= width + metrics.pad
+                    });
+                match beside {
+                    true => metrics.pad,
+                    false => safe.top,
+                }
+            }
+        };
         div()
             .id("toolbar")
+            .pt(top)
             .role(Role::Toolbar)
             .when(self.apply.is_some(), |this| {
                 this.aria_label(i18n::lookup("common-search", None))

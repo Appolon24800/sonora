@@ -38,8 +38,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Android uses more space around the camera on library pages.
 - Android settings hide keyboard shortcuts.
-- Choose a sleep preset and see the remaining time on Android.
+- Android sleep presets show the remaining time.
 - Switch between four portrait player layouts on Android.
 - Open downloaded songs from Android Settings.
 - Android downloads start before account restore finishes.
@@ -47,9 +48,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Android Home fills the screen without top or bottom dividers.
 - Lyrics open more smoothly on Android.
 - On Android, adjust volume with the phone's buttons.
-- Android hides the system status bar and shows the compact player in a single row.
+- Android hides the system status bar.
 - On Android, pages have no title bar. A drag towards the right over a page opens the sidebar, which slides under the finger, and a page's tools sit at the top right.
-- On Android, tap the song on the mini player or drag it up to open the player, and drag it left or right to change song. The mini player has no next or fullscreen button.
+- On Android, tap the song on the mini player or drag it up to open the player, and drag it left or right to change song.
 - Sonora redraws only the part of the window that changed, so lyrics, playback and menus use less power.
 - The Android player draws in about a third of the GPU time, so its lyrics view reaches 120 Hz on a Galaxy S21.
 - On Android, the sidebar and the song on the mini player keep the speed of the finger that lets go of them.

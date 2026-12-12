@@ -199,7 +199,11 @@ impl Render for HomeView {
             (Chrome::content(window, cx) - (sides.left + sides.right)).max(ui::MIN_CONTENT);
         self.width.follow(available);
         let top = match ui::touch::touch_layout() {
-            true => inset.max(window.insets().effective().top + cx.theme().metrics.pad),
+            true => {
+                // The title line already has space above the glyphs.
+                let pad = cx.theme().metrics.pad;
+                pad.max(window.insets().effective().top - pad)
+            }
             false => inset,
         };
         let context_menu = self.context_menu.clone().map(|(item, position)| {

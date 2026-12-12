@@ -233,7 +233,9 @@ pub extern "system" fn Java_app_sonora_host_InsetsHost_nativeInsets<'caller>(
     ime_top: jint,
     ime_right: jint,
     ime_bottom: jint,
+    cutout_right: jint,
 ) {
+    ::host::set_top_cutout_right(cutout_right);
     host::set_insets(
         (safe_left, safe_top, safe_right, safe_bottom),
         (ime_left, ime_top, ime_right, ime_bottom),

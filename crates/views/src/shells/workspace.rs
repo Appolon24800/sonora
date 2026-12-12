@@ -461,8 +461,7 @@ impl Render for Workspace {
         // A cutout at a side takes the row's edge. The player bar below covers that room with
         // its own ground, as the title bar does above.
         let sides = window.insets().effective();
-        // Home scrolls behind the camera and pads its first row. Keep fixed controls
-        // on the other pages below the cutout.
+        // Home and the toolbar account for the cutout in their first row.
         let touch = ui::touch::touch_layout();
         let tools = touch.then_some(self.tools.clone()).flatten();
         let home =
@@ -532,7 +531,6 @@ impl Render for Workspace {
                         .w_full()
                         .items_center()
                         .justify_end()
-                        .pt(sides.top)
                         .pl(sides.left)
                         .pr(sides.right)
                         .child(tools),

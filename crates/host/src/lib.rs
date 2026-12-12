@@ -2,10 +2,24 @@
 //! nor JNI. A desktop build runs on the defaults here, and Android installs its services at start.
 
 use std::fs::File;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 static SERVICES: OnceLock<Services> = OnceLock::new();
+static TOP_CUTOUT_RIGHT: AtomicI32 = AtomicI32::new(0);
+
+/// Reports the right edge of the top cutout in physical pixels, or zero when
+/// the status bar covers the whole edge or there is no cutout.
+pub fn set_top_cutout_right(right: i32) {
+    TOP_CUTOUT_RIGHT.store(right, Ordering::Relaxed);
+}
+
+/// The window can use the space to the right of this edge for short toolbars.
+pub fn top_cutout_right() -> Option<i32> {
+    let right = TOP_CUTOUT_RIGHT.load(Ordering::Relaxed);
+    (right > 0).then_some(right)
+}
 
 /// Opens a link or path somewhere outside the app.
 type Opener = Box<dyn Fn(&str) + Send + Sync>;
