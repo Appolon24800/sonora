@@ -314,10 +314,13 @@ impl Render for Workspace {
             .follow(right_target, right_slides, window, cx);
         let left_breadth = self.sidebar.read(cx).breadth();
         let right_breadth = self.sidebar_right.read(cx).breadth();
-        // While a sidebar slides the page fills the sheet on every frame and is laid out again
-        // at its width, as it is while the window is resized, so it never jumps or runs under a
-        // sidebar.
-        let place = move |this: Div| this.left(-overlay_width).right_0();
+        // A solid drawer hides the page beneath it. Keeping the page clip fixed lets
+        // GPUI reuse its rows throughout the swipe. A translucent drawer needs the cut.
+        let clip = match cx.theme().sidebar.a >= 1. && ui::touch::touch_layout() {
+            true => Pixels::ZERO,
+            false => overlay_width,
+        };
+        let place = move |this: Div| this.left(-clip).right_0();
         self.sidebar
             .update(cx, |sidebar, cx| sidebar.linger(left > Pixels::ZERO, cx));
         self.sidebar_right
@@ -584,7 +587,7 @@ impl Render for Workspace {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .ml(overlay_width)
+                            .ml(clip)
                             // The page lies on the chrome as a sheet. Its fill stops at the
                             // curve of each rounded corner, where the sheet's frame lays the
                             // chrome's colour instead.
@@ -593,7 +596,7 @@ impl Render for Workspace {
                             .rounded_tr(corners.top_right)
                             .rounded_bl(sheet_left)
                             .rounded_br(sheet_right)
-                            .when(overlay, |this| this.overflow_hidden())
+                            .when(clip > Pixels::ZERO, |this| this.overflow_hidden())
                             .when(covered, |this| this.hidden())
                             // A two-finger swipe across the page steps through its history,
                             // as in a browser.
@@ -611,16 +614,15 @@ impl Render for Workspace {
                                     canvas(
                                         move |bounds, _, _| bounds,
                                         move |bounds: Bounds<Pixels>, _, window, _| {
-                                            // The sheet gives way as the sidebar comes out, so its own box
-                                            // moves past a finger that is dragging it. The
-                                            // page is that box put back where it rests.
+                                            // Include the area under the drawer so the same gesture
+                                            // can close it from anywhere on the page.
                                             let page = Bounds {
                                                 origin: point(
-                                                    bounds.origin.x - overlay_width,
+                                                    bounds.origin.x - clip,
                                                     bounds.origin.y,
                                                 ),
                                                 size: size(
-                                                    bounds.size.width + overlay_width,
+                                                    bounds.size.width + clip,
                                                     (bounds.size.height - bar_height)
                                                         .max(Pixels::ZERO),
                                                 ),
