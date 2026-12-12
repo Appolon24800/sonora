@@ -38,6 +38,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Android settings hide keyboard shortcuts.
+- Choose a sleep preset and see the remaining time on Android.
+- Switch between four portrait player layouts on Android.
+- Open downloaded songs from Android Settings.
+- Android downloads start before account restore finishes.
 - Scrolling through songs and search results takes less work on each frame.
 - Android Home fills the screen without top or bottom dividers.
 - Lyrics open more smoothly on Android.

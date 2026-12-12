@@ -3,7 +3,7 @@ use gpui::{Context, Entity, Pixels, Render, Window, div, px};
 use router::{Destination, SettingsPage, SettingsTab, navigate};
 use ui::{ActiveTheme as _, Button, Room, TabBar, VeilEdge, VeilRamp, effects, veil};
 
-use super::{Layout, SettingsView, tab_lead};
+use super::{Layout, SettingsView, tab_lead, tab_pages};
 use crate::chrome::Chrome;
 use crate::screens::equalizer::EqualizerView;
 
@@ -56,20 +56,23 @@ impl Render for SettingsHeader {
                 .read(cx)
                 .current()
                 .settings_page()
-                .map(SettingsPage::tab),
+                .map(SettingsPage::tab)
+                .map(|tab| tab_lead(tab).tab()),
         };
         let calm = self.calm;
         // a narrow column keeps the icons and leaves the names to the tooltips
         let named = layout.room().fits(Room::Roomy);
-        let shown =
-            chosen.and_then(|chosen| SettingsTab::ALL.iter().position(|tab| *tab == chosen));
+        let visible = SettingsTab::ALL
+            .into_iter()
+            .filter(|&tab| tab_pages(tab).next().is_some());
+        let shown = chosen.and_then(|chosen| visible.clone().position(|tab| tab == chosen));
 
         let tabs = TabBar::new("settings-tabs")
             .name(i18n::lookup("nav-settings", None))
             .max_w_full()
             .blurred()
             .reveal(shown)
-            .items(SettingsTab::ALL.map(|tab| {
+            .items(visible.map(|tab| {
                 Button::new(tab.id())
                     .icon(tab.icon())
                     .map(|button| match named {

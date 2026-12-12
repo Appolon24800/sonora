@@ -673,6 +673,14 @@ impl LibraryView {
         cx.notify();
     }
 
+    /// Open the songs table with only the downloaded filter active.
+    pub(crate) fn open_downloads(&mut self, cx: &mut Context<Self>) {
+        self.select(Section::Songs, cx);
+        self.filter(FilterChange::Reset, cx);
+        self.filter(FilterChange::Flag("filter-downloaded", true), cx);
+        navigate(Destination::Library(LibraryTab::Songs), cx);
+    }
+
     pub fn select(&mut self, section: Section, cx: &mut Context<Self>) {
         if self.section != section {
             self.scrollbar

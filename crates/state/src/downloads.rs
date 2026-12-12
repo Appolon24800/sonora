@@ -9,6 +9,7 @@ use music::{Album, AlbumDetail, Fraction, ItemId, Playlist, PlaylistDetail, Trac
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use storage::Database;
+use tokio::sync::oneshot;
 
 use crate::catalog::CatalogSource;
 use crate::{
@@ -205,7 +206,7 @@ struct Running {
 pub struct Downloads {
     session: Entity<Session>,
     playback: Entity<Playback>,
-    store: Store,
+    store: DownloadStore,
     io: Io,
     /// The provider the lists below belong to.
     provider: Option<&'static str>,
@@ -335,7 +336,7 @@ impl Downloads {
         Self {
             session,
             playback,
-            store: Store { database },
+            store: DownloadStore::new(database),
             io,
             provider: None,
             tracks: HashMap::new(),
@@ -640,10 +641,14 @@ impl Downloads {
 
     /// Downloads tracks the listener picked one by one.
     pub fn download_tracks(&mut self, tracks: Vec<Track>, cx: &mut Context<Self>) {
-        let Some(provider) = self.provider else {
+        let Some(provider) = self.provider_or_current(cx) else {
             return;
         };
         let tracks: Vec<Track> = tracks.into_iter().filter(downloadable).collect();
+        if tracks.is_empty() {
+            Toasts::show(Outcome::Failed, "toast-download-unavailable", cx);
+            return;
+        }
         for track in &tracks {
             self.enlist(track, true);
             // a song already in never finishes again, so its name would stay for good
@@ -1042,7 +1047,7 @@ impl Downloads {
 
     /// Downloads an album or playlist.
     fn download_set(&mut self, kind: Collection, id: ItemId, set: Set, cx: &mut Context<Self>) {
-        let Some(provider) = self.provider else {
+        let Some(provider) = self.provider_or_current(cx) else {
             return;
         };
         let tracks: Vec<Track> = set
@@ -1301,6 +1306,16 @@ impl Downloads {
             }
         }
         self.pump(cx);
+        if self.running.is_empty()
+            && self.queue.is_empty()
+            && self.stalled.is_empty()
+            && !host::capabilities().reveal_in_files
+        {
+            match self.failed.is_empty() {
+                true => Toasts::show(Outcome::Done, "toast-download-ready", cx),
+                false => Toasts::show(Outcome::Failed, "toast-download-unavailable", cx),
+            }
+        }
         cx.notify();
     }
 
@@ -1437,6 +1452,18 @@ impl Downloads {
         cx.notify();
     }
 
+    /// Returns the active provider, restoring its downloads if sign-in was missed.
+    fn provider_or_current(&mut self, cx: &mut Context<Self>) -> Option<&'static str> {
+        if self.provider.is_none() {
+            let provider = self.session.read(cx).provider_slug();
+            self.adopt(provider, cx);
+        }
+        if self.provider.is_none() {
+            Toasts::show(Outcome::Failed, "toast-download-unavailable", cx);
+        }
+        self.provider
+    }
+
     /// Puts every track not yet in back in line, as after a sign-in.
     fn requeue(&mut self) {
         self.stalled.clear();
@@ -1458,8 +1485,9 @@ impl Downloads {
             return;
         };
         self.provider = Some(provider);
-        let store = self.store.clone();
-        let request = self.io.spawn_blocking(move || store.restore(provider));
+        let request = self
+            .store
+            .run(&self.io, move |store| store.restore(provider));
         self.restore = Some(cx.spawn(async move |this, cx| {
             let restored = join(request).await;
             this.update(cx, |this, cx| {
@@ -1554,14 +1582,13 @@ impl Downloads {
         }));
     }
 
-    /// Runs one write on a blocking thread and logs what went wrong. The lists in memory are
-    /// already right, so nothing waits on it.
-    fn write(&self, edit: impl FnOnce(&Store) -> Result<()> + Send + 'static) {
-        let store = self.store.clone();
-        self.io.spawn_blocking(move || {
-            if let Err(error) = edit(&store) {
+    /// Queue the edit without holding up playback or the next download.
+    fn write(&mut self, edit: impl FnOnce(&Store) -> Result<()> + Send + 'static) {
+        self.store.run(&self.io, move |store| {
+            if let Err(error) = edit(store) {
                 log::warn!("downloads: cannot save the list: {error:#}");
             }
+            Ok(())
         });
     }
 }
@@ -1582,6 +1609,43 @@ fn downloadable(track: &Track) -> bool {
 struct Restored {
     tracks: Vec<(String, bool, bool)>,
     sets: Vec<(Collection, ItemId, Set)>,
+}
+
+/// Run database operations in order. A cached track can finish before its insert runs,
+/// and a restore must see any removals queued before the account changed.
+struct DownloadStore {
+    store: Store,
+    pending: Option<oneshot::Receiver<()>>,
+}
+
+impl DownloadStore {
+    fn new(database: Database) -> Self {
+        Self {
+            store: Store { database },
+            pending: None,
+        }
+    }
+
+    fn run<T: Send + 'static>(
+        &mut self,
+        io: &Io,
+        operation: impl FnOnce(&Store) -> Result<T> + Send + 'static,
+    ) -> tokio::task::JoinHandle<Result<T>> {
+        let (done, pending) = oneshot::channel();
+        let previous = self.pending.replace(pending);
+        let store = self.store.clone();
+        io.spawn(async move {
+            if let Some(previous) = previous {
+                previous.await.ok();
+            }
+            tokio::task::spawn_blocking(move || {
+                let result = operation(&store);
+                done.send(()).ok();
+                result
+            })
+            .await?
+        })
+    }
 }
 
 #[derive(Clone)]

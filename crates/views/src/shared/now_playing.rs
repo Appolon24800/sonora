@@ -41,7 +41,12 @@ pub(crate) fn track_unlinked<V: 'static>(
     open_menu: OpenMenu<V>,
     cx: &mut Context<V>,
 ) -> gpui::Div {
-    details(track, playback, false, false, open_menu, cx)
+    let centered = state::Sonora::global(cx)
+        .settings
+        .read(cx)
+        .player_bar_layout()
+        == state::PlayerBarLayout::Centered;
+    details(track, playback, centered, false, open_menu, cx)
 }
 
 fn details<V: 'static>(

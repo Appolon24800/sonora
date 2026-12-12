@@ -376,6 +376,11 @@ pub struct SettingsView {
     update_spin: RefCell<Spin>,
 }
 
+/// Requests the downloaded songs list on platforms with private storage.
+pub(crate) struct OpenDownloads;
+
+impl gpui::EventEmitter<OpenDownloads> for SettingsView {}
+
 impl SettingsView {
     pub fn new(
         session: Entity<Session>,
@@ -605,6 +610,11 @@ impl SettingsView {
             loop {
                 cx.background_executor().timer(STORAGE_POLL).await;
                 let measured = this.update(cx, |this, cx| {
+                    if ui::touch::touch_layout()
+                        && this.playback.read(cx).sleep_remaining().is_some()
+                    {
+                        cx.notify();
+                    }
                     this.playback
                         .update(cx, |playback, cx| playback.measure_storage(cx));
                 });
@@ -1220,7 +1230,10 @@ impl SettingsView {
             ),
             Slot::OpenDownloads => (
                 t!("settings-downloads-open"),
-                t!("settings-downloads-open-detail"),
+                match host::capabilities().reveal_in_files {
+                    true => t!("settings-downloads-open-detail"),
+                    false => t!("filter-downloaded"),
+                },
             ),
             Slot::StreamQuality => (
                 t!("settings-stream-quality"),
@@ -2081,7 +2094,11 @@ impl Render for SettingsView {
 
 /// Whether this platform can use the feature a settings page controls.
 fn page_available(page: SettingsPage) -> bool {
-    page != SettingsPage::Discord || host::capabilities().discord_ipc
+    match page {
+        SettingsPage::Discord => host::capabilities().discord_ipc,
+        SettingsPage::Keybinds => host::capabilities().keyboard_shortcuts,
+        _ => true,
+    }
 }
 
 /// The sections a tab can show on this platform.
@@ -2094,7 +2111,7 @@ fn tab_pages(tab: SettingsTab) -> impl Iterator<Item = SettingsPage> {
 
 /// The first available section of a tab, which supplies its title and opens at the top.
 fn tab_lead(tab: SettingsTab) -> SettingsPage {
-    tab_pages(tab).next().unwrap_or_else(|| tab.lead())
+    tab_pages(tab).next().unwrap_or(SettingsPage::General)
 }
 
 /// What tells one search result from another, as its element id and across the panel's frames.

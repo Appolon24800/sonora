@@ -786,7 +786,12 @@ impl PlayerBar {
             true => {
                 let metrics = cx.theme().metrics;
                 let controls = metrics.row.max(metrics.touch_target);
-                ui::snapped(controls + metrics.pad * 2., window)
+                let height = match Self::layout(cx) {
+                    PlayerBarLayout::Classic => controls + metrics.pad * 2.,
+                    PlayerBarLayout::Centered => controls + metrics.pad * 2. + metrics.touch_target,
+                    PlayerBarLayout::Compact | PlayerBarLayout::Minimal => controls + metrics.pad,
+                };
+                ui::snapped(height, window)
             }
             false => match Self::floating(window, cx) {
                 true => ui::snapped(Self::slim_height(cx) + Self::clear(cx) * 2., window),
@@ -899,6 +904,7 @@ impl PlayerBar {
             Self::touch_controls(window),
             small && !Self::stacked(window, layout),
         ) {
+            (true, _) if small => theme.metrics.thumb.min(theme.metrics.touch_target),
             (true, _) => theme.metrics.row.max(theme.metrics.touch_target),
             (false, true) => theme.metrics.thumb,
             (false, false) => theme.metrics.row,
@@ -1440,7 +1446,7 @@ impl Render for PlayerBar {
                 true => (px(x.abs()) / stage.get() / SWIPE_REACH).min(1.),
                 false => 0.,
             };
-            return base
+            let base = base
                 .relative()
                 .flex()
                 .flex_none()
@@ -1471,8 +1477,8 @@ impl Render for PlayerBar {
                     )
                     .absolute()
                     .size_full(),
-                )
-                .child(
+                );
+            let song =
                     // The room the song stands in, which whatever leaves or arrives stays inside.
                     // A tap on the song opens the player, so for a screen reader the room is the
                     // button that does that.
@@ -1528,10 +1534,17 @@ impl Render for PlayerBar {
                                 .items_center()
                                 .child(self.now_playing(true, window, cx)),
                         )
-                        .when(pull > 0., |this| this.child(Self::hint(px(x), pull, cx))),
-                )
-                .child(Transport::new(&self.playback).compact())
-                .when_some(context_menu, |this, menu| this.child(menu));
+                        .when(pull > 0., |this| this.child(Self::hint(px(x), pull, cx)));
+            let controls = Transport::new(&self.playback);
+            let bar = match layout {
+                PlayerBarLayout::Classic => base.child(song).child(controls.compact(false)),
+                PlayerBarLayout::Centered => {
+                    base.flex_col().gap_0().child(song.w_full()).child(controls)
+                }
+                PlayerBarLayout::Compact => base.gap_1().child(song).child(controls.compact(true)),
+                PlayerBarLayout::Minimal => base.child(controls.compact(false)).child(song),
+            };
+            return bar.when_some(context_menu, |this, menu| this.child(menu));
         }
 
         // Equal wings keep the title centered. Along the window's foot they reserve the volume

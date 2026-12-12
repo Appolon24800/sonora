@@ -2030,7 +2030,10 @@ impl AppSettings {
 
     /// When the player bar floats as an island. Unknown saved ids keep the bar.
     pub fn player_bar_island(&self) -> PlayerBarIsland {
-        PlayerBarIsland::from_id(&self.values.player_bar.island)
+        match ui::touch::touch_layout() {
+            true => PlayerBarIsland::Off,
+            false => PlayerBarIsland::from_id(&self.values.player_bar.island),
+        }
     }
 
     /// Whether the island stands in the middle of the page rather than of the window.

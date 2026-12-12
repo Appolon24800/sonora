@@ -175,6 +175,8 @@ toast-offline-mode = Vous êtes hors ligne. Passez en ligne pour écouter ce tit
 offline-title = Vous êtes hors ligne.
 offline-go-online = Passer en ligne
 toast-download-failed = Impossible de lister les titres à télécharger.
+toast-download-ready = Les téléchargements sont prêts pour une écoute hors connexion.
+toast-download-unavailable = Impossible de télécharger certains titres. Réessayez.
 toast-download-started = Téléchargement de { $name } lancé
 toast-downloads-started = { $count ->
     [one] Téléchargement de { $count } titre lancé

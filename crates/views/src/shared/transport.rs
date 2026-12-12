@@ -27,7 +27,14 @@ pub(crate) struct LikeButton {
 pub(crate) struct Transport {
     playback: Entity<Playback>,
     big: bool,
-    compact: bool,
+    buttons: TransportButtons,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TransportButtons {
+    Full,
+    Play,
+    PlayNext,
 }
 
 impl LikeButton {
@@ -93,13 +100,16 @@ impl Transport {
         Self {
             playback: playback.clone(),
             big: false,
-            compact: false,
+            buttons: TransportButtons::Full,
         }
     }
 
-    /// The mini player has room for Play. Swipes handle Previous and Next.
-    pub(crate) fn compact(mut self) -> Self {
-        self.compact = true;
+    /// The single-row player always has Play and can also show Next.
+    pub(crate) fn compact(mut self, next: bool) -> Self {
+        self.buttons = match next {
+            true => TransportButtons::PlayNext,
+            false => TransportButtons::Play,
+        };
         self
     }
 
@@ -125,24 +135,23 @@ impl RenderOnce for Transport {
 
         let touch = crate::chrome::PlayerBar::touch_controls(window);
         let target = cx.theme().metrics.touch_target;
+        let full = self.buttons == TransportButtons::Full;
         let button = |button: Button| button.when(touch, |button| button.min_hit_size(target));
         div()
             .flex()
             .items_center()
             .gap_2()
-            .when(self.compact, |row| row.flex_none())
-            .when(touch && !self.compact, |row| {
-                row.gap_0().w_full().justify_between()
-            })
-            .when(!self.compact, |row| {
+            .when(!full, |row| row.flex_none())
+            .when(touch && full, |row| row.gap_0().w_full().justify_between())
+            .when(full, |row| {
                 row.child(button(shuffle(playback, frosted, cx)))
                     .child(button(previous(playback, frosted, waiting.as_ref(), cx)))
             })
             .child(button(toggle(playback, big, frosted, waiting.as_ref(), cx)))
-            .when(!self.compact, |row| {
+            .when(self.buttons != TransportButtons::Play, |row| {
                 row.child(button(next(playback, frosted, waiting.as_ref(), cx)))
-                    .child(button(repeat(playback, frosted, cx)))
             })
+            .when(full, |row| row.child(button(repeat(playback, frosted, cx))))
     }
 }
 

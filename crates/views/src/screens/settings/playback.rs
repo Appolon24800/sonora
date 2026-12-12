@@ -340,6 +340,42 @@ impl SettingsView {
             .pending_sleep
             .unwrap_or_else(|| self.playback.read(cx).sleep());
 
+        let slider = div()
+            .id("settings-sleep-slider")
+            .role(Role::Group)
+            .aria_label(t!("settings-sleep"))
+            .map(|row| match ui::touch::touch_layout() {
+                true => row
+                    .w_full()
+                    .h(theme.metrics.touch_target)
+                    .flex()
+                    .items_center(),
+                false => row.w(theme.metrics.cover * SLEEP_WIDTH),
+            })
+            .child(
+                Scrubber::new(&self.sleep, sleep_slot(current) as f32 / SLEEP_LAST as f32)
+                    .name(t!("settings-sleep"))
+                    .value(sleep_label(current))
+                    .colors(
+                        theme.progress_bar,
+                        theme.muted_foreground.opacity(0.3),
+                        theme.foreground,
+                    )
+                    .on_move(cx.listener(|this, fraction: &f32, _, cx| {
+                        this.pending_sleep = Some(sleep_at_fraction(*fraction));
+                        cx.notify();
+                    }))
+                    .on_release(cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                        let Some(sleep) = this.pending_sleep.take() else {
+                            return;
+                        };
+                        this.playback
+                            .update(cx, |playback, cx| playback.set_sleep(sleep, cx));
+                    })),
+            );
+        if ui::touch::touch_layout() {
+            return self.phone_sleep(current, slider, cx);
+        }
         let control = div()
             .flex()
             .items_center()
@@ -356,36 +392,72 @@ impl SettingsView {
                         None => theme.muted_foreground,
                     }),
             )
-            .child(
-                div()
-                    .id("settings-sleep-slider")
-                    .role(Role::Group)
-                    .aria_label(t!("settings-sleep"))
-                    .w(theme.metrics.cover * SLEEP_WIDTH)
-                    .child(
-                        Scrubber::new(&self.sleep, sleep_slot(current) as f32 / SLEEP_LAST as f32)
-                            .name(t!("settings-sleep"))
-                            .value(sleep_label(current))
-                            .colors(
-                                theme.progress_bar,
-                                theme.muted_foreground.opacity(0.3),
-                                theme.foreground,
-                            )
-                            .on_move(cx.listener(|this, fraction: &f32, _, cx| {
-                                this.pending_sleep = Some(sleep_at_fraction(*fraction));
-                                cx.notify();
-                            }))
-                            .on_release(cx.listener(|this, _: &MouseUpEvent, _, cx| {
-                                let Some(sleep) = this.pending_sleep.take() else {
-                                    return;
-                                };
-                                this.playback
-                                    .update(cx, |playback, cx| playback.set_sleep(sleep, cx));
-                            })),
-                    ),
-            );
+            .child(slider);
 
         Row::new(t!("settings-sleep"), control).into_any_element()
+    }
+
+    /// Give the timer a full row for dragging and keep cancellation one tap away.
+    fn phone_sleep(
+        &self,
+        current: Option<Sleep>,
+        slider: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let target = cx.theme().metrics.touch_target;
+        let remaining = self.playback.read(cx).sleep_remaining();
+        let value = match (self.pending_sleep, remaining) {
+            (None, Some(left)) => ui::clock(left),
+            _ => sleep_label(current),
+        };
+        let choice = |id: &'static str, sleep| {
+            Button::new(id)
+                .label(sleep_label(sleep))
+                .min_hit_size(target)
+                .map(|button| match current == sleep {
+                    true => button.selected(true),
+                    false => button.outline(),
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pending_sleep = None;
+                    this.playback
+                        .update(cx, |playback, cx| playback.set_sleep(sleep, cx));
+                }))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(ui::spoken("sleep-heading", t!("settings-sleep")))
+                    .child(ui::spoken("sleep-remaining", value).font_features(ui::tabular())),
+            )
+            .child(slider)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .children(
+                        [
+                            ("sleep-15", 15),
+                            ("sleep-30", 30),
+                            ("sleep-45", 45),
+                            ("sleep-60", 60),
+                        ]
+                        .map(|(id, minutes)| {
+                            choice(id, Some(Sleep::After(Duration::from_secs(minutes * 60))))
+                        }),
+                    )
+                    .child(choice("sleep-end", Some(Sleep::EndOfTrack)))
+                    .child(choice("sleep-off", None)),
+            )
+            .into_any_element()
     }
 
     /// The Widevine module row, which only appears while the current provider is one whose

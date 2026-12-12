@@ -196,6 +196,8 @@ toast-offline-mode = You are offline. Go online to stream this song.
 offline-title = You are offline.
 offline-go-online = Go online
 toast-download-failed = Could not list the tracks to download.
+toast-download-ready = Downloads are ready to play offline.
+toast-download-unavailable = Some songs could not be downloaded. Try again.
 toast-download-started = Started downloading { $name }
 toast-downloads-started = { $count ->
     [one] Started downloading { $count } song

@@ -337,6 +337,15 @@ impl Root {
         });
 
         let settings = cx.new(|cx| SettingsView::new(session.clone(), playback.clone(), cx));
+        cx.subscribe(
+            &settings,
+            |this, _, _: &crate::screens::settings::OpenDownloads, cx| {
+                this.screens
+                    .library
+                    .update(cx, |library, cx| library.open_downloads(cx));
+            },
+        )
+        .detach();
         let equalizer = Sonora::global(cx).equalizer.clone();
         let equalizer = cx.new(|cx| EqualizerView::new(equalizer, window, cx));
         let settings_header =

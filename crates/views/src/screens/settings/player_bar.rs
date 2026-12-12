@@ -18,12 +18,12 @@ impl SettingsView {
     /// The Player bar page: the layout cards under the page's own title, then when the bar
     /// floats as an island and where, the bar's material and its clock, all in one group.
     pub(super) fn player_bar_groups(&self) -> Vec<Group> {
-        vec![Group::untitled().cards(Slot::PlayerBarLayout).rows([
-            Slot::PlayerBarIsland,
-            Slot::PlayerBarIslandPage,
-            Slot::PlayerBarTransparent,
-            Slot::PlayerBarTimeLeft,
-        ])]
+        let mut rows = Vec::new();
+        if !ui::touch::touch_layout() {
+            rows.extend([Slot::PlayerBarIsland, Slot::PlayerBarIslandPage]);
+        }
+        rows.extend([Slot::PlayerBarTransparent, Slot::PlayerBarTimeLeft]);
+        vec![Group::untitled().cards(Slot::PlayerBarLayout).rows(rows)]
     }
 
     /// When the bar floats as an island, as one segmented control.

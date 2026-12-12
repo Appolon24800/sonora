@@ -85,6 +85,11 @@ impl SettingsView {
     /// The row that opens the folder the active provider's downloads are saved in as plain
     /// audio files. The folder is made when nothing was downloaded yet.
     pub(super) fn open_downloads_row(&self, cx: &mut Context<Self>) -> AnyElement {
+        if !host::capabilities().reveal_in_files {
+            return super::rows::drill("open-downloads", t!("settings-downloads-open"), None, cx)
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(super::OpenDownloads)))
+                .into_any_element();
+        }
         // every account of a provider keeps its downloads in the provider's own folder
         let provider = self
             .session

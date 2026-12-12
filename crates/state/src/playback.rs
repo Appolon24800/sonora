@@ -796,6 +796,7 @@ pub struct Playback {
     /// The position last written to settings for resuming.
     stored: Duration,
     sleep: Option<Sleep>,
+    sleep_started: Instant,
     sleep_task: Option<Task<()>>,
     /// The task still reading files, which the next batch waits for.
     pending_open: Option<Task<()>>,
@@ -980,6 +981,7 @@ impl Playback {
             awaiting_reconnect: false,
             stored: Duration::ZERO,
             sleep: None,
+            sleep_started: Instant::now(),
             sleep_task: None,
             pending_open: None,
             opening: false,
@@ -3217,12 +3219,21 @@ impl Playback {
         self.sleep
     }
 
+    /// Time left on the running timer, independent of playback position and pauses.
+    pub fn sleep_remaining(&self) -> Option<Duration> {
+        match self.sleep {
+            Some(Sleep::After(after)) => Some(after.saturating_sub(self.sleep_started.elapsed())),
+            _ => None,
+        }
+    }
+
     /// Replaces the active sleep request, dropping its timer task when cancelled or superseded.
     /// A timer that runs out while music plays pauses it and says so on a toast.
     pub fn set_sleep(&mut self, sleep: Option<Sleep>, cx: &mut Context<Self>) {
         if sleep == Some(Sleep::EndOfTrack) {
             self.unline();
         }
+        self.sleep_started = Instant::now();
         self.sleep = sleep;
         self.sleep_task = match sleep {
             Some(Sleep::After(after)) => Some(cx.spawn(async move |this, cx| {
