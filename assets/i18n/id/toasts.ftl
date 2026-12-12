@@ -168,9 +168,11 @@ toast-download-cancelled = Unduhan { $name } dibatalkan
 toast-downloads-cancelled = { $count ->
    *[other] Unduhan { $count } lagu dibatalkan
 }
-toast-settings-broken = Perbaiki baris { $name } di settings.json untuk menyimpan perubahan
+toast-settings-broken = Perbaiki baris { $name } di settings.toml untuk menyimpan perubahan
+toast-settings-unmoved = Perbaiki { $name } lalu mulai ulang Sonora agar pengaturan Anda tetap tersimpan
 toast-tray-unavailable = Tidak ada baki sistem untuk menampilkan ikon
 toast-link-copied = Tautan disalin
+toast-share-failed = Server tidak dapat membuat tautan berbagi
 toast-lyrics-copied = Lirik disalin
 toast-link-sign-in = Masuk ke { $name } untuk membuka tautan ini
 toast-keybind-taken = { $name } tidak lagi memiliki pintasan itu
@@ -180,7 +182,7 @@ toast-theme-install-failed = Tidak dapat menginstal { $name }
 toast-theme-delete-failed = Tidak dapat menghapus { $name }
 toast-code-copied = Kode disalin
 toast-settings-save-failed = Pengaturan tidak dapat disimpan
-toast-settings-overwritten = settings.json berubah di disk, jadi perubahan terakhir Anda tidak disimpan
+toast-settings-overwritten = settings.toml berubah di disk, jadi perubahan terakhir Anda tidak disimpan
 toast-widevine-download-failed = Widevine tidak dapat diunduh
 toast-widevine-install-failed = Widevine tidak dapat dipasang
 toast-widevine-remove-failed = Widevine tidak dapat dihapus
@@ -224,3 +226,24 @@ toast-sample-lasting = Notifikasi ini tetap tampil sampai Anda menutupnya
 toast-sample-burst = Notifikasi nomor { $name }
 toast-scrobble-key-refused = { $name } menolak API key Anda
 toast-scrobble-key-refused-note = Sejak 1 Desember 2026, Last.fm hanya menerima akun Last.fm Pro.
+
+toast-playlist-folder-unscanned = { $name } bukan salah satu folder musik Anda
+toast-station-not-saved = Stasiun radio tidak dapat disimpan
+toast-station-not-removed = Stasiun radio tidak dapat dihapus
+toast-stations-imported = { $count ->
+   *[other] Berhasil mengimpor { $count } stasiun radio
+}
+toast-stations-none-found = Tidak ada stasiun radio yang ditemukan di file ini
+toast-stations-not-imported = Stasiun radio tidak dapat diimpor
+toast-stations-exported = Stasiun radio berhasil diekspor
+toast-stations-not-exported = Stasiun radio tidak dapat diekspor
+
+toast-folder-created = Folder dibuat
+toast-folder-renamed = Nama folder diubah
+toast-folder-deleted = Folder dihapus
+toast-folder-left = Dipindahkan keluar dari folder
+toast-plan-refused = { $name } hanya memutar musik dengan paket berbayar
+toast-plan-upgrade = Lihat paket
+toast-cover-server-saved = Server sampul disimpan
+toast-cover-server-empty = Ketik alamat server sampul Anda terlebih dahulu
+toast-autostart-failed = Tidak dapat mengubah pengaturan buka Sonora saat masuk

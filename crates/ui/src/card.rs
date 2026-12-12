@@ -10,14 +10,16 @@ use gpui::{
 
 use crate::artwork::{Artwork, Avatar, cover_palette, prefetching};
 use crate::button::Button;
-use crate::glass::{GLASS_BLUR, blurring};
+use crate::glass::{Glass, blurring};
 use crate::label::{TAILS, Tails as _};
 use crate::metrics::{Text, snapped};
-use crate::motion::{PRESS_SCALE, PRESS_SCALE_CARD, glow_fill, glowing, pressing, solid_fill};
+use crate::motion::{
+    Glowing as _, PRESS_SCALE, PRESS_SCALE_CARD, Pressing as _, glow_fill, solid_fill,
+};
 use crate::skeleton::Skeleton;
 use crate::table::STACKED_LEADING;
 use crate::theme::ActiveTheme as _;
-use crate::tooltip::{Perch, Tipped as _};
+use crate::tooltip::{ClippedText, Perch, Tipped as _};
 use crate::{Badge, Sparkle};
 
 const BAR_TITLE: (Pixels, Pixels) = (px(140.), px(11.));
@@ -30,6 +32,8 @@ const PLAY_INSET: Pixels = px(8.);
 const PLAY_FILL: f32 = 0.55;
 const SCRIM_RATIO: f32 = 0.45;
 const SCRIM_MIN: Pixels = px(14.);
+/// The mark a glance card lays over its cover while what it names is playing.
+const PLAYING_GLYPH: &str = "icons/audio-lines.svg";
 /// The room between a card's title and its caption in rems, the `gap_1p5` of a track row.
 const TEXT_GAP: f32 = 0.375;
 
@@ -39,6 +43,7 @@ type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 type Summon = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type DragStart = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type Warm = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
+type Ahead = Box<dyn Fn(bool, &mut App) + 'static>;
 
 #[derive(IntoElement)]
 pub struct Card {
@@ -55,6 +60,8 @@ pub struct Card {
     trailing: Option<AnyElement>,
     cover: Option<String>,
     fallback: Option<SharedString>,
+    /// A glyph laid over the cover under the overlay veil, see [`Card::glyph`].
+    glyph: Option<SharedString>,
     accent: bool,
     art: Option<Pixels>,
     art_radius: Option<Pixels>,
@@ -73,9 +80,13 @@ pub struct Card {
     tile: Option<Pixels>,
     play: Option<Press>,
     warm: Option<Warm>,
+    /// Told when the pointer comes onto the card and leaves it, see [`Card::ahead`].
+    ahead: Option<Ahead>,
     hint: bool,
     underline: bool,
     playing: bool,
+    /// Whether the play control stops rather than pauses, as it does for a live broadcast.
+    stops: bool,
     chosen: bool,
     tucked: bool,
     glance: bool,
@@ -103,6 +114,7 @@ impl Card {
             trailing: None,
             cover: None,
             fallback: None,
+            glyph: None,
             accent: false,
             art: None,
             art_radius: None,
@@ -119,9 +131,11 @@ impl Card {
             tile: None,
             play: None,
             warm: None,
+            ahead: None,
             hint: false,
             underline: false,
             playing: false,
+            stops: false,
             chosen: false,
             tucked: false,
             glance: false,
@@ -163,6 +177,16 @@ impl Card {
         )
     }
 
+    /// How much taller a tile stands with an eyebrow over its title: the eyebrow's line and the
+    /// gap under it.
+    pub fn eyebrow_height(window: &Window, cx: &App) -> Pixels {
+        let small = cx.theme().text(Text::Small);
+        snapped(
+            px((small / px(1.) * STACKED_LEADING).round()) + window.rem_size() * 0.25,
+            window,
+        )
+    }
+
     /// How tall and wide a glance card stands: its cover with half the usual room round it.
     pub fn glance_size(window: &Window, cx: &App) -> Pixels {
         let theme = cx.theme();
@@ -180,10 +204,24 @@ impl Card {
         self
     }
 
+    /// Makes the play control stop what plays rather than pause it, for a live broadcast that
+    /// cannot be picked up where it was left.
+    pub fn stops(mut self) -> Self {
+        self.stops = true;
+        self
+    }
+
     /// Runs `handler` when the pointer comes to rest on the play button, so the caller can
     /// fetch ahead what a press would start.
     pub fn warm(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.warm = Some(Rc::new(handler));
+        self
+    }
+
+    /// Runs `handler` when the pointer comes onto the card and again with `false` when it
+    /// leaves, so the caller can read ahead the page a press opens.
+    pub fn ahead(mut self, handler: impl Fn(bool, &mut App) + 'static) -> Self {
+        self.ahead = Some(Box::new(handler));
         self
     }
 
@@ -217,6 +255,13 @@ impl Card {
 
     pub fn fallback(mut self, icon: impl Into<SharedString>) -> Self {
         self.fallback = Some(icon.into());
+        self
+    }
+
+    /// Lays `icon` over the cover under a veil, for a card whose picture alone would pass for
+    /// something else, as a folder wearing the cover of a playlist inside it does.
+    pub fn glyph(mut self, icon: impl Into<SharedString>) -> Self {
+        self.glyph = Some(icon.into());
         self
     }
 
@@ -333,7 +378,8 @@ impl Card {
         self
     }
 
-    /// Draws only the cover, with the title in a tooltip beside it.
+    /// Draws only the cover, with the title in a tooltip beside it. The cover takes no play
+    /// press, so a click anywhere on the card runs its press, and a playing card marks its cover.
     pub fn glance(mut self) -> Self {
         self.glance = true;
         self
@@ -387,6 +433,7 @@ impl RenderOnce for Card {
             trailing,
             cover,
             fallback,
+            glyph,
             accent,
             art,
             art_radius,
@@ -403,9 +450,11 @@ impl RenderOnce for Card {
             tile,
             play,
             warm,
+            ahead,
             hint,
             underline,
             playing,
+            stops,
             chosen,
             tucked,
             glance,
@@ -463,7 +512,10 @@ impl RenderOnce for Card {
                 .size(art)
                 .when(circle, Skeleton::circle)
                 .into_any_element(),
-            false if circle => Avatar::new(cover).size(art).into_any_element(),
+            false if circle => Avatar::new(cover)
+                .size(art)
+                .when_some(fallback, Avatar::fallback)
+                .into_any_element(),
             false => Artwork::new(cover)
                 .size(art)
                 .when_some(art_radius, Artwork::corner_radius)
@@ -471,16 +523,43 @@ impl RenderOnce for Card {
                 .when(accent, Artwork::accent)
                 .into_any_element(),
         };
-        let leading = match play {
+        let leading = match glyph.filter(|_| !loading) {
+            None => leading,
+            Some(glyph) => crate::artwork::marked(leading, art, corner, glyph, cx),
+        };
+        let leading = match glance && playing {
+            false => leading,
+            true => div()
+                .relative()
+                .flex_none()
+                .size(art)
+                .child(leading)
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(corner)
+                        .bg(theme.overlay)
+                        .child(
+                            svg()
+                                .path(icons::path(PLAYING_GLYPH))
+                                .size(px((art / px(1.) * SCRIM_RATIO).round()).max(SCRIM_MIN))
+                                .flex_none()
+                                .text_color(theme.overlay_foreground),
+                        ),
+                )
+                .into_any_element(),
+        };
+        let leading = match play.filter(|_| !glance) {
             None => leading,
             Some(play) => {
-                let glyph = match playing {
-                    true => "icons/pause-filled.svg",
-                    false => "icons/play-filled.svg",
-                };
-                let hint = match playing {
-                    true => "play-pause",
-                    false => "common-play",
+                let (glyph, hint) = match (playing, stops) {
+                    (true, true) => ("icons/stop-filled.svg", "play-stop"),
+                    (true, false) => ("icons/pause-filled.svg", "play-pause"),
+                    (false, _) => ("icons/play-filled.svg", "common-play"),
                 };
                 let control = match tile {
                     Some(_) => {
@@ -512,7 +591,7 @@ impl RenderOnce for Card {
                                     .rounded_full()
                                     .fill(play_fill.background.opacity(PLAY_FILL), play_fill.hover)
                                     .tint(play_fill.foreground)
-                                    .when(blurring(cx), |button| button.backdrop_blur(GLASS_BLUR))
+                                    .when(blurring(cx), Glass::frost)
                                     .shadow_sm()
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
@@ -547,12 +626,7 @@ impl RenderOnce for Card {
                                     .bg(theme.overlay)
                                     .role(gpui::accesskit::Role::Button)
                                     .aria_label(i18n::lookup(hint, None))
-                                    // A glance card is little more than its cover, so the
-                                    // scrim over it shows the title the card would.
-                                    .map(|this| match glance {
-                                        true => this.tip_label(title.clone(), Perch::Trailing),
-                                        false => this.tip(hint, Perch::Below),
-                                    })
+                                    .tip(hint, Perch::Below)
                                     .child(
                                         svg()
                                             .path(icons::path(glyph))
@@ -593,7 +667,9 @@ impl RenderOnce for Card {
                                     }
                                 })
                             });
-                        pressing(cover, &held, PRESS_SCALE, window, cx).into_any_element()
+                        cover
+                            .pressing(&held, PRESS_SCALE, window, cx)
+                            .into_any_element()
                     }
                 }
             }
@@ -630,7 +706,10 @@ impl RenderOnce for Card {
             })
             .text_color(tint.unwrap_or(theme.foreground))
             .when_some(size, |this, size| this.text_size(theme.text(size)))
-            .child(title);
+            .map(|this| match hint {
+                true => this.child(title),
+                false => this.child(ClippedText::new("text", title)),
+            });
         let heading = match explicit || recommended || mark.is_some() {
             false => title.into_any_element(),
             true => div()
@@ -804,19 +883,26 @@ impl RenderOnce for Card {
             }));
 
         let mut card = match pressable {
-            true => pressing(card, &id, PRESS_SCALE_CARD, window, cx),
+            true => card.pressing(&id, PRESS_SCALE_CARD, window, cx),
             false => card,
         };
         card.style().refine(&overrides);
+        let heard = ahead.map(|ahead| {
+            Box::new(move |hovered: &bool, _: &mut Window, cx: &mut App| ahead(*hovered, cx))
+                as Box<dyn Fn(&bool, &mut Window, &mut App)>
+        });
         let Some(fill) = glow_color else {
-            return card;
+            return match heard {
+                Some(heard) => card.on_hover(heard),
+                None => card,
+            };
         };
         let rest = solid_fill(&overrides);
         // A card with a fill of its own tints it under the pointer rather than trading it for
         // the translucent hover colour.
         let fill = rest.map_or(fill, |rest| rest.blend(fill));
         let lit = lit.is_some_and(|(lit, _)| lit);
-        let (card, level) = glowing(card, &id, lit, 1., window, cx);
+        let (card, level) = card.glow_level_hearing(&id, lit, 1., heard, window, cx);
         match glow_fill(rest, fill, level) {
             Some(color) => card.bg(color),
             None => card,

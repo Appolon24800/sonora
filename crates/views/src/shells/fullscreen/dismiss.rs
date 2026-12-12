@@ -146,7 +146,7 @@ impl FullscreenView {
                     && let Some(track) = self.playback.read(cx).shown_track(cx)
                     && let Some(album) = track.album_id
                 {
-                    open_album(&album, cx);
+                    open_album(&album.text(), cx);
                 }
             }
             TouchPhase::Ended => {

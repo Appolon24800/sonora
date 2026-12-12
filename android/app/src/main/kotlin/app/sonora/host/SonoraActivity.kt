@@ -156,6 +156,11 @@ class SonoraActivity : Activity() {
      */
     private fun recordFrameStats() {
         if (!intent.getBooleanExtra("frame_stats", false)) return
+        if (packageName.endsWith(".benchmark")) {
+            window.attributes = window.attributes.apply {
+                screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_OFF
+            }
+        }
         val folder = getExternalFilesDir(null) ?: return
         android.system.Os.setenv("GPUI_FRAME_STATS", "$folder/frame_stats.txt", true)
     }

@@ -51,8 +51,8 @@ impl Controls {
         self.media.publish(match track {
             Some(track) => NowPlaying {
                 title: track.name.clone(),
-                artists: vec![track.artists.clone()],
-                album: Some(track.album.clone()),
+                artists: vec![track.artists.to_string()],
+                album: Some(track.album.to_string()),
                 artwork_url: cover.map(str::to_owned),
                 duration: Some(track.duration),
             },

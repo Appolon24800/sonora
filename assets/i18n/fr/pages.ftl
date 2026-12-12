@@ -94,7 +94,6 @@ artist-filter-singles = Singles
 artist-filter-eps = EP
 artist-appears-on = Apparaît sur
 album-also-like = Vous aimerez peut-être aussi
-album-tab-artists = Artistes
 album-label = ℗ { $label }
 
 # user profile page
@@ -148,7 +147,6 @@ search-saved =
 
 # song page
 song-eyebrow = Titre
-song-view-album = Voir l'album
 song-about = À propos de ce titre
 song-album = Album
 song-album-artist = Artiste de l'album
@@ -199,3 +197,4 @@ tags-composer = Compositeur
 tags-publisher = Éditeur
 tags-isrc = ISRC
 tags-comment = Commentaire
+tags-keep-dates = Garder la date du fichier

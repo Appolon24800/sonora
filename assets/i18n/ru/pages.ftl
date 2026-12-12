@@ -1,6 +1,7 @@
 members-title = Участники
 members-empty = Начните сессию или присоединитесь к ней, чтобы увидеть, кто слушает вместе с вами
 members-picked = Добавил(а) трек, который сейчас играет
+members-listens-on = { $name }, слушает в { $service }
 
 # login
 login-restoring = Проверяем сохранённую сессию…
@@ -71,6 +72,10 @@ login-offline-use = Продолжить офлайн
 
 # album and playlist pages
 
+# playlist folder page
+folder-empty = Эта папка пуста
+folder-missing = Этой папки больше нет в вашей медиатеке
+
 # artist page
 artist-eyebrow = Исполнитель
 artist-monthly-listeners = { $count ->
@@ -99,7 +104,6 @@ artist-filter-singles = Синглы
 artist-filter-eps = EP
 artist-appears-on = Появляется в
 album-also-like = Вам также может понравиться
-album-tab-artists = Артисты
 album-label = ℗ { $label }
 
 # user profile page
@@ -156,12 +160,12 @@ search-saved =
 
 # song page
 song-eyebrow = Трек
-song-view-album = Открыть альбом
 song-about = О треке
 song-album = Альбом
 song-album-artist = Исполнитель альбома
 song-released = Дата выхода
 song-streams = Прослушивания
+song-description = Описание
 song-position = Позиция
 song-label = Лейбл
 song-popularity = Популярность
@@ -207,3 +211,4 @@ tags-composer = Композитор
 tags-publisher = Издатель
 tags-isrc = ISRC
 tags-comment = Комментарий
+tags-keep-dates = Сохранить дату файла

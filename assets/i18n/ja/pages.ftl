@@ -91,7 +91,6 @@ artist-filter-singles = シングル
 artist-filter-eps = EP
 artist-appears-on = 参加作品
 album-also-like = おすすめ
-album-tab-artists = アーティスト
 album-label = ℗ { $label }
 
 # user profile page
@@ -142,7 +141,6 @@ search-saved =
 
 # song page
 song-eyebrow = 曲
-song-view-album = アルバムを表示
 song-about = この曲について
 song-album = アルバム
 song-album-artist = アルバムアーティスト
@@ -193,3 +191,4 @@ tags-composer = 作曲者
 tags-publisher = 発行元
 tags-isrc = ISRC
 tags-comment = コメント
+tags-keep-dates = ファイルの日付を保持

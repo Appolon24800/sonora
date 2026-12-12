@@ -91,7 +91,6 @@ artist-filter-singles = Đĩa đơn
 artist-filter-eps = EP
 artist-appears-on = Xuất hiện trong
 album-also-like = Có thể bạn cũng thích
-album-tab-artists = Nghệ sĩ
 album-label = ℗ { $label }
 
 # user profile page
@@ -142,7 +141,6 @@ search-saved =
 
 # song page
 song-eyebrow = Bài hát
-song-view-album = Xem album
 song-about = Giới thiệu bài hát
 song-album = Album
 song-album-artist = Nghệ sĩ album
@@ -193,3 +191,4 @@ tags-composer = Nhà soạn nhạc
 tags-publisher = Nhà phát hành
 tags-isrc = ISRC
 tags-comment = Ghi chú
+tags-keep-dates = Giữ ngày của tệp

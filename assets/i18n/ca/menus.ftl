@@ -1,6 +1,7 @@
 # track menu
 menu-new-playlist = Llista de reproducció nova
-menu-import-playlist = Importa una llista o una carpeta…
+menu-import-playlist = Importa una llista…
+menu-playlist-from-folder = Crea una llista a partir d'una carpeta…
 menu-no-playlists = No hi ha cap llista de reproducció
 menu-search-playlists = Cerca una llista de reproducció
 menu-save-library = Biblioteca
@@ -20,7 +21,6 @@ menu-downloading = S'està baixant. Fes-hi clic per aturar la baixada
 menu-start-radio = Inicia la ràdio
 menu-go-to-album = Ves a l'àlbum
 menu-go-to-artist = Ves a l'artista
-menu-go-to-playlist = Ves a la llista de reproducció
 menu-view-details = Mostra els detalls
 menu-copy-link = Copia l'enllaç
 menu-select-all = Selecciona-ho tot

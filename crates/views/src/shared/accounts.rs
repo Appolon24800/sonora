@@ -6,7 +6,7 @@ use i18n::t;
 use router::{Destination, Screen, SettingsPage, navigate};
 use state::{ProviderInfo, Session, Sonora};
 
-use super::{account_label, provider_logo};
+use super::{account_label, marks::ProviderMark};
 
 /// One place to play from, as a row or a menu item names it.
 #[derive(Clone, PartialEq)]
@@ -17,7 +17,7 @@ pub(crate) struct Account {
     pub active: bool,
 }
 
-/// Every account the session holds, each named with its server where it has one, in the
+/// Every account the session holds, with labels for multiple servers, in the
 /// session's order. A guest session is among them by its own name.
 pub(crate) fn accounts(session: &Session) -> Vec<Account> {
     session
@@ -35,23 +35,16 @@ fn stored(info: ProviderInfo) -> Option<Account> {
     }
     let label = match info.guest {
         true => t!("login-guest-title"),
-        false => match account_label(&info) {
-            Some(server) => {
-                t!(
-                    "account-service-server",
-                    service = info.name,
-                    server = &server
-                )
-            }
-            None => SharedString::from(info.name),
-        },
+        false => account_label(&info)
+            .filter(|_| info.several)
+            .unwrap_or_else(|| SharedString::from(info.name)),
     };
     Some(Account {
         slug: info.slug,
         label,
         icon: match info.guest {
             true => "icons/hat-glasses.svg",
-            false => provider_logo(info.slug),
+            false => ProviderMark::of(info.slug).logo(),
         },
         active: info.active,
     })

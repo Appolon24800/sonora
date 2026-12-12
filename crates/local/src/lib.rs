@@ -15,13 +15,15 @@ mod wire;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow};
 use async_trait::async_trait;
+use music::features::{
+    FileDeletion, PlaylistArrival, PlaylistCovers, PlaylistFiles, PlaylistOrder, TagEditing,
+};
 use music::{
-    Arrival, Capabilities, Catalog, InputSource, MusicApi, MusicProvider, PlaybackFactory,
-    PromptSink, ProviderSession, ScanDepth, Shape, SignIn, Track, UserProfile,
+    Arrival, Catalog, Features, InputSource, MusicProvider, PlaybackFactory, PromptSink,
+    ProviderSession, ScanDepth, Shape, SignIn, Track, UserProfile,
 };
 use storage::{Cache, Database};
 
@@ -73,7 +75,7 @@ impl LocalProvider {
                 .album_move_paths
                 .get(from)
                 .is_some_and(|paths| !paths.is_empty() && paths.iter().all(&active))
-                && scanned.albums.iter().any(|album| album.id == *to)
+                && scanned.albums.iter().any(|album| album.id.as_str() == to)
         });
         let store = store::Store::new(self.database.clone());
         store.reconcile(&scanned.report, &scanned.tracks)?;
@@ -84,12 +86,12 @@ impl LocalProvider {
             }
             Err(error) => log::warn!("local: cannot check missing music references: {error:#}"),
         }
-        let api: Arc<dyn MusicApi> = Arc::new(client::LocalClient::new(
+        let client = Arc::new(client::LocalClient::new(
             scanned,
             self.database.clone(),
             self.index.clone(),
         ));
-        let playback: Arc<dyn PlaybackFactory> = Arc::new(playback::Factory);
+        let playback: Arc<dyn PlaybackFactory> = playback::factory();
 
         Ok(ProviderSession {
             profile: UserProfile {
@@ -97,32 +99,20 @@ impl LocalProvider {
                 display_name: "Local Files".to_owned(),
                 avatar: None,
             },
-            api,
-            playback,
-            shape: Shape::Catalog(Catalog::Fixed),
-            authenticated: false,
             // Files on disk: favorites are kept here, but nothing suggests a station and
             // nothing counts a play. A song's date is its file's, which says nothing about when
             // it went into a playlist, but a playlist only ever grows at its end.
-            capabilities: Capabilities {
-                follow_artists: true,
-                radio: false,
-                collection_radio: &[],
-                playcounts: false,
-                pins: false,
-                transcode: false,
-                playlist_covers: true,
-                smart_playlists: false,
-                playlist_order: true,
-                keeps: false,
-                downloads: false,
-                plain_downloads: false,
-                qualities: &[],
-                download_gap: Duration::ZERO,
-                song_arrival: None,
-                playlist_arrival: Some(Arrival::OldestFirst),
-                playlist_visibility: true,
-            },
+            features: Features::default()
+                .with::<dyn PlaylistCovers>(client.clone())
+                .with::<dyn PlaylistOrder>(client.clone())
+                .with::<dyn TagEditing>(client.clone())
+                .with::<dyn FileDeletion>(client.clone())
+                .with::<dyn PlaylistFiles>(client.clone())
+                .fact(PlaylistArrival(Arrival::OldestFirst)),
+            api: client,
+            playback,
+            shape: Shape::Catalog(Catalog::Fixed),
+            authenticated: false,
         })
     }
 }
@@ -138,15 +128,55 @@ impl MusicProvider for LocalProvider {
     }
 
     fn playback_factory(&self) -> Option<Arc<dyn PlaybackFactory>> {
-        Some(Arc::new(playback::Factory))
+        Some(playback::factory())
     }
 
     fn track_from_path(&self, path: &Path) -> Option<Track> {
-        let mut track = wire::track_from_file(path, None, None, &self.cache_dir)?.track;
+        let tagged = wire::track_from_file(path, None, None, &self.cache_dir)?;
+        if !tagged.readable || !tagged.track.playable {
+            return None;
+        }
+        let mut track = tagged.track;
         if track.cover.is_none() {
-            track.cover = wire::art_beside(path);
+            track.cover = wire::art_beside(path).map(Into::into);
         }
         Some(track)
+    }
+
+    fn files_from_folder(&self, path: &Path) -> Option<Vec<PathBuf>> {
+        if !path.is_dir() {
+            return None;
+        }
+        let listing = match std::fs::read_dir(path) {
+            Ok(listing) => listing,
+            Err(error) => {
+                log::warn!("local: cannot read folder {}: {error}", path.display());
+                return None;
+            }
+        };
+        let mut files: Vec<PathBuf> = listing
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                match scan::is_folder(&entry, &path) {
+                    true => None,
+                    false if scan::is_audio_file(&path) => Some(path),
+                    false => None,
+                }
+            })
+            .collect();
+        files.sort();
+        Some(files)
+    }
+
+    fn files_from_playlist(&self, path: &Path) -> Option<Vec<PathBuf>> {
+        let extension = path.extension()?.to_str()?;
+        if !extension.eq_ignore_ascii_case("m3u") && !extension.eq_ignore_ascii_case("m3u8") {
+            return None;
+        }
+        let bytes = std::fs::read(path).ok()?;
+        let beside = path.parent().unwrap_or_else(|| Path::new(""));
+        Some(m3u::read(&bytes, beside))
     }
 
     fn listening_to(&self) -> &'static str {

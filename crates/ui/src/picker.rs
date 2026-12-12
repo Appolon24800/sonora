@@ -276,7 +276,6 @@ impl RenderOnce for Picker {
                 .ghost(),
         };
         let button = button
-            .steady()
             .when(small, Button::small)
             .when_some(min_hit_size, Button::min_hit_size)
             .when(ghost, Button::ghost)

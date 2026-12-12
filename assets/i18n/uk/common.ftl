@@ -47,7 +47,6 @@ unit-bpm = { $value } BPM
 unit-kbps = { $value } кбіт/с
 unit-gb = { $value } ГБ
 unit-mb = { $value } МБ
-unit-fps = { $value } FPS
 unit-px = { $value } px
 runtime-seconds = { $seconds } с
 runtime-minutes = { $minutes } хв { $seconds } с
@@ -139,6 +138,7 @@ column-album = Альбом
 column-genre = Жанр
 column-date-added = Дата додавання
 column-date-liked = В улюбленому з
+column-random = Випадковий порядок
 column-added-by = Додав
 column-modified = Змінено
 column-length = Тривалість
@@ -188,6 +188,7 @@ kind-song = Трек
 kind-artist = Виконавець
 kind-album = Альбом
 kind-playlist = Плейлист
+kind-folder = Папка
 
 # song languages
 language-ar = Арабська
@@ -218,6 +219,18 @@ count-tracks =
         [one] { $count } трек
         [few] { $count } треки
        *[other] { $count } треків
+    }
+count-playlists =
+    { $count ->
+        [one] { $count } плейлист
+        [few] { $count } плейлисти
+       *[other] { $count } плейлистів
+    }
+count-folders =
+    { $count ->
+        [one] { $count } папка
+        [few] { $count } папки
+       *[other] { $count } папок
     }
 
 # dates
