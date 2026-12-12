@@ -1120,10 +1120,8 @@ impl FullscreenView {
             // The bar occludes the page, whose own listener would never hear the pointer here.
             .on_mouse_move(cx.listener(Self::hover))
             .on_click(|_, _, cx| cx.stop_propagation());
-        // Reserve the same border as the desktop player bar.
-        let base = base.when(!ui::touch::touch_layout(), |this| {
-            this.border_t_1().border_color(gpui::transparent_black())
-        });
+        // It stands on the player's own ground. The bar's top line takes no room, so nothing
+        // here stands in for it and the controls inside stand where the bar has them.
         PlayerBar::arrange(base, parts, window, cx)
     }
 
