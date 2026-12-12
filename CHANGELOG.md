@@ -17,6 +17,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Scrolling through songs and search results takes less work on each frame.
 - Android Home fills the screen without top or bottom dividers.
 - Lyrics open more smoothly on Android.
 - On Android, adjust volume with the phone's buttons.
@@ -32,6 +33,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Swiping through a list no longer leaves a hover highlight on a row.
 - Android lists scroll immediately after you close the sidebar.
 - Swiping through albums on Android no longer opens the sidebar.
 - The Android player's controls have even side margins.

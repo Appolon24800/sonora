@@ -903,6 +903,10 @@ impl TableSource for TrackSource {
         Some(track.pin()?.origin(self.origin_tag(track, tracks, cx)))
     }
 
+    fn thumbnail(&self, row: usize, cx: &App) -> Option<String> {
+        self.provider.tracks(cx).get(row)?.cover.clone()
+    }
+
     fn cell(&self, cell: Cell<TrackField>, cx: &mut App) -> AnyElement {
         let muted = cx.theme().muted_foreground;
 

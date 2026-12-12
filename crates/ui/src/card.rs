@@ -8,8 +8,7 @@ use gpui::{
     rems, svg,
 };
 
-use crate::artwork::cover_palette;
-use crate::artwork::{Artwork, Avatar};
+use crate::artwork::{Artwork, Avatar, cover_palette, prefetching};
 use crate::button::Button;
 use crate::glass::{GLASS_BLUR, blurring};
 use crate::label::{TAILS, Tails as _};
@@ -420,14 +419,19 @@ impl RenderOnce for Card {
         let inset = theme.metrics.pad;
         let height = snapped(theme.metrics.list_row, window);
         let listed = art.is_none() && tile.is_none();
-        // The play button wears the cover's own colours once the cache has the art,
-        // and the theme's primary until then.
-        let play_fill =
-            theme.cover_fill(cover.as_deref().and_then(|cover| cover_palette(cover, cx)));
         let art_radius = art_radius.or_else(|| tile.map(|_| theme.radius));
         let art = art
             .or(tile)
             .unwrap_or_else(|| snapped(height - inset * 2., window));
+        // A deck prefetches just the artwork. Skip the text, controls and
+        // animation state until the card actually enters the viewport.
+        if prefetching() {
+            return base.when(!loading, |base| base.child(Artwork::new(cover).size(art)));
+        }
+        // The play button wears the cover's own colours once the cache has the art,
+        // and the theme's primary until then.
+        let play_fill =
+            theme.cover_fill(cover.as_deref().and_then(|cover| cover_palette(cover, cx)));
         // How round the cover is, which the scrim over it and a glance card around it follow.
         let corner = match (circle, art_radius) {
             (true, _) => art / 2.,

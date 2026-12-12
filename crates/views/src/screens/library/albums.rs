@@ -408,6 +408,10 @@ impl TableSource for AlbumSource {
         }
     }
 
+    fn thumbnail(&self, row: usize, cx: &App) -> Option<String> {
+        self.albums(cx).get(row)?.cover.clone()
+    }
+
     fn cell(&self, cell: Cell<AlbumField>, cx: &mut App) -> AnyElement {
         let theme = *cx.theme();
         let muted = theme.muted_foreground;

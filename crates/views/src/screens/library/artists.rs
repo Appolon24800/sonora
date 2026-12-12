@@ -253,6 +253,10 @@ impl TableSource for ArtistSource {
         }
     }
 
+    fn thumbnail(&self, row: usize, cx: &App) -> Option<String> {
+        self.artists(cx).get(row)?.cover.clone()
+    }
+
     fn cell(&self, cell: Cell<ArtistField>, cx: &mut App) -> AnyElement {
         let theme = *cx.theme();
         let muted = theme.muted_foreground;

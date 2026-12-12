@@ -266,6 +266,10 @@ impl TableSource for PlaylistSource {
         ))
     }
 
+    fn thumbnail(&self, row: usize, cx: &App) -> Option<String> {
+        self.playlists(cx).get(row)?.cover.clone()
+    }
+
     fn cell(&self, cell: Cell<PlaylistField>, cx: &mut App) -> AnyElement {
         let theme = *cx.theme();
         let muted = theme.muted_foreground;

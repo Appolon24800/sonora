@@ -167,6 +167,10 @@ pub trait TableSource: 'static {
     fn sorts_by(&self, field: Self::Field, cx: &App) -> bool {
         self.populated(field, cx)
     }
+
+    /// The cover shown in the artwork column. Offscreen rows only need this URL.
+    fn thumbnail(&self, row: usize, cx: &App) -> Option<String>;
+
     fn cell(&self, cell: Cell<Self::Field>, cx: &mut App) -> AnyElement;
 
     fn picking(&self) -> bool {
@@ -894,8 +898,11 @@ impl Viewport {
         }
     }
 
-    fn rows(&self, row: Pixels) -> usize {
-        (self.height / row).ceil().max(0.) as usize + OVERSCAN + OVERSCAN_ABOVE
+    /// The first slot below the visible rows and their overscan. The page hero
+    /// and table head take space above the rows until they scroll out of view.
+    fn end(&self, head: Pixels, row: Pixels) -> usize {
+        let bottom = self.top + self.height - self.lead - head;
+        (bottom / row).ceil().max(0.) as usize + OVERSCAN
     }
 
     /// The first row to draw: the one under the top edge of the viewport — the head's
@@ -1453,7 +1460,7 @@ impl<S: TableSource> TableState<S> {
     ) -> Vec<AnyElement> {
         let theme = cx.theme();
         let first = self.viewport.first(head, row_height);
-        let last = (first + self.viewport.rows(row_height)).min(count);
+        let last = self.viewport.end(head, row_height).min(count);
         let bar = theme.metrics.table_row * SKELETON_BAR;
         let text = theme.text(Text::Body) * SKELETON_TEXT;
 
@@ -1906,7 +1913,10 @@ impl<S: TableSource> TableState<S> {
         let theme = *cx.theme();
         let count = self.delegate.order.len();
         let first = self.viewport.first(head, row_height);
-        let last = (first + self.viewport.rows(row_height)).min(self.delegate.slots());
+        let last = self
+            .viewport
+            .end(head, row_height)
+            .min(self.delegate.slots());
         let sectioned = !self.delegate.headings.is_empty();
         let bottom = self.corners.bottom_left.max(self.corners.bottom_right);
         let marked = &self.delegate.marked;
@@ -2135,38 +2145,27 @@ impl<S: TableSource> TableState<S> {
             .into_any_element()
     }
 
-    /// The thumbnail cells of the rows within `PREFETCH_REACH` of the drawn ones, laid out
-    /// unseen so their covers are loading before they scroll in.
-    fn upcoming(&self, drawn: Range<usize>, row_height: Pixels, cx: &mut App) -> Prefetch {
+    /// Request artwork on both sides of the viewport without building the cells.
+    fn upcoming(&self, drawn: Range<usize>, row_height: Pixels, cx: &App) -> Prefetch {
         let count = self.delegate.order.len();
         let reach = (self.viewport.height * PREFETCH_REACH / row_height)
             .ceil()
             .max(0.) as usize;
-        let before = drawn.start.saturating_sub(reach)..drawn.start;
+        let before = drawn.start.saturating_sub(reach)..drawn.start.min(count);
         let after = drawn.end..(drawn.end + reach).min(count);
-
-        let mut cells = Vec::new();
-        for display in before.chain(after) {
-            let row = self.delegate.row(display);
-            for (ix, column) in self.delegate.columns.iter().enumerate() {
-                if !matches!(column.spec.width, Width::Thumb) {
-                    continue;
-                }
-                let cell = Cell {
-                    field: column.spec.field,
-                    width: self.delegate.inner_width(ix),
-                    height: row_height,
-                    align: column.spec.align,
-                    display,
-                    row,
-                    carries: None,
-                    stacked: false,
-                    sectioned: false,
-                };
-                cells.push(self.delegate.source.cell(cell, cx));
-            }
+        if !self
+            .delegate
+            .columns
+            .iter()
+            .any(|column| matches!(column.spec.width, Width::Thumb))
+        {
+            return Prefetch::new([]);
         }
-        Prefetch::new(cells)
+        Prefetch::thumbnails(before.chain(after).filter_map(|display| {
+            self.delegate
+                .source
+                .thumbnail(self.delegate.row(display), cx)
+        }))
     }
 }
 

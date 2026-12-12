@@ -499,11 +499,41 @@ impl ArtworkCache {
         }
     }
 
-    fn prepared(&self, resource: &Resource, edge: u32, soft: bool) -> Option<Arc<RenderImage>> {
-        match soft {
-            true => self.soft.get(&(resource.clone(), edge)).cloned(),
-            false => None,
+    /// Reuse a decoded cover for both layout and paint. Soft covers are
+    /// separate images, so they can be ready after the original has expired.
+    fn ready(&mut self, resource: &Resource, edge: u32, soft: bool) -> Option<Arc<RenderImage>> {
+        let key = (resource.clone(), edge);
+        if soft {
+            return self.soft.get(&key).cloned();
         }
+        let cached = self.items.get_mut(&key)?;
+        cached.used = Instant::now();
+        cached.value.as_ref().ok().cloned()
+    }
+
+    /// A pending request can finish between layout and paint. Keep checking
+    /// it in both phases until we have the exact image.
+    fn source(
+        cache: Entity<Self>,
+        resource: Resource,
+        edge: u32,
+        soft: bool,
+        cx: &mut App,
+    ) -> ImageSource {
+        if let Some(image) = cache.update(cx, |cache, _| cache.ready(&resource, edge, soft)) {
+            return ImageSource::Render(image);
+        }
+        ImageSource::Custom(Arc::new(move |window, cx| {
+            cache.update(cx, |cache, cx| {
+                let Some(loaded) = cache.load_at(&resource, edge, window, cx) else {
+                    return match soft {
+                        true => None,
+                        false => cache.stand_in(&resource, edge).map(Ok),
+                    };
+                };
+                Some(loaded.map(|image| cache.prepare(&resource, edge, soft, image, cx)))
+            })
+        }))
     }
 
     fn prepare(
@@ -852,12 +882,22 @@ pub fn prefetching() -> bool {
 /// covers are loading when they scroll in. It takes no room and draws nothing.
 pub struct Prefetch {
     rows: Vec<AnyElement>,
+    thumbnails: Vec<String>,
 }
 
 impl Prefetch {
     pub fn new(rows: impl IntoIterator<Item = AnyElement>) -> Self {
         Self {
             rows: rows.into_iter().collect(),
+            thumbnails: Vec::new(),
+        }
+    }
+
+    /// Table covers all have the same size, so the cache can load them in one pass.
+    pub(crate) fn thumbnails(urls: impl Iterator<Item = String>) -> Self {
+        Self {
+            rows: Vec::new(),
+            thumbnails: urls.collect(),
         }
     }
 }
@@ -881,6 +921,16 @@ impl Element for Prefetch {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
+        if !self.thumbnails.is_empty() {
+            let edge = sample_edge(snapped(cx.theme().metrics.table_thumb, window), window);
+            let outer = PREFETCHING.replace(true);
+            ArtworkCache::entity(cx).update(cx, |cache, cx| {
+                for url in self.thumbnails.drain(..) {
+                    cache.load_at(&resource(url), edge, window, cx);
+                }
+            });
+            PREFETCHING.set(outer);
+        }
         for row in self.rows.drain(..) {
             prefetch(row, window, cx);
         }
@@ -1134,33 +1184,10 @@ impl RenderOnce for Artwork {
                 }
                 // Drawn at once rather than after `img`'s loading delay, and under the cover,
                 // so a cover that lands mid-pulse simply covers it.
-                let waiting = !overlay && !cache.read(cx).holds(&resource, edge, soft);
-                let source = ImageSource::Custom(Arc::new({
-                    let cache = cache.clone();
-                    move |window, cx| {
-                        if let Some(prepared) =
-                            cache.update(cx, |cache, _| cache.prepared(&resource, edge, soft))
-                        {
-                            return Some(Ok(prepared));
-                        }
-                        let Some(loaded) = cache
-                            .update(cx, |cache, cx| cache.load_at(&resource, edge, window, cx))
-                        else {
-                            return match soft {
-                                true => None,
-                                false => cache
-                                    .update(cx, |cache, _| cache.stand_in(&resource, edge))
-                                    .map(Ok),
-                            };
-                        };
-                        let loaded = loaded.map(|image| {
-                            cache.update(cx, |cache, cx| {
-                                cache.prepare(&resource, edge, soft, image, cx)
-                            })
-                        });
-                        Some(loaded)
-                    }
-                }));
+                let source = ArtworkCache::source(cache.clone(), resource.clone(), edge, soft, cx);
+                let waiting = !overlay
+                    && !matches!(source, ImageSource::Render(_))
+                    && !cache.read(cx).holds(&resource, edge, soft);
                 refined(
                     div()
                         .relative()
@@ -1179,7 +1206,6 @@ impl RenderOnce for Artwork {
                         })
                         .child(
                             img(source)
-                                .image_cache(&cache)
                                 .w(size)
                                 .h(tall)
                                 .object_fit(fit)
