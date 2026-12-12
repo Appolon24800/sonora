@@ -107,9 +107,9 @@ impl Adaptive {
             return;
         };
 
-        // The track we sampled ahead is usually the one that just started, so
-        // the recolour lands without a round trip.
-        match self.ready(&cover) {
+        // The mini player may already have sampled this cover. Use its colours
+        // on the first frame so opening the player needs only the shell fade.
+        match self.ready(&cover).or_else(|| ui::cover_palette(&cover, cx)) {
             Some(palette) => {
                 self.task = None;
                 self.apply(palette, instant, cx);

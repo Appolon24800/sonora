@@ -1,15 +1,14 @@
 # Sonora on mobile: status
 
-Updated 2026-12-10.
+Updated 2026-12-12.
 
-The Galaxy S21 has the optimized ARM64 Sonora Benchmark. The player bar reaches the screen's
-edges around the camera cutout and the gesture bar, checked on the phone in both orientations
-and with the keyboard open. On a touch layout there is no title bar: a drag towards the right
-opens the sidebar, a tap or a drag up on the mini player opens the player, and a drag sideways
-changes the song, all checked on the phone. The phone mini-player remains one row, with 16 dp of
-horizontal padding on the S21. Verified both changes on the phone. The Navidrome
-endpoint responds, but the device snapshot helper could not fill Sonora's login
-form.
+On the Galaxy S21, Home scrolls behind the camera cutout and the mini player reaches the
+gesture bar. Album rows take horizontal swipes in both directions. Swipe right elsewhere to
+open the sidebar. Lists accept the first swipe after the sidebar closes.
+
+Tap the song or drag the mini player up to open the player. A short pull on the artwork
+springs back and a longer pull closes the player. Phone playback controls have their own row
+below the seek bar. The mini player still fits on one row with 16 dp of padding on each side.
 
 ## Done
 
@@ -52,8 +51,7 @@ form.
   case, a frame-level layer that does not blur is kept while what it drew is unchanged, and the
   visualizer's box stands only as tall as its wave. On the S21 the lyrics view holds 120 Hz while
   its lines are still and the artwork view holds it in a quiet passage
-  ([evidence](evidence/2026-12-10-player-gpu-time/README.md)). gpui `perf/frame-reuse` is at
-  `b989394` and gpui-mobile `sonora/fullscreen-renderer` at `c4e91c1`. The host paces frames
+  ([evidence](evidence/2026-12-10-player-gpu-time/README.md)). The host paces frames
   by the refresh interval its vsync thread measures, so a frame between one and two refreshes
   long no longer waits for every other vsync
   ([evidence](evidence/2026-12-10-flick-gestures/README.md)).
