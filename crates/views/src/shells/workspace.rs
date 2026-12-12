@@ -464,12 +464,16 @@ impl Render for Workspace {
         // A cutout at a side takes the row's edge. The player bar below covers that room with
         // its own ground, as the title bar does above.
         let sides = window.insets().effective();
-        // Home and the toolbar account for the cutout in their first row.
+        // Detail pages draw their own toolbar over the cover backdrop.
         let touch = ui::touch::touch_layout();
         let tools = touch.then_some(self.tools.clone()).flatten();
         let home =
             self.content.entity_type() == std::any::TypeId::of::<crate::screens::home::HomeView>();
         let bare = touch && tools.is_none() && !home;
+        let tools = tools.filter(|_| {
+            self.content.entity_type()
+                != std::any::TypeId::of::<crate::screens::detail::DetailView>()
+        });
         // The scrim is what fades the outgoing page: it is the page's own colour at
         // full strength, so covering the content with it costs no layout and the
         // content view keeps its cache. A see-through window has no such colour. The
@@ -527,17 +531,7 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             // The page's tools, right where the title bar would hold them.
             .when_some(tools, |this, tools| {
-                this.child(
-                    div()
-                        .flex()
-                        .flex_none()
-                        .w_full()
-                        .items_center()
-                        .justify_end()
-                        .pl(sides.left)
-                        .pr(sides.right)
-                        .child(tools),
-                )
+                this.child(Toolbar::row(tools).pl(sides.left).pr(sides.right))
             })
             .on_action(on_listing_focus::<SelectNext>(Listing::select_next))
             .on_action(on_listing_focus::<SelectPrevious>(Listing::select_previous))

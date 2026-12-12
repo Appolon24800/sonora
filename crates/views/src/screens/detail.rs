@@ -852,6 +852,8 @@ impl Render for DetailView {
         self.cover_viewer.update(cx, |viewer, cx| {
             viewer.close_if_stale(owner.as_ref(), cover.as_deref(), window, cx)
         });
+        let touch = ui::touch::touch_layout();
+        let tools = touch.then(|| Toolbar::row(self.toolbar.clone()));
         if let Some(failure) = self.failure(cx) {
             CoverViewer::unseen(&self.cover_viewer, cx);
             return div()
@@ -859,6 +861,7 @@ impl Render for DetailView {
                 .role(Role::Alert)
                 .relative()
                 .size_full()
+                .when(touch, |page| page.flex().flex_col().children(tools))
                 .child(failure)
                 .into_any_element();
         }
@@ -877,7 +880,7 @@ impl Render for DetailView {
         });
 
         let rails = self.recommended(cx);
-        let stage = self.stage(window, cx);
+        let mut stage = self.stage(window, cx);
         let release_at = self
             .detail
             .read(cx)
@@ -893,6 +896,12 @@ impl Render for DetailView {
         div()
             .relative()
             .size_full()
+            .when(touch, |page| {
+                page.flex()
+                    .flex_col()
+                    .children(stage.take_cover_backdrop(window, cx))
+                    .children(tools)
+            })
             .child(
                 Page::new("detail-page", &self.scrollbar)
                     .hold()

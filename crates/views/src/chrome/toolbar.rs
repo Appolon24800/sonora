@@ -73,6 +73,17 @@ pub(crate) struct Toolbar {
 }
 
 impl Toolbar {
+    /// The fixed row above a phone page. The toolbar handles the top cutout.
+    pub(crate) fn row(toolbar: Entity<Self>) -> gpui::Div {
+        div()
+            .flex()
+            .flex_none()
+            .w_full()
+            .items_center()
+            .justify_end()
+            .child(toolbar)
+    }
+
     pub fn new(cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
             Input::new("common-search", cx)

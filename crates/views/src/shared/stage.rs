@@ -52,6 +52,34 @@ impl Stage {
         self
     }
 
+    /// On a phone the toolbar takes the space above the cover. Draw the wash behind
+    /// both the toolbar and the scrolling page, outside the scroller's clip.
+    pub(crate) fn take_cover_backdrop(&mut self, window: &Window, cx: &App) -> Option<Div> {
+        let Behind::Cover {
+            url: Some(url),
+            preview,
+        } = self.behind.take()?
+        else {
+            return None;
+        };
+        let metrics = cx.theme().metrics;
+        let hero = metrics.control_small + metrics.pad + metrics.inset;
+        let height = hero + metrics.cover;
+        let scroll = self.bar.read(cx).offset();
+        if scroll >= height || !Self::shown(cx) {
+            return None;
+        }
+        Some(
+            div().absolute().inset_0().overflow_hidden().child(
+                div().layer_translate(point(Pixels::ZERO, -scroll)).child(
+                    Banner::new(url, Chrome::content(window, cx), height, hero)
+                        .washed(metrics.cover)
+                        .preview(preview),
+                ),
+            ),
+        )
+    }
+
     /// Lays the theme's accent, darkened toward the page colour, behind the hero, for a page with
     /// no picture of its own.
     pub(crate) fn accent(mut self) -> Self {
