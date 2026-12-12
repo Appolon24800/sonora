@@ -86,7 +86,9 @@ impl SettingsView {
     /// audio files. The folder is made when nothing was downloaded yet.
     pub(super) fn open_downloads_row(&self, cx: &mut Context<Self>) -> AnyElement {
         if !host::capabilities().reveal_in_files {
-            return super::rows::drill("open-downloads", t!("settings-downloads-open"), None, cx)
+            return Button::new("open-downloads")
+                .label(t!("settings-downloads-open"))
+                .drill(cx)
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(super::OpenDownloads)))
                 .into_any_element();
         }

@@ -434,8 +434,12 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(ui::spoken("sleep-heading", t!("settings-sleep")))
-                    .child(ui::spoken("sleep-remaining", value).font_features(ui::tabular())),
+                    .child(Label::new(t!("settings-sleep")).spoken("sleep-heading"))
+                    .child(
+                        Label::new(value)
+                            .spoken("sleep-remaining")
+                            .font_features(ui::tabular()),
+                    ),
             )
             .child(slider)
             .child(

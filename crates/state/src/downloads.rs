@@ -1823,3 +1823,32 @@ fn playlist_set(detail: PlaylistDetail) -> (ItemId, Set) {
     };
     (id, set)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn immediate_completion_survives_restore_and_removal() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let io = Io::new()?;
+        let mut store = DownloadStore::new(Database::at(root.path().join("state.sqlite")));
+        let insert = store.run(&io, |db| db.enlist("server", &[("track".into(), true)]));
+        let finish = store.run(&io, |db| db.done("server", "track"));
+        let saved = store.run(&io, |db| db.restore("server"));
+        let remove = store.run(&io, |db| db.forget("server", &["track".into()]));
+        let empty = store.run(&io, |db| db.restore("server"));
+
+        io.handle().block_on(async {
+            join(insert).await?;
+            join(finish).await?;
+            assert_eq!(
+                join(saved).await?.tracks,
+                [("track".to_owned(), true, true)]
+            );
+            join(remove).await?;
+            assert!(join(empty).await?.tracks.is_empty());
+            Ok(())
+        })
+    }
+}
