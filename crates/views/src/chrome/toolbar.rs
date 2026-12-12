@@ -178,19 +178,25 @@ impl Toolbar {
         }
     }
 
+    /// Drop a previous page's query when opening a different list in the same toolbar.
+    pub(crate) fn clear_filter(&mut self, cx: &mut Context<Self>) {
+        self.open = false;
+        self.input.update(cx, |input, cx| input.set_text("", cx));
+        self.restore = None;
+        cx.notify();
+    }
+
     /// Empties and hides the field, and hands focus back to where it was before the field took
     /// it. Focus left on a field that is no longer drawn reaches no handler, shortcuts included.
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open = false;
-        self.input.update(cx, |input, cx| input.set_text("", cx));
         let restore = self.restore.take();
+        self.clear_filter(cx);
         if self.input.read(cx).focus_handle(cx).is_focused(window) {
             match restore {
                 Some(focus) => window.focus(&focus, cx),
                 None => ui::FocusFallback::release(window, cx),
             }
         }
-        cx.notify();
     }
 }
 
@@ -230,7 +236,8 @@ impl Render for Toolbar {
                 let metrics = cx.theme().metrics;
                 let safe = window.insets().effective();
                 let count = tools.len() + usize::from(self.apply.is_some());
-                let width = (metrics.control_small + metrics.pad * 2.) * count as f32;
+                let gap = rems(GAP).to_pixels(window.rem_size());
+                let width = (metrics.control_small + ui::SMALL_INSET + gap) * count as f32;
                 let beside = field.as_ref().is_none_or(Option::is_none)
                     && host::top_cutout_right().is_some_and(|right| {
                         let edge = px(right as f32 / window.scale_factor());

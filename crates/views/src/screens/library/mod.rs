@@ -233,6 +233,8 @@ pub struct LibraryView {
     /// The listed duration is reused until the song table rebuilds its rows.
     duration: Cell<Option<(u64, Duration)>>,
     section: Section,
+    /// Settings opens a temporary list without replacing the listener's saved filters.
+    showing_downloads: bool,
     views: [Mode; 4],
     /// The mode the view toggle last offered to leave. A section without a grid keeps it, so
     /// the toggle folds away with the icon it showed rather than swapping it on the way out.
@@ -438,6 +440,7 @@ impl LibraryView {
             playback_status: current_playback,
             duration: Cell::new(None),
             section: Section::Songs,
+            showing_downloads: false,
             views,
             toggled: Cell::new(Mode::Grid),
             card_columns: 0,
@@ -520,7 +523,9 @@ impl LibraryView {
     }
 
     fn persist(&mut self, section: Section, cx: &mut Context<Self>) {
-        TableMemory::of(section.key()).store(&self.settings, self.table(section), cx);
+        if section != Section::Songs || !self.showing_downloads {
+            TableMemory::of(section.key()).store(&self.settings, self.table(section), cx);
+        }
     }
 
     /// Fills filter axes the storage names but the tables have not narrowed yet, for every
@@ -676,9 +681,27 @@ impl LibraryView {
     /// Open the songs table with only the downloaded filter active.
     pub(crate) fn open_downloads(&mut self, cx: &mut Context<Self>) {
         self.select(Section::Songs, cx);
-        self.filter(FilterChange::Reset, cx);
-        self.filter(FilterChange::Flag("filter-downloaded", true), cx);
+        self.showing_downloads = true;
+        self.toolbar
+            .update(cx, |toolbar, cx| toolbar.clear_filter(cx));
+        self.scrollbar
+            .read(cx)
+            .scroll()
+            .set_offset(Point::default());
+        let songs = self.table(Section::Songs);
+        songs.filter(FilterChange::Reset, cx);
+        songs.filter(FilterChange::Flag("filter-downloaded", true), cx);
         navigate(Destination::Library(LibraryTab::Songs), cx);
+    }
+
+    /// Restore the song filters when leaving the list opened from Settings.
+    pub(crate) fn leave_downloads(&mut self, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.showing_downloads) {
+            let songs = self.table(Section::Songs);
+            songs.filter(FilterChange::Reset, cx);
+            TableMemory::of(Section::Songs.key()).restore(&self.settings, songs, cx);
+            cx.notify();
+        }
     }
 
     pub fn select(&mut self, section: Section, cx: &mut Context<Self>) {
@@ -735,6 +758,11 @@ impl LibraryView {
         }
         let liked = self.liked_only(cx);
         let (title, icon, eyebrow) = match liked {
+            _ if self.showing_downloads => (
+                t!("settings-group-downloads"),
+                "icons/download.svg",
+                t!("nav-library"),
+            ),
             true => (
                 t!("library-liked-songs"),
                 "icons/heart-filled.svg",
@@ -930,7 +958,9 @@ impl LibraryView {
         }
         self.cards_dirty = true;
         self.table(section).rebuild(cx);
-        TableMemory::of(section.key()).restore(&self.settings, self.table(section), cx);
+        if section != Section::Songs || !self.showing_downloads {
+            TableMemory::of(section.key()).restore(&self.settings, self.table(section), cx);
+        }
     }
 
     /// Whether the shown section is still loading its first rows, the one time the page draws
@@ -1475,6 +1505,12 @@ impl LibraryView {
     fn filter(&mut self, change: FilterChange, cx: &mut Context<Self>) {
         self.cards_dirty = true;
         let section = self.section;
+        if matches!(
+            change,
+            FilterChange::Reset | FilterChange::Flag("filter-downloaded", false)
+        ) {
+            self.showing_downloads = false;
+        }
         self.table(section).filter(change, cx);
         self.persist(section, cx);
         cx.notify();

@@ -1169,6 +1169,11 @@ impl Root {
             cx.notify();
             return;
         }
+        if !matches!(destination, Destination::Library(LibraryTab::Songs)) {
+            self.screens
+                .library
+                .update(cx, |library, cx| library.leave_downloads(cx));
+        }
         self.announce_fullscreen(false, cx);
         self.view = RootView::Workspace;
         // Only `open_search` hands the search field the keyboard, so coming back to the page from
