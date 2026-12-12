@@ -1072,8 +1072,8 @@ impl TableSource for TrackSource {
         }
     }
 
-    fn filtered(&self, _cx: &App) -> bool {
-        self.sieve.active() || self.reach.active()
+    fn filtered(&self, cx: &App) -> bool {
+        self.sieve.active() || self.reach.active() || self.downloads_only(Shelf::Streaming, cx)
     }
 
     fn playing(&self, row: usize, cx: &App) -> bool {

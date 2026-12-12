@@ -380,12 +380,13 @@ impl TableSource for AlbumSource {
         }
     }
 
-    fn filtered(&self, _cx: &App) -> bool {
+    fn filtered(&self, cx: &App) -> bool {
         self.year_span.is_some()
             || self.tracks_span.is_some()
             || self.starred
             || self.downloaded
             || self.reach.active()
+            || Network::offline(cx)
     }
 
     fn playing(&self, row: usize, cx: &App) -> bool {

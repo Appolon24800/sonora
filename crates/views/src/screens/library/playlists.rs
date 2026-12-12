@@ -391,8 +391,12 @@ impl TableSource for PlaylistSource {
         }
     }
 
-    fn filtered(&self, _cx: &App) -> bool {
-        self.owned || self.tracks_span.is_some() || self.downloaded || self.reach.active()
+    fn filtered(&self, cx: &App) -> bool {
+        self.owned
+            || self.tracks_span.is_some()
+            || self.downloaded
+            || self.reach.active()
+            || Network::offline(cx)
     }
 
     fn playing(&self, row: usize, cx: &App) -> bool {

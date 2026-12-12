@@ -76,6 +76,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Offline mode hides library items that need a connection.
 - Settings rows no longer light up as they scroll past your finger.
 - The mini player's artwork and title slide together when you swipe to the next or previous song.
 - Swiping through a list no longer leaves a hover highlight on a row.

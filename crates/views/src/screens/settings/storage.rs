@@ -32,7 +32,10 @@ impl SettingsView {
         }
         cache.push(Slot::CacheUsage);
         let mut downloads = vec![Slot::OfflineMode];
-        if session.downloads() && features.has::<PlainDownloads>() {
+        // The offline session has no provider capabilities, but its saved tracks still play.
+        let saved = !host::capabilities().reveal_in_files
+            && !Sonora::global(cx).downloads.read(cx).is_empty();
+        if saved || (session.downloads() && features.has::<PlainDownloads>()) {
             downloads.push(Slot::OpenDownloads);
         }
         downloads.push(Slot::DownloadsUsage);

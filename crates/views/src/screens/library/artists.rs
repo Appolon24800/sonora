@@ -227,8 +227,8 @@ impl TableSource for ArtistSource {
         }
     }
 
-    fn filtered(&self, _cx: &App) -> bool {
-        self.starred || self.reach.active()
+    fn filtered(&self, cx: &App) -> bool {
+        self.starred || self.reach.active() || Network::offline(cx)
     }
 
     fn playing(&self, row: usize, cx: &App) -> bool {
