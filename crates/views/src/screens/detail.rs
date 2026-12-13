@@ -444,7 +444,7 @@ impl DetailView {
     fn header(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let compact = self.toolbar.read(cx).typing(window);
+        let compact = self.toolbar.read(cx).searching();
         let header = self.detail.read(cx).header();
         let kind = header
             .map(|header| header.kind)

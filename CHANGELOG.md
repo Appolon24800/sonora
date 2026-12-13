@@ -79,6 +79,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Android toolbar icons and search keep even side margins.
 - Opening search keeps the Android toolbar in place.
+- Closing search no longer flashes the hint before the field folds.
+- Hiding the keyboard while searching no longer resizes the album header.
 - Album and playlist matches stay visible above the keyboard.
 - Album and playlist artwork extends behind the Android toolbar.
 - Offline mode hides library items that need a connection.

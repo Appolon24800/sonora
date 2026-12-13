@@ -533,7 +533,7 @@ impl PageHero {
         self
     }
 
-    /// Leave room for search results above the keyboard by placing a thumbnail
+    /// Leave room for search results while a phone page searches by placing a thumbnail
     /// beside the title and metadata.
     pub(crate) fn compact(mut self) -> Self {
         self.compact = true;

@@ -95,7 +95,11 @@ impl Toolbar {
         });
 
         cx.observe(&input, |this, input, cx| {
-            let query = input.read(cx).text().to_owned();
+            // A closed field keeps its text in view while it folds away, but filters nothing.
+            let query = match this.open {
+                true => input.read(cx).text().to_owned(),
+                false => String::new(),
+            };
             if let Some(apply) = &this.apply {
                 apply(&query, cx);
             }
@@ -169,9 +173,10 @@ impl Toolbar {
         cx.notify();
     }
 
-    /// Whether the on-screen keyboard is taking space from the filtered list.
-    pub(crate) fn typing(&self, window: &Window) -> bool {
-        self.open && window.insets().ime.bottom > Pixels::ZERO
+    /// Whether a phone page gives the filtered list its room. It follows the field rather than
+    /// the keyboard, so the page changes only as search opens and closes.
+    pub(crate) fn searching(&self) -> bool {
+        self.open && ui::touch::touch_layout()
     }
 
     pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -179,6 +184,10 @@ impl Toolbar {
             return;
         }
 
+        // A closed field may still hold the query it folded away with. A new search starts empty.
+        if !self.open {
+            self.input.update(cx, |input, cx| input.set_text("", cx));
+        }
         self.open = true;
         let own = self.input.read(cx).focus_handle(cx);
         if !own.is_focused(window) {
@@ -203,11 +212,16 @@ impl Toolbar {
         cx.notify();
     }
 
-    /// Empties and hides the field, and hands focus back to where it was before the field took
-    /// it. Focus left on a field that is no longer drawn reaches no handler, shortcuts included.
+    /// Hides the field and shows the whole list, and hands focus back to where it was before the
+    /// field took it. Focus left on a field that is no longer drawn reaches no handler, shortcuts
+    /// included. The query stays in the field as it folds away, so its hint never flashes.
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let restore = self.restore.take();
-        self.clear_filter(cx);
+        self.open = false;
+        if let Some(apply) = &self.apply {
+            apply("", cx);
+        }
+        cx.notify();
         if self.input.read(cx).focus_handle(cx).is_focused(window) {
             match restore {
                 Some(focus) => window.focus(&focus, cx),
