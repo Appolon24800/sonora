@@ -1314,7 +1314,7 @@ impl Render for ArtistView {
         let sides = crate::chrome::Chrome::sides(Pixels::ZERO, window, cx);
         // Without backdrops the hero stands at the top of the page, as an album's does.
         let rise = match Sonora::global(cx).settings.read(cx).backdrops() {
-            true => Banner::rise(cover),
+            true => Banner::rise(cover, window),
             false => Pixels::ZERO,
         };
         let rise = snapped(rise, window);

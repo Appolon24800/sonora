@@ -24,6 +24,10 @@ const META_SKELETON: Pixels = px(180.);
 const ACTION_SKELETON: Pixels = px(96.);
 /// The space between the cover and the text beside it.
 const COVER_GAP: Rems = rems(1.25);
+/// A window less than this many covers tall is short, see `PageHero::short`.
+const SHORT: f32 = 3.;
+/// How large the cover stands in a short window, against its full size.
+const SHORT_ART: f32 = 0.6;
 /// The blur of each shadow stacked under the hero's text over a banner. A tight one gives the
 /// shadow a core and a wider one softens its edge.
 const TEXT_SHADOW: [f32; 2] = [2., 8.];
@@ -429,7 +433,22 @@ impl PageHero {
     pub(crate) fn room(width: Pixels, window: &Window, cx: &App) -> Pixels {
         match Self::stacked(window, cx) {
             true => width,
-            false => width - cx.theme().metrics.cover - COVER_GAP.to_pixels(window.rem_size()),
+            false => width - Self::art(window, cx) - COVER_GAP.to_pixels(window.rem_size()),
+        }
+    }
+
+    /// Whether a window is too short for a full-size hero beside the content under it, as a phone
+    /// on its side is, judged against the hero's `cover`.
+    pub(crate) fn short(window: &Window, cover: Pixels) -> bool {
+        window.viewport_size().height < cover * SHORT
+    }
+
+    /// The size of the hero's cover, smaller in a short window so the list under it shows.
+    fn art(window: &Window, cx: &App) -> Pixels {
+        let cover = cx.theme().metrics.cover;
+        match Self::short(window, cover) {
+            true => cover * SHORT_ART,
+            false => cover,
         }
     }
 
@@ -556,7 +575,7 @@ impl RenderOnce for PageHero {
 
         let (art, title_size) = match self.compact {
             true => (theme.metrics.list_row, theme.text(Text::Large)),
-            false => (theme.metrics.cover, theme.text(Text::Display)),
+            false => (Self::art(window, cx), theme.text(Text::Display)),
         };
         let stacked = !self.compact && Self::stacked(window, cx);
         let drag_start = self.drag_start.map(Rc::from);

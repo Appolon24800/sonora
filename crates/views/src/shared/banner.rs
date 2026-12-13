@@ -9,6 +9,7 @@ use ui::ActiveTheme as _;
 use ui::{Artwork, contrast, effects};
 
 use crate::chrome::Chrome;
+use crate::shared::hero::PageHero;
 
 /// The room every hero leaves above it for the banner behind it, as a share of the cover's edge.
 /// It is the same with any banner and while the page loads, so covers stand at one height on
@@ -158,9 +159,13 @@ impl Banner {
         self
     }
 
-    /// The room a banner adds above a hero whose cover is `cover` wide.
-    pub(crate) fn rise(cover: Pixels) -> Pixels {
-        cover * RISE
+    /// The room a banner adds above a hero whose cover is `cover` wide. A window too short to
+    /// spare it, such as a phone on its side, keeps the hero at the top.
+    pub(crate) fn rise(cover: Pixels, window: &Window) -> Pixels {
+        match PageHero::short(window, cover) {
+            true => Pixels::ZERO,
+            false => cover * RISE,
+        }
     }
 }
 
