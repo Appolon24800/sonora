@@ -84,11 +84,14 @@ impl Toolbar {
             .child(toolbar)
     }
 
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    fn new(hint: SharedString, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
-            Input::new("common-search", cx)
-                .icon("icons/search.svg")
-                .compact()
+            // Keep the full page-specific name for screen readers on a narrow phone.
+            let input = match ui::touch::touch_layout() {
+                true => Input::new("common-search", cx).name(hint),
+                false => Input::new(hint, cx),
+            };
+            input.icon("icons/search.svg").compact()
         });
 
         cx.observe(&input, |this, input, cx| {
@@ -116,7 +119,7 @@ impl Toolbar {
     ) -> Entity<Self> {
         let view = view.clone();
         cx.new(|cx| {
-            let mut toolbar = Self::new(cx);
+            let mut toolbar = Self::new(V::hint(), cx);
             toolbar.bind(&view, cx);
             toolbar.wire(&view, cx);
             toolbar
@@ -126,7 +129,7 @@ impl Toolbar {
     pub fn tooled<V: Tooled>(view: &Entity<V>, cx: &mut Context<V>) -> Entity<Self> {
         let view = view.clone();
         cx.new(|cx| {
-            let mut toolbar = Self::new(cx);
+            let mut toolbar = Self::new("common-search".into(), cx);
             toolbar.wire(&view, cx);
             toolbar
         })
@@ -138,8 +141,6 @@ impl Toolbar {
             let query = query.to_owned();
             target.update(cx, |view, cx| view.search(&query, cx)).ok();
         }));
-        self.input
-            .update(cx, |input, cx| input.set_hint(V::hint(), cx));
         cx.notify();
     }
 
@@ -229,7 +230,37 @@ impl Render for Toolbar {
                     .slot(tool.key, tool.shown, tool.element, window, cx)
             })
             .collect::<Vec<_>>();
-        let field = self.apply.is_some().then(|| {
+        let searchable = self.apply.is_some();
+        let (side, top, placement) = match ui::touch::touch_layout() {
+            false => (Pixels::ZERO, Pixels::ZERO, SearchPosition::Inline(WIDEST)),
+            true => {
+                let metrics = cx.theme().metrics;
+                let safe = window.insets().effective();
+                let side = (metrics.inset - ui::SMALL_INSET).max(Pixels::ZERO);
+                let beside = host::top_cutout().and_then(|cutout| {
+                    let scale = window.scale_factor();
+                    let left = px(cutout.start as f32 / scale) - safe.left - side - metrics.pad;
+                    let right = window.viewport_size().width
+                        - px(cutout.end as f32 / scale)
+                        - safe.right
+                        - side
+                        - metrics.pad;
+                    beside_camera(
+                        left,
+                        right,
+                        tools.len(),
+                        searchable,
+                        rems(GAP).to_pixels(window.rem_size()),
+                        metrics.touch_target,
+                    )
+                });
+                match beside {
+                    Some(position) => (side, metrics.pad, position),
+                    None => (side, safe.top, SearchPosition::Inline(WIDEST)),
+                }
+            }
+        };
+        let mut field = self.apply.as_ref().and_then(|_| {
             let field = div()
                 .flex()
                 .relative()
@@ -240,42 +271,27 @@ impl Render for Toolbar {
                 .when(!self.open, |this| {
                     this.child(div().absolute().inset_0().occlude())
                 });
-            self.slots
-                .sized(FIELD, self.open, WIDEST, field, window, cx)
+            let width = match placement {
+                SearchPosition::Inline(width) | SearchPosition::Left(width) => width,
+            };
+            self.slots.sized(FIELD, self.open, width, field, window, cx)
         });
         self.slots.settle();
 
-        // Align the outer icons with the page inset, including when search fills the row.
-        let (side, top) = match ui::touch::touch_layout() {
-            false => (Pixels::ZERO, Pixels::ZERO),
-            true => {
-                let metrics = cx.theme().metrics;
-                let safe = window.insets().effective();
-                let side = (metrics.inset - ui::SMALL_INSET).max(Pixels::ZERO);
-                let count = tools.len() + usize::from(self.apply.is_some());
-                let gap = rems(GAP).to_pixels(window.rem_size());
-                let width = Button::small_icon_width() * count as f32
-                    + gap * count.saturating_sub(1) as f32;
-                // Keep search below the camera until its closing animation ends.
-                let beside = field.as_ref().is_none_or(Option::is_none)
-                    && host::top_cutout_right().is_some_and(|right| {
-                        let edge = px(right as f32 / window.scale_factor());
-                        window.viewport_size().width - safe.right - side - edge
-                            >= width + metrics.pad
-                    });
-                let top = match beside {
-                    true => metrics.pad,
-                    false => safe.top,
-                };
-                (side, top)
-            }
+        // The field unfolds entirely on the left. The tools stay anchored on the right.
+        let leading = match placement {
+            SearchPosition::Left(width) => field
+                .take()
+                .map(|input| div().flex().w(width).mr_auto().justify_end().child(input)),
+            SearchPosition::Inline(_) => None,
         };
         div()
             .id("toolbar")
+            .when(leading.is_some(), |row| row.w_full())
             .px(side)
             .pt(top)
             .role(Role::Toolbar)
-            .when(self.apply.is_some(), |this| {
+            .when(searchable, |this| {
                 this.aria_label(i18n::lookup("common-search", None))
             })
             .flex()
@@ -306,9 +322,10 @@ impl Render for Toolbar {
                         walk(window, cx, |list, _, cx| list.activate(cx));
                     })
             })
+            .children(leading)
             .children(tools)
-            .when(self.apply.is_some(), |this| {
-                this.children(field.flatten()).child(
+            .when(searchable, |this| {
+                this.children(field).child(
                     Button::new("search-toggle")
                         .icon(match self.open {
                             true => "icons/x.svg",
@@ -327,6 +344,43 @@ impl Render for Toolbar {
     }
 }
 
+/// Where the search field can expand without crossing the camera.
+#[derive(Debug, PartialEq)]
+enum SearchPosition {
+    Inline(Pixels),
+    Left(Pixels),
+}
+
+/// Decide from the space the open field needs, even while it is closed. When neither
+/// side has room the whole row stays below the cutout in both states.
+fn beside_camera(
+    left: Pixels,
+    right: Pixels,
+    tools: usize,
+    searchable: bool,
+    gap: Pixels,
+    target: Pixels,
+) -> Option<SearchPosition> {
+    let count = tools + usize::from(searchable);
+    let buttons = Button::small_icon_width() * count as f32 + gap * count.saturating_sub(1) as f32;
+    if right < buttons {
+        return None;
+    }
+    if !searchable {
+        return Some(SearchPosition::Inline(WIDEST));
+    }
+    let inline = right - buttons - gap;
+    // Leave room for the search icon and at least two touch targets of text.
+    let minimum = Button::small_icon_width() + target * 2.;
+    if inline >= minimum {
+        Some(SearchPosition::Inline(inline.min(WIDEST)))
+    } else if left >= minimum {
+        Some(SearchPosition::Left(left.min(WIDEST)))
+    } else {
+        None
+    }
+}
+
 /// Hands a key the filter field has no use for to the list the page shows, and stops it there,
 /// since the page would answer the same key by taking the focus for its rows.
 fn walk(window: &mut Window, cx: &mut App, step: impl FnOnce(&dyn Listing, &mut Window, &mut App)) {
@@ -336,4 +390,18 @@ fn walk(window: &mut Window, cx: &mut App, step: impl FnOnce(&dyn Listing, &mut 
 
     step(list.as_ref(), window, cx);
     cx.stop_propagation();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_uses_the_free_side_of_the_camera() {
+        let position = |left, right| beside_camera(px(left), px(right), 2, true, px(4.), px(48.));
+        assert_eq!(position(144., 144.), Some(SearchPosition::Left(px(144.))));
+        assert_eq!(position(0., 300.), Some(SearchPosition::Inline(px(192.))));
+        assert_eq!(position(144., 90.), None);
+        assert_eq!(position(80., 150.), None);
+    }
 }

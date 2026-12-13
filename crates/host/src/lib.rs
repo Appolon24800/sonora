@@ -2,23 +2,22 @@
 //! nor JNI. A desktop build runs on the defaults here, and Android installs its services at start.
 
 use std::fs::File;
-use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::ops::Range;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 static SERVICES: OnceLock<Services> = OnceLock::new();
-static TOP_CUTOUT_RIGHT: AtomicI32 = AtomicI32::new(0);
+static TOP_CUTOUT: Mutex<Option<Range<i32>>> = Mutex::new(None);
 
-/// Reports the right edge of the top cutout in physical pixels, or zero when
-/// the status bar covers the whole edge or there is no cutout.
-pub fn set_top_cutout_right(right: i32) {
-    TOP_CUTOUT_RIGHT.store(right, Ordering::Relaxed);
+/// Reports the span of top cutouts in physical pixels. An empty span means the
+/// status bar covers the whole edge or there is no cutout.
+pub fn set_top_cutout(span: Range<i32>) {
+    *TOP_CUTOUT.lock().unwrap() = (!span.is_empty()).then_some(span);
 }
 
-/// The window can use the space to the right of this edge for short toolbars.
-pub fn top_cutout_right() -> Option<i32> {
-    let right = TOP_CUTOUT_RIGHT.load(Ordering::Relaxed);
-    (right > 0).then_some(right)
+/// The window can place controls on either side of this span.
+pub fn top_cutout() -> Option<Range<i32>> {
+    TOP_CUTOUT.lock().unwrap().clone()
 }
 
 /// Opens a link or path somewhere outside the app.
