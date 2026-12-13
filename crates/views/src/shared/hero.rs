@@ -96,7 +96,6 @@ pub(crate) fn release_date_label(value: music::ReleaseDate) -> SharedString {
 #[derive(IntoElement, Default)]
 pub(crate) struct HeroMetaStrip {
     items: Vec<MetaItem>,
-    single_line: bool,
 }
 
 /// One fact on a `HeroMetaStrip`.
@@ -108,12 +107,6 @@ enum MetaItem {
 impl HeroMetaStrip {
     pub(crate) fn new() -> Self {
         Self::default()
-    }
-
-    /// Keep the count on the same line by letting artist and owner names shrink.
-    pub(crate) fn single_line(mut self) -> Self {
-        self.single_line = true;
-        self
     }
 
     pub(crate) fn text(mut self, text: impl Into<SharedString>) -> Self {
@@ -132,7 +125,7 @@ impl RenderOnce for HeroMetaStrip {
         let theme = *cx.theme();
         let mut strip = div()
             .flex()
-            .when(!self.single_line, |strip| strip.flex_wrap())
+            .flex_wrap()
             .items_center()
             .min_w_0()
             .gap_1()
@@ -140,7 +133,6 @@ impl RenderOnce for HeroMetaStrip {
             .text_color(theme.muted_foreground);
 
         for (index, item) in self.items.into_iter().enumerate() {
-            let shrink = self.single_line && matches!(item, MetaItem::Element(_));
             let item = match item {
                 MetaItem::Text(text) => Label::new(text)
                     .spoken(("hero-meta", index))
@@ -151,10 +143,7 @@ impl RenderOnce for HeroMetaStrip {
             strip = strip.child(
                 div()
                     .flex()
-                    .map(|part| match shrink {
-                        true => part.min_w_0(),
-                        false => part.flex_none(),
-                    })
+                    .flex_none()
                     .items_center()
                     .gap_1()
                     .when(index > 0, |this| this.child("•"))
@@ -401,7 +390,6 @@ pub(crate) struct PageHero {
     pin: Option<Pin>,
     pending: bool,
     shadowed: bool,
-    compact: bool,
 }
 
 impl PageHero {
@@ -425,7 +413,6 @@ impl PageHero {
             pin: None,
             pending: false,
             shadowed: false,
-            compact: false,
         }
     }
 
@@ -552,15 +539,6 @@ impl PageHero {
         self
     }
 
-    /// Leave room for search results while a phone page searches by placing a thumbnail
-    /// beside the title and metadata.
-    pub(crate) fn compact(mut self) -> Self {
-        self.compact = true;
-        self.eyebrow = None;
-        self.actions = None;
-        self
-    }
-
     /// Draws the cover, title, meta line and actions as skeletons while the page has nothing
     /// to fill them with yet. The eyebrow stays, since it names the kind of page.
     pub(crate) fn pending(mut self, pending: bool) -> Self {
@@ -573,11 +551,8 @@ impl RenderOnce for PageHero {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
 
-        let (art, title_size) = match self.compact {
-            true => (theme.metrics.list_row, theme.text(Text::Large)),
-            false => (Self::art(window, cx), theme.text(Text::Display)),
-        };
-        let stacked = !self.compact && Self::stacked(window, cx);
+        let art = Self::art(window, cx);
+        let stacked = Self::stacked(window, cx);
         let drag_start = self.drag_start.map(Rc::from);
         let starter = drag_start.clone();
         let cover_click: Option<Rc<CoverHandler>> = self.cover_click.map(Rc::from);
@@ -593,8 +568,7 @@ impl RenderOnce for PageHero {
             .flex_none()
             .map(|row| stack(row, stacked))
             .gap(COVER_GAP)
-            .pb_6()
-            .when(self.compact, |row| row.items_center().gap_3().pb_4());
+            .pb_6();
         let column = div()
             .flex()
             .flex_col()
@@ -606,7 +580,6 @@ impl RenderOnce for PageHero {
             })
             .justify_end()
             .gap_2()
-            .when(self.compact, |column| column.justify_center().gap_1())
             .line_height(relative(LEADING))
             .children(self.eyebrow.map(|eyebrow| {
                 div()
@@ -726,7 +699,7 @@ impl RenderOnce for PageHero {
                             .items_center()
                             .gap_3()
                             .min_w_0()
-                            .text_size(title_size)
+                            .text_size(theme.text(Text::Display))
                             .font_weight(FontWeight::BOLD)
                             .child(
                                 div()

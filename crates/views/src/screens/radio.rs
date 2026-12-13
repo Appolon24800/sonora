@@ -410,14 +410,14 @@ impl Render for RadioView {
             (None, None) => None,
         };
 
+        let mut stage = Stage::new(self.header(cx), &self.scrollbar)
+            .accent()
+            .pb(inset);
+        let backdrop = stage.take_backdrop(window, cx);
         let page = Page::new("radio-page", &self.scrollbar)
             .pt(inset)
             .pb(inset)
-            .child(
-                Stage::new(self.header(cx), &self.scrollbar)
-                    .accent()
-                    .pb(inset),
-            )
+            .child(stage)
             .map(|page| match mode {
                 Mode::Grid => page.child(self.cards(&shown, &dial, moving, window, cx)),
                 Mode::List => page.table(&self.table),
@@ -427,6 +427,7 @@ impl Render for RadioView {
             });
 
         div()
+            .relative()
             .size_full()
             .on_mouse_down(
                 MouseButton::Right,
@@ -437,6 +438,7 @@ impl Render for RadioView {
                     cx.notify();
                 }),
             )
+            .children(backdrop)
             .child(page)
             .when_some(menu, |this, (menu, at)| {
                 this.child(Popup::new(at, menu).on_close(cx.listener(|this, _, _, cx| {

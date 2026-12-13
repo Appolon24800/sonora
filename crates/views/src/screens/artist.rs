@@ -400,6 +400,7 @@ impl ArtistView {
     /// with `backdrops` off in settings.toml.
     fn banner(
         &self,
+        window: &Window,
         inset: Pixels,
         margin: Pixels,
         height: Pixels,
@@ -412,7 +413,11 @@ impl ArtistView {
         let detail = self.detail.read(cx);
         let artist = detail.artist()?;
         let cover = cx.theme().metrics.cover;
-        let span = self.width.get() + (inset + margin) * 2.;
+        let safe = match ui::touch::touch_layout() {
+            true => window.insets().effective(),
+            false => Default::default(),
+        };
+        let span = self.width.get() + (inset + margin) * 2. + safe.left + safe.right;
         // a provider whose banners are wider than Spotify's keeps them whole
         let shape = detail.id().and_then(|id| {
             let session = Sonora::global(cx).session.read(cx);
@@ -1324,7 +1329,7 @@ impl Render for ArtistView {
             false => Pixels::ZERO,
         };
         let height = lift + inset + rise + cover;
-        let banner = self.banner(inset, margin, height, lift + inset + rise, cx);
+        let banner = self.banner(window, inset, margin, height, lift + inset + rise, cx);
         let offset = self.scrollbar.read(cx).offset();
         let (banner, backdrop) = match touch {
             false => (
@@ -1334,11 +1339,19 @@ impl Render for ArtistView {
             true => (
                 None,
                 banner.filter(|_| offset < height).map(|banner| {
-                    div().absolute().inset_0().overflow_hidden().child(
-                        div()
-                            .layer_translate(point(Pixels::ZERO, -offset))
-                            .child(banner),
-                    )
+                    // It runs under a cutout at the side too, which the page keeps clear of.
+                    let safe = window.insets().effective();
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .left(-safe.left)
+                        .right(-safe.right)
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .layer_translate(point(Pixels::ZERO, -offset))
+                                .child(banner),
+                        )
                 }),
             ),
         };

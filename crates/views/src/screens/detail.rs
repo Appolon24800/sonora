@@ -119,6 +119,8 @@ pub(crate) struct DetailView {
     playback_status: PlaybackStatus,
     width: Pixels,
     scrollbar: Entity<Scrollbar>,
+    /// Whether a phone search scrolled the tracks up to the top, to scroll back when it ends.
+    lifted: bool,
     table: Entity<TableState<TrackSource>>,
     settings: Entity<AppSettings>,
     section: &'static str,
@@ -333,6 +335,7 @@ impl DetailView {
             cover_viewer,
             countdown_tick: None,
             toolbar,
+            lifted: false,
             popovers: Popovers::default(),
             sliders: Sliders::default(),
             me: me.downgrade(),
@@ -444,7 +447,6 @@ impl DetailView {
     fn header(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let compact = self.toolbar.read(cx).searching();
         let header = self.detail.read(cx).header();
         let kind = header
             .map(|header| header.kind)
@@ -469,12 +471,14 @@ impl DetailView {
             Collection::Album => i18n::lookup(cards::release_key(release), None),
         };
 
-        let mut strip = HeroMetaStrip::new().when(compact, HeroMetaStrip::single_line);
+        let mut strip = HeroMetaStrip::new();
         if let Some(artist) = artist {
-            strip = strip.item(
-                InlineLinks::artists("detail-artist", &artist_refs, artist, muted)
-                    .when(compact, InlineLinks::truncate),
-            );
+            strip = strip.item(InlineLinks::artists(
+                "detail-artist",
+                &artist_refs,
+                artist,
+                muted,
+            ));
         }
         if let Some(owner) = owner {
             let shelf = self
@@ -493,28 +497,19 @@ impl DetailView {
                 .truncate(),
             );
         }
-        if let Some(release_date) = release_date.filter(|_| !compact) {
+        if let Some(release_date) = release_date {
             strip = strip.text(release_date_label(release_date));
         }
         if let Some(owner_name) = owner_name {
-            strip = match compact {
-                true => strip.item(
-                    ui::Label::new(owner_name)
-                        .spoken("detail-owner-name")
-                        .truncate(),
-                ),
-                false => strip.text(owner_name),
-            };
+            strip = strip.text(owner_name);
         }
         if track_count > 0 {
             strip = strip.text(t!("count-songs", count = track_count));
         }
-        if !compact {
-            let listed = self.detail.read(cx).tracks();
-            let duration: std::time::Duration = listed.iter().map(|track| track.duration).sum();
-            if !duration.is_zero() {
-                strip = strip.text(runtime(duration));
-            }
+        let listed = self.detail.read(cx).tracks();
+        let duration: std::time::Duration = listed.iter().map(|track| track.duration).sum();
+        if !duration.is_zero() {
+            strip = strip.text(runtime(duration));
         }
 
         let mut play = HeroPlayButton::listed("play-detail", &self.table, self.playback.clone());
@@ -602,7 +597,6 @@ impl DetailView {
             .eyebrow(eyebrow)
             .meta(strip)
             .actions(actions)
-            .when(compact, PageHero::compact)
             .drag_start(move |event, window, cx| {
                 window.prevent_default();
                 view.update(cx, |this, cx| {
@@ -908,7 +902,7 @@ impl Render for DetailView {
             .when(touch, |page| {
                 page.flex()
                     .flex_col()
-                    .children(stage.take_cover_backdrop(window, cx))
+                    .children(stage.take_backdrop(window, cx))
                     .children(tools)
             })
             .child(
@@ -993,10 +987,41 @@ impl DetailView {
     }
 }
 
+impl DetailView {
+    /// How far the page scrolls to bring its tracks, its third child, to the top, just under
+    /// the search field that floats there.
+    fn tracks_top(&self, cx: &App) -> Pixels {
+        let metrics = cx.theme().metrics;
+        let scroll = self.scrollbar.read(cx).scroll();
+        let top = |place: usize| scroll.bounds_for_item(place).map(|bounds| bounds.origin.y);
+        match (top(0), top(2)) {
+            (Some(first), Some(table)) => {
+                (table - first + metrics.inset - metrics.control - metrics.pad).max(Pixels::ZERO)
+            }
+            _ => Pixels::ZERO,
+        }
+    }
+}
+
 impl Searchable for DetailView {
     fn search(&mut self, query: &str, cx: &mut Context<Self>) {
-        if ui::touch::touch_layout() && !query.is_empty() {
-            self.scrollbar.update(cx, |bar, _| bar.place(Pixels::ZERO));
+        // A phone's keyboard leaves room only at the top, so typing brings the tracks there and
+        // the page goes back once the query is gone.
+        if ui::touch::touch_layout() {
+            let at = match query.is_empty() {
+                true => std::mem::take(&mut self.lifted).then_some(Pixels::ZERO),
+                false => {
+                    self.lifted = true;
+                    // The scroll handle counts down the page in negative offsets.
+                    Some(-self.tracks_top(cx))
+                }
+            };
+            if let Some(at) = at {
+                self.scrollbar.update(cx, |bar, cx| {
+                    bar.place(at);
+                    cx.notify();
+                });
+            }
         }
         self.table.update(cx, |table, cx| {
             table.delegate_mut().set_query(query, cx);

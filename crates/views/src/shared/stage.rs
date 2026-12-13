@@ -22,6 +22,8 @@ pub(crate) struct Stage {
     /// The scrollbar of the page the stage scrolls in.
     bar: Entity<Scrollbar>,
     behind: Option<Behind>,
+    /// Whether the hero keeps the banner's room after `take_backdrop` drew the banner elsewhere.
+    risen: bool,
 }
 
 /// What a stage lays behind its hero.
@@ -41,6 +43,7 @@ impl Stage {
             hero: hero.into_any_element(),
             bar: bar.clone(),
             behind: None,
+            risen: false,
         }
     }
 
@@ -52,32 +55,58 @@ impl Stage {
         self
     }
 
-    /// On a phone the toolbar takes the space above the cover. Draw the wash behind
-    /// both the toolbar and the scrolling page, outside the scroller's clip.
-    pub(crate) fn take_cover_backdrop(&mut self, window: &Window, cx: &App) -> Option<Div> {
-        let Behind::Cover {
-            url: Some(url),
-            preview,
-        } = self.behind.take()?
-        else {
-            return None;
-        };
-        let metrics = cx.theme().metrics;
-        let hero = metrics.control_small + metrics.pad + metrics.inset;
-        let height = hero + metrics.cover;
-        let scroll = self.bar.read(cx).offset();
-        if scroll >= height || !Self::shown(cx) {
+    /// On a phone, draws what lies behind the hero outside the scroller's clip instead, so it
+    /// runs behind the toolbar above the cover and under a cutout at the side, which the page
+    /// itself keeps clear of. The page lays it first in a relative root.
+    pub(crate) fn take_backdrop(&mut self, window: &Window, cx: &App) -> Option<Div> {
+        if !ui::touch::touch_layout() || !Self::shown(cx) {
             return None;
         }
-        Some(
-            div().absolute().inset_0().overflow_hidden().child(
-                div().layer_translate(point(Pixels::ZERO, -scroll)).child(
-                    Banner::new(url, Chrome::content(window, cx), height, hero)
-                        .washed(metrics.cover)
-                        .preview(preview),
-                ),
-            ),
-        )
+        let metrics = cx.theme().metrics;
+        let safe = window.insets().effective();
+        let span = Chrome::content(window, cx) + safe.left + safe.right;
+        let scroll = self.bar.read(cx).offset();
+        let frame = || {
+            div()
+                .absolute()
+                .inset_0()
+                .left(-safe.left)
+                .right(-safe.right)
+                .overflow_hidden()
+        };
+        match self.behind.take()? {
+            Behind::Cover {
+                url: Some(url),
+                preview,
+            } => {
+                let hero = metrics.control_small + metrics.pad + metrics.inset;
+                let height = hero + metrics.cover;
+                (scroll < height).then(|| {
+                    frame().child(
+                        div().layer_translate(point(Pixels::ZERO, -scroll)).child(
+                            Banner::new(url, span, height, hero)
+                                .washed(metrics.cover)
+                                .preview(preview),
+                        ),
+                    )
+                })
+            }
+            Behind::Cover { url: None, .. } => None,
+            // As in the stage itself, the accent moves through layout, since a layer would band
+            // its gradient.
+            Behind::Accent => {
+                self.risen = true;
+                let rise = snapped(Banner::rise(metrics.cover, window), window);
+                let height = metrics.inset + rise + metrics.cover;
+                (scroll < height).then(|| {
+                    frame().child(div().absolute().top(-scroll).left_0().child(Banner::accent(
+                        span,
+                        height,
+                        metrics.inset + rise,
+                    )))
+                })
+            }
+        }
     }
 
     /// Lays the theme's accent, darkened toward the page colour, behind the hero, for a page with
@@ -108,7 +137,12 @@ impl RenderOnce for Stage {
         let mut stage = div().relative().px(inset);
         stage.style().refine(&overrides);
         let Some(behind) = self.behind.filter(|_| Self::shown(cx)) else {
-            return stage.child(self.hero);
+            return match self.risen {
+                true => stage
+                    .pt(snapped(Banner::rise(metrics.cover, window), window))
+                    .child(self.hero),
+                false => stage.child(self.hero),
+            };
         };
         let span = Chrome::content(window, cx);
         let rise = snapped(Banner::rise(metrics.cover, window), window);

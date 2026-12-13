@@ -2,7 +2,7 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable as _, Pixels, Render, SharedString,
-    Window, div, px, rems,
+    Window, deferred, div, px, rems,
 };
 use input::FILTER_CONTEXT;
 use ui::{Activate, Dismiss, Input, Listing, PageDown, PageUp, SelectNext, SelectPrevious};
@@ -68,6 +68,8 @@ pub(crate) struct Toolbar {
     open: bool,
     /// Where focus was before the field took it, handed back when the field closes.
     restore: Option<FocusHandle>,
+    /// Whether the on-screen keyboard stood open last frame, to end a search it closes on.
+    keyboard: bool,
     /// The places of the tools and the search field, which grow and fold as they come and go.
     slots: Slots,
 }
@@ -113,6 +115,7 @@ impl Toolbar {
             tools: None,
             open: false,
             restore: None,
+            keyboard: false,
             slots: Slots::new(rems(GAP)),
         }
     }
@@ -173,12 +176,6 @@ impl Toolbar {
         cx.notify();
     }
 
-    /// Whether a phone page gives the filtered list its room. It follows the field rather than
-    /// the keyboard, so the page changes only as search opens and closes.
-    pub(crate) fn searching(&self) -> bool {
-        self.open && ui::touch::touch_layout()
-    }
-
     pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.apply.is_none() {
             return;
@@ -233,6 +230,13 @@ impl Toolbar {
 
 impl Render for Toolbar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // On a phone the search ends when its keyboard goes, whichever way it was put away.
+        if ui::touch::touch_layout() {
+            let up = window.insets().ime.bottom > Pixels::ZERO;
+            if std::mem::replace(&mut self.keyboard, up) && !up && self.open {
+                cx.defer_in(window, |this, window, cx| this.close(window, cx));
+            }
+        }
         let tools = match self.tools.as_ref() {
             Some(tools) => tools(cx),
             None => Vec::new(),
@@ -291,11 +295,9 @@ impl Render for Toolbar {
         });
         self.slots.settle();
         let field = field.flatten();
-        // A row of its own goes as the field closes, together with whatever the page gave it
-        // room for, rather than holding the page open while the field folds.
         let (inline, below) = match fit.search {
             SearchPosition::Inline(_) => (field, None),
-            SearchPosition::Below(_) => (None, field.filter(|_| self.open)),
+            SearchPosition::Below(_) => (None, field),
         };
         let toggle = searchable.then(|| {
             Button::new("search-toggle")
@@ -377,14 +379,34 @@ impl Render for Toolbar {
             .items_end()
             .when(split || below.is_some(), |bar| bar.w_full())
             .child(icons)
+            .when(below.is_some(), |bar| bar.relative())
             .children(below.map(|field| {
-                // Inset like the page's content, rather than to the icons' padding.
-                div()
-                    .flex()
-                    .w_full()
-                    .px(ui::SMALL_INSET)
-                    .justify_end()
-                    .child(field)
+                // It floats over the top of the page, which keeps its layout while search is open.
+                // Inset like the page's content, rather than like the icons.
+                // Its fill is see-through, so it stands on the page colour over whatever scrolls
+                // under it.
+                let theme = cx.theme();
+                deferred(
+                    div()
+                        .absolute()
+                        .top_full()
+                        .left_0()
+                        .right_0()
+                        .flex()
+                        .px(theme.metrics.inset)
+                        .justify_end()
+                        .child(
+                            // A margin of page colour around it covers taller controls under it.
+                            div()
+                                .flex()
+                                .m(-theme.metrics.pad / 2.)
+                                .p(theme.metrics.pad / 2.)
+                                .rounded(theme.radius + theme.metrics.pad / 2.)
+                                .bg(theme.background)
+                                .child(field),
+                        ),
+                )
+                .with_priority(1)
             }))
     }
 }
@@ -394,7 +416,7 @@ impl Render for Toolbar {
 enum SearchPosition {
     /// Beside the tools, at most this wide.
     Inline(Pixels),
-    /// On a row of its own under the tools, this wide.
+    /// Floating under the tools over the top of the page, this wide.
     Below(Pixels),
 }
 

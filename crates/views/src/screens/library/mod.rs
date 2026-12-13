@@ -1337,6 +1337,7 @@ impl Render for LibraryView {
         let view = cx.entity().downgrade();
         let section = self.section;
         let note = self.note(cx);
+        let mut backdrop = None;
         let content = match (self.section, mode) {
             _ if self.unconfigured(cx) => {
                 local::unconfigured("configure-local-folder", cx).into_any_element()
@@ -1349,7 +1350,9 @@ impl Render for LibraryView {
                     .when(header || Page::framed(window, cx), |page| page.pt(inset))
                     .pb(inset)
                     .when(header, |page| {
-                        page.child(Stage::new(self.header(cx), &self.scrollbar).accent())
+                        let mut stage = Stage::new(self.header(cx), &self.scrollbar).accent();
+                        backdrop = stage.take_backdrop(window, cx);
+                        page.child(stage)
                     });
                 match section {
                     Section::Songs => page.table(&self.songs),
@@ -1385,6 +1388,7 @@ impl Render for LibraryView {
                     cx.notify();
                 });
             })
+            .children(backdrop)
             .child(content)
             .when_some(context_menu, |this, menu| this.child(menu))
     }

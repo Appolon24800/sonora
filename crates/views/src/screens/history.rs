@@ -190,22 +190,26 @@ impl HistoryView {
 }
 
 impl Render for HistoryView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let inset = cx.theme().metrics.inset;
         self.read_on(cx);
+        let mut stage = Stage::new(self.header(cx), &self.scrollbar).accent();
+        let backdrop = stage.take_backdrop(window, cx);
 
         let note = self.note(cx);
         let page = Page::new("history-page", &self.scrollbar)
             .pt(inset)
             .pb(inset)
-            .child(Stage::new(self.header(cx), &self.scrollbar).accent())
+            .child(stage)
             .table(&self.table)
             .when_some(note, |this, note| {
                 this.child(Label::new(note).vacant().status("history-empty"))
             });
 
         div()
+            .relative()
             .size_full()
+            .children(backdrop)
             .child(page)
             .when(self.clearing, |this| this.child(self.confirmation(cx)))
     }
