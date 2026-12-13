@@ -168,6 +168,11 @@ impl Toolbar {
         cx.notify();
     }
 
+    /// Whether the on-screen keyboard is taking space from the filtered list.
+    pub(crate) fn typing(&self, window: &Window) -> bool {
+        self.open && window.insets().ime.bottom > Pixels::ZERO
+    }
+
     pub fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.apply.is_none() {
             return;
@@ -240,28 +245,34 @@ impl Render for Toolbar {
         });
         self.slots.settle();
 
-        // Keep the search field below the camera until its closing animation ends.
-        let top = match ui::touch::touch_layout() {
-            false => Pixels::ZERO,
+        // Align the outer icons with the page inset, including when search fills the row.
+        let (side, top) = match ui::touch::touch_layout() {
+            false => (Pixels::ZERO, Pixels::ZERO),
             true => {
                 let metrics = cx.theme().metrics;
                 let safe = window.insets().effective();
+                let side = (metrics.inset - ui::SMALL_INSET).max(Pixels::ZERO);
                 let count = tools.len() + usize::from(self.apply.is_some());
                 let gap = rems(GAP).to_pixels(window.rem_size());
-                let width = (metrics.control_small + ui::SMALL_INSET + gap) * count as f32;
+                let width = Button::small_icon_width() * count as f32
+                    + gap * count.saturating_sub(1) as f32;
+                // Keep search below the camera until its closing animation ends.
                 let beside = field.as_ref().is_none_or(Option::is_none)
                     && host::top_cutout_right().is_some_and(|right| {
                         let edge = px(right as f32 / window.scale_factor());
-                        window.viewport_size().width - safe.right - edge >= width + metrics.pad
+                        window.viewport_size().width - safe.right - side - edge
+                            >= width + metrics.pad
                     });
-                match beside {
+                let top = match beside {
                     true => metrics.pad,
                     false => safe.top,
-                }
+                };
+                (side, top)
             }
         };
         div()
             .id("toolbar")
+            .px(side)
             .pt(top)
             .role(Role::Toolbar)
             .when(self.apply.is_some(), |this| {

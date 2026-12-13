@@ -76,6 +76,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Android toolbar icons and search keep even side margins.
+- Album and playlist matches stay visible above the keyboard.
 - Album and playlist artwork extends behind the Android toolbar.
 - Offline mode hides library items that need a connection.
 - Settings rows no longer light up as they scroll past your finger.

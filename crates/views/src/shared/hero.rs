@@ -386,6 +386,7 @@ pub(crate) struct PageHero {
     pin: Option<Pin>,
     pending: bool,
     shadowed: bool,
+    compact: bool,
 }
 
 impl PageHero {
@@ -409,6 +410,7 @@ impl PageHero {
             pin: None,
             pending: false,
             shadowed: false,
+            compact: false,
         }
     }
 
@@ -520,6 +522,15 @@ impl PageHero {
         self
     }
 
+    /// Leave room for search results above the keyboard by placing a thumbnail
+    /// beside the title and metadata.
+    pub(crate) fn compact(mut self) -> Self {
+        self.compact = true;
+        self.eyebrow = None;
+        self.actions = None;
+        self
+    }
+
     /// Draws the cover, title, meta line and actions as skeletons while the page has nothing
     /// to fill them with yet. The eyebrow stays, since it names the kind of page.
     pub(crate) fn pending(mut self, pending: bool) -> Self {
@@ -532,8 +543,11 @@ impl RenderOnce for PageHero {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
 
-        let art = theme.metrics.cover;
-        let stacked = Self::stacked(window, cx);
+        let (art, title_size) = match self.compact {
+            true => (theme.metrics.list_row, theme.text(Text::Large)),
+            false => (theme.metrics.cover, theme.text(Text::Display)),
+        };
+        let stacked = !self.compact && Self::stacked(window, cx);
         let drag_start = self.drag_start.map(Rc::from);
         let starter = drag_start.clone();
         let cover_click: Option<Rc<CoverHandler>> = self.cover_click.map(Rc::from);
@@ -549,7 +563,8 @@ impl RenderOnce for PageHero {
             .flex_none()
             .map(|row| stack(row, stacked))
             .gap(COVER_GAP)
-            .pb_6();
+            .pb_6()
+            .when(self.compact, |row| row.items_center().gap_3().pb_4());
         let column = div()
             .flex()
             .flex_col()
@@ -561,6 +576,7 @@ impl RenderOnce for PageHero {
             })
             .justify_end()
             .gap_2()
+            .when(self.compact, |column| column.justify_center().gap_1())
             .line_height(relative(LEADING))
             .children(self.eyebrow.map(|eyebrow| {
                 div()
@@ -680,7 +696,7 @@ impl RenderOnce for PageHero {
                             .items_center()
                             .gap_3()
                             .min_w_0()
-                            .text_size(theme.text(Text::Display))
+                            .text_size(title_size)
                             .font_weight(FontWeight::BOLD)
                             .child(
                                 div()

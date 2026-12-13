@@ -208,6 +208,11 @@ impl Button {
         self
     }
 
+    /// Width of a small icon-only button without a border.
+    pub fn small_icon_width() -> Pixels {
+        ICON + SMALL_INSET * 2.
+    }
+
     /// How wide a regular, bordered button with an icon and room for the widest of `labels`
     /// draws, for a caller fitting a row of buttons into known space. No labels gives the width
     /// of an icon-only button. Labels are measured at the window's current text style.

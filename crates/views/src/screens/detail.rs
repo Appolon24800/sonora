@@ -594,6 +594,7 @@ impl DetailView {
             .eyebrow(eyebrow)
             .meta(strip)
             .actions(actions)
+            .when(self.toolbar.read(cx).typing(window), PageHero::compact)
             .drag_start(move |event, window, cx| {
                 window.prevent_default();
                 view.update(cx, |this, cx| {
@@ -986,6 +987,9 @@ impl DetailView {
 
 impl Searchable for DetailView {
     fn search(&mut self, query: &str, cx: &mut Context<Self>) {
+        if ui::touch::touch_layout() && !query.is_empty() {
+            self.scrollbar.update(cx, |bar, _| bar.place(Pixels::ZERO));
+        }
         self.table.update(cx, |table, cx| {
             table.delegate_mut().set_query(query, cx);
             table.refresh(cx);
