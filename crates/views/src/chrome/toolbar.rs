@@ -237,13 +237,6 @@ impl Render for Toolbar {
             Some(tools) => tools(cx),
             None => Vec::new(),
         };
-        let tools = tools
-            .into_iter()
-            .filter_map(|tool| {
-                self.slots
-                    .slot(tool.key, tool.shown, tool.element, window, cx)
-            })
-            .collect::<Vec<_>>();
         let searchable = self.apply.is_some();
         let (side, top, placement) = match ui::touch::touch_layout() {
             false => (Pixels::ZERO, Pixels::ZERO, SearchPosition::Inline(WIDEST)),
@@ -251,18 +244,11 @@ impl Render for Toolbar {
                 let metrics = cx.theme().metrics;
                 let safe = window.insets().effective();
                 let side = (metrics.inset - ui::SMALL_INSET).max(Pixels::ZERO);
-                let beside = host::top_cutout().and_then(|cutout| {
-                    let scale = window.scale_factor();
-                    let left = px(cutout.start as f32 / scale) - safe.left - side - metrics.pad;
-                    let right = window.viewport_size().width
-                        - px(cutout.end as f32 / scale)
-                        - safe.right
-                        - side
-                        - metrics.pad;
+                let beside = host::top_cutout_right().and_then(|right| {
+                    let edge = px(right as f32 / window.scale_factor());
                     beside_camera(
-                        left,
-                        right,
-                        tools.len(),
+                        window.viewport_size().width - edge - safe.right - side - metrics.pad,
+                        tools.iter().filter(|tool| tool.shown).count(),
                         searchable,
                         rems(GAP).to_pixels(window.rem_size()),
                         metrics.touch_target,
@@ -274,7 +260,15 @@ impl Render for Toolbar {
                 }
             }
         };
-        let mut field = self.apply.as_ref().and_then(|_| {
+        let replaced = self.open && matches!(placement, SearchPosition::Instead(_));
+        let tools = tools
+            .into_iter()
+            .filter_map(|tool| {
+                let shown = tool.shown && !replaced;
+                self.slots.slot(tool.key, shown, tool.element, window, cx)
+            })
+            .collect::<Vec<_>>();
+        let field = self.apply.is_some().then(|| {
             let field = div()
                 .flex()
                 .relative()
@@ -286,22 +280,14 @@ impl Render for Toolbar {
                     this.child(div().absolute().inset_0().occlude())
                 });
             let width = match placement {
-                SearchPosition::Inline(width) | SearchPosition::Left(width) => width,
+                SearchPosition::Inline(width) | SearchPosition::Instead(width) => width,
             };
             self.slots.sized(FIELD, self.open, width, field, window, cx)
         });
         self.slots.settle();
 
-        // The field unfolds entirely on the left. The tools stay anchored on the right.
-        let leading = match placement {
-            SearchPosition::Left(width) => field
-                .take()
-                .map(|input| div().flex().w(width).mr_auto().justify_end().child(input)),
-            SearchPosition::Inline(_) => None,
-        };
         div()
             .id("toolbar")
-            .when(leading.is_some(), |row| row.w_full())
             .px(side)
             .pt(top)
             .role(Role::Toolbar)
@@ -336,10 +322,9 @@ impl Render for Toolbar {
                         walk(window, cx, |list, _, cx| list.activate(cx));
                     })
             })
-            .children(leading)
             .children(tools)
             .when(searchable, |this| {
-                this.children(field).child(
+                this.children(field.flatten()).child(
                     Button::new("search-toggle")
                         .icon(match self.open {
                             true => "icons/x.svg",
@@ -358,41 +343,43 @@ impl Render for Toolbar {
     }
 }
 
-/// Where the search field can expand without crossing the camera.
+/// Where the open search field goes in the toolbar.
 #[derive(Debug, PartialEq)]
 enum SearchPosition {
+    /// Beside the tools, at most this wide.
     Inline(Pixels),
-    Left(Pixels),
+    /// In place of the tools, which fold away while the field is open.
+    Instead(Pixels),
 }
 
-/// Decide from the space the open field needs, even while it is closed. When neither
-/// side has room the whole row stays below the cutout in both states.
+/// Fits the toolbar into `right`, the room right of the camera. It decides from the space the
+/// open field needs even while the field is closed, so the row stays put as search opens. When
+/// the tools do not fit, or the field has no usable room even in their place, the whole row
+/// stays below the cutout in both states.
 fn beside_camera(
-    left: Pixels,
     right: Pixels,
     tools: usize,
     searchable: bool,
     gap: Pixels,
     target: Pixels,
 ) -> Option<SearchPosition> {
+    let icon = Button::small_icon_width();
     let count = tools + usize::from(searchable);
-    let buttons = Button::small_icon_width() * count as f32 + gap * count.saturating_sub(1) as f32;
+    let buttons = icon * count as f32 + gap * count.saturating_sub(1) as f32;
     if right < buttons {
         return None;
     }
     if !searchable {
         return Some(SearchPosition::Inline(WIDEST));
     }
+    // Beside the tools the field keeps room for its icon and two touch targets of text.
     let inline = right - buttons - gap;
-    // Leave room for the search icon and at least two touch targets of text.
-    let minimum = Button::small_icon_width() + target * 2.;
-    if inline >= minimum {
-        Some(SearchPosition::Inline(inline.min(WIDEST)))
-    } else if left >= minimum {
-        Some(SearchPosition::Left(left.min(WIDEST)))
-    } else {
-        None
+    if inline >= icon + target * 2. {
+        return Some(SearchPosition::Inline(inline.min(WIDEST)));
     }
+    // In their place it makes do with one, next to the button that closes it.
+    let instead = right - icon - gap;
+    (instead >= icon + target).then(|| SearchPosition::Instead(instead.min(WIDEST)))
 }
 
 /// Hands a key the filter field has no use for to the list the page shows, and stops it there,
@@ -411,11 +398,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn search_uses_the_free_side_of_the_camera() {
-        let position = |left, right| beside_camera(px(left), px(right), 2, true, px(4.), px(48.));
-        assert_eq!(position(144., 144.), Some(SearchPosition::Left(px(144.))));
-        assert_eq!(position(0., 300.), Some(SearchPosition::Inline(px(192.))));
-        assert_eq!(position(144., 90.), None);
-        assert_eq!(position(80., 150.), None);
+    fn search_takes_the_place_of_tools_beside_a_camera() {
+        let position = |right| beside_camera(px(right), 2, true, px(4.), px(48.));
+        assert_eq!(position(300.), Some(SearchPosition::Inline(px(192.))));
+        assert_eq!(position(144.), Some(SearchPosition::Instead(px(108.))));
+        assert_eq!(position(110.), None);
+        assert_eq!(position(90.), None);
     }
 }
