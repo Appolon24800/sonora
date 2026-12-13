@@ -1,67 +1,100 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Based on the square Now Playing widget in Appolon24800/resonus. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/media_widget_background"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingStart="16dp"
-    android:paddingEnd="8dp">
+    android:clipToOutline="true">
+
+    <ImageView
+        android:id="@+id/widget_cover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop" />
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/widget_gradient_height"
+        android:layout_gravity="bottom"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/media_widget_scrim" />
 
     <LinearLayout
-        android:id="@+id/widget_track"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:orientation="vertical"
-        android:screenReaderFocusable="true">
+        android:paddingBottom="@dimen/widget_bottom_inset">
 
-        <TextView
-            android:id="@+id/widget_title"
+        <LinearLayout
+            android:id="@+id/widget_track"
             android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="bottom"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/widget_text_inset"
+            android:screenReaderFocusable="true">
+
+            <ImageView
+                android:id="@+id/widget_placeholder"
+                android:layout_width="@dimen/widget_placeholder_size"
+                android:layout_height="0dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_weight="1"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_notification"
+                android:tint="@color/widget_placeholder" />
+
+            <TextView
+                android:id="@+id/widget_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/app_name"
+                android:textColor="@android:color/white"
+                android:textSize="@dimen/widget_title_size"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widget_artist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/widget_artist"
+                android:textSize="@dimen/widget_artist_size"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="@string/app_name"
-            android:textAppearance="@android:style/TextAppearance.Material.Body2"
-            android:textColor="@android:color/primary_text_dark" />
+            android:layout_gravity="center_horizontal"
+            android:layoutDirection="ltr"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/widget_artist"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textAppearance="@android:style/TextAppearance.Material.Caption"
-            android:textColor="@android:color/secondary_text_dark"
-            android:visibility="gone" />
+            <ImageButton
+                android:id="@+id/widget_previous"
+                style="@style/MediaWidgetButton"
+                android:contentDescription="@string/notification_previous"
+                android:src="@drawable/ic_widget_previous" />
+
+            <ImageButton
+                android:id="@+id/widget_toggle"
+                style="@style/MediaWidgetButton"
+                android:layout_marginHorizontal="@dimen/widget_button_gap"
+                android:contentDescription="@string/notification_play"
+                android:src="@drawable/ic_widget_play" />
+
+            <ImageButton
+                android:id="@+id/widget_next"
+                style="@style/MediaWidgetButton"
+                android:contentDescription="@string/notification_next"
+                android:src="@drawable/ic_widget_next" />
+        </LinearLayout>
     </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <ImageButton
-            android:id="@+id/widget_previous"
-            style="@style/MediaWidgetButton"
-            android:contentDescription="@string/notification_previous"
-            android:src="@android:drawable/ic_media_previous"
-            android:visibility="invisible" />
-
-        <ImageButton
-            android:id="@+id/widget_toggle"
-            style="@style/MediaWidgetButton"
-            android:contentDescription="@string/notification_play"
-            android:src="@android:drawable/ic_media_play" />
-
-        <ImageButton
-            android:id="@+id/widget_next"
-            style="@style/MediaWidgetButton"
-            android:contentDescription="@string/notification_next"
-            android:src="@android:drawable/ic_media_next"
-            android:visibility="invisible" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>

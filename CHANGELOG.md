@@ -38,6 +38,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The resizable Android widget shows album art behind playback controls.
 - Android uses more space around the camera on library pages.
 - Android settings hide keyboard shortcuts.
 - Android sleep presets show the remaining time.

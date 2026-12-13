@@ -139,7 +139,7 @@ internal object MediaHost {
 
     /** Refreshes the widget with the last metadata and transport state the player published. */
     fun refreshWidget(context: Context) {
-        MediaWidget.update(context, metadata, state)
+        MediaWidget.update(context, metadata, state, artworkPath)
     }
 
     private fun service(): PlaybackService? = service?.get()

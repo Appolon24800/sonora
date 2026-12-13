@@ -1,9 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <dimen name="widget_min_size">110dp</dimen>
+    <dimen name="widget_radius">24dp</dimen>
+    <dimen name="widget_placeholder_size">64dp</dimen>
+    <dimen name="widget_gradient_height">110dp</dimen>
+    <dimen name="widget_text_inset">12dp</dimen>
+    <dimen name="widget_title_size">14sp</dimen>
+    <dimen name="widget_artist_size">12sp</dimen>
+    <dimen name="widget_button_size">48dp</dimen>
+    <dimen name="widget_button_gap">6dp</dimen>
+    <dimen name="widget_bottom_inset">4dp</dimen>
+    <dimen name="widget_icon_size">24dp</dimen>
+
+    <color name="widget_background">#F2181818</color>
+    <color name="widget_placeholder">#FFB3B3B3</color>
+    <color name="widget_scrim">#CC000000</color>
+    <color name="widget_artist">#CCFFFFFF</color>
+    <color name="widget_ripple">#33FFFFFF</color>
+
     <style name="MediaWidgetButton">
-        <item name="android:layout_width">48dp</item>
-        <item name="android:layout_height">48dp</item>
-        <item name="android:background">?android:attr/selectableItemBackgroundBorderless</item>
-        <item name="android:tint">@android:color/primary_text_dark</item>
+        <item name="android:layout_width">@dimen/widget_button_size</item>
+        <item name="android:layout_height">@dimen/widget_button_size</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:background">@drawable/media_widget_button</item>
+        <item name="android:scaleType">center</item>
+        <item name="android:padding">0dp</item>
     </style>
 </resources>

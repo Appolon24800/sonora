@@ -48,7 +48,7 @@ android {
         applicationId = "app.sonora"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
+        versionCode = 2
         versionName = "0.53.0"
         ndk {
             abiFilters += packagedAbis.get().split(',')
