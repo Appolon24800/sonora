@@ -444,6 +444,7 @@ impl DetailView {
     fn header(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
         let theme = cx.theme();
         let muted = theme.muted_foreground;
+        let compact = self.toolbar.read(cx).typing(window);
         let header = self.detail.read(cx).header();
         let kind = header
             .map(|header| header.kind)
@@ -463,21 +464,17 @@ impl DetailView {
         let release_date = header.and_then(|header| header.release_date);
         let owner_name = header.and_then(|header| header.owner_name.clone());
         let track_count = header.map(|header| header.track_count).unwrap_or(0);
-        let listed = self.detail.read(cx).tracks();
-        let duration: std::time::Duration = listed.iter().map(|track| track.duration).sum();
         let eyebrow = match kind {
             Collection::Playlist => t!("kind-playlist"),
             Collection::Album => i18n::lookup(cards::release_key(release), None),
         };
 
-        let mut strip = HeroMetaStrip::new();
+        let mut strip = HeroMetaStrip::new().when(compact, HeroMetaStrip::single_line);
         if let Some(artist) = artist {
-            strip = strip.item(InlineLinks::artists(
-                "detail-artist",
-                &artist_refs,
-                artist,
-                muted,
-            ));
+            strip = strip.item(
+                InlineLinks::artists("detail-artist", &artist_refs, artist, muted)
+                    .when(compact, InlineLinks::truncate),
+            );
         }
         if let Some(owner) = owner {
             let shelf = self
@@ -496,17 +493,28 @@ impl DetailView {
                 .truncate(),
             );
         }
-        if let Some(release_date) = release_date {
+        if let Some(release_date) = release_date.filter(|_| !compact) {
             strip = strip.text(release_date_label(release_date));
         }
         if let Some(owner_name) = owner_name {
-            strip = strip.text(owner_name);
+            strip = match compact {
+                true => strip.item(
+                    ui::Label::new(owner_name)
+                        .spoken("detail-owner-name")
+                        .truncate(),
+                ),
+                false => strip.text(owner_name),
+            };
         }
         if track_count > 0 {
             strip = strip.text(t!("count-songs", count = track_count));
         }
-        if !duration.is_zero() {
-            strip = strip.text(runtime(duration));
+        if !compact {
+            let listed = self.detail.read(cx).tracks();
+            let duration: std::time::Duration = listed.iter().map(|track| track.duration).sum();
+            if !duration.is_zero() {
+                strip = strip.text(runtime(duration));
+            }
         }
 
         let mut play = HeroPlayButton::listed("play-detail", &self.table, self.playback.clone());
@@ -594,7 +602,7 @@ impl DetailView {
             .eyebrow(eyebrow)
             .meta(strip)
             .actions(actions)
-            .when(self.toolbar.read(cx).typing(window), PageHero::compact)
+            .when(compact, PageHero::compact)
             .drag_start(move |event, window, cx| {
                 window.prevent_default();
                 view.update(cx, |this, cx| {

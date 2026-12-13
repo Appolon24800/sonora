@@ -92,6 +92,7 @@ pub(crate) fn release_date_label(value: music::ReleaseDate) -> SharedString {
 #[derive(IntoElement, Default)]
 pub(crate) struct HeroMetaStrip {
     items: Vec<MetaItem>,
+    single_line: bool,
 }
 
 /// One fact on a `HeroMetaStrip`.
@@ -103,6 +104,12 @@ enum MetaItem {
 impl HeroMetaStrip {
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// Keep the count on the same line by letting artist and owner names shrink.
+    pub(crate) fn single_line(mut self) -> Self {
+        self.single_line = true;
+        self
     }
 
     pub(crate) fn text(mut self, text: impl Into<SharedString>) -> Self {
@@ -121,7 +128,7 @@ impl RenderOnce for HeroMetaStrip {
         let theme = *cx.theme();
         let mut strip = div()
             .flex()
-            .flex_wrap()
+            .when(!self.single_line, |strip| strip.flex_wrap())
             .items_center()
             .min_w_0()
             .gap_1()
@@ -129,6 +136,7 @@ impl RenderOnce for HeroMetaStrip {
             .text_color(theme.muted_foreground);
 
         for (index, item) in self.items.into_iter().enumerate() {
+            let shrink = self.single_line && matches!(item, MetaItem::Element(_));
             let item = match item {
                 MetaItem::Text(text) => Label::new(text)
                     .spoken(("hero-meta", index))
@@ -139,7 +147,10 @@ impl RenderOnce for HeroMetaStrip {
             strip = strip.child(
                 div()
                     .flex()
-                    .flex_none()
+                    .map(|part| match shrink {
+                        true => part.min_w_0(),
+                        false => part.flex_none(),
+                    })
                     .items_center()
                     .gap_1()
                     .when(index > 0, |this| this.child("•"))
