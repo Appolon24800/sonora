@@ -464,15 +464,16 @@ impl Render for Workspace {
         // A cutout at a side takes the row's edge. The player bar below covers that room with
         // its own ground, as the title bar does above.
         let sides = window.insets().effective();
-        // Detail pages draw their own toolbar over the cover backdrop.
+        // Album, playlist and artist pages draw their own toolbar over their backdrop.
         let touch = ui::touch::touch_layout();
         let tools = touch.then_some(self.tools.clone()).flatten();
         let home =
             self.content.entity_type() == std::any::TypeId::of::<crate::screens::home::HomeView>();
         let bare = touch && tools.is_none() && !home;
         let tools = tools.filter(|_| {
-            self.content.entity_type()
-                != std::any::TypeId::of::<crate::screens::detail::DetailView>()
+            let page = self.content.entity_type();
+            page != std::any::TypeId::of::<crate::screens::detail::DetailView>()
+                && page != std::any::TypeId::of::<crate::screens::artist::ArtistView>()
         });
         // The scrim is what fades the outgoing page: it is the page's own colour at
         // full strength, so covering the content with it costs no layout and the

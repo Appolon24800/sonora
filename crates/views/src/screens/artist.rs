@@ -426,7 +426,7 @@ impl ArtistView {
                 .when_some(shape, |banner, shape| banner.shape(shape)),
             None => Banner::new(artist.cover_large.clone()?, span, height, hero).washed(cover),
         };
-        Some(banner.absolute().top(-inset).left(-inset).right(-inset))
+        Some(banner)
     }
 
     /// Whether the page is in and has nothing of the artist's own to play, as for an account
@@ -1240,6 +1240,8 @@ impl Render for ArtistView {
         self.cover_viewer.update(cx, |viewer, cx| {
             viewer.close_if_stale(owner.as_ref(), cover.as_deref(), window, cx)
         });
+        let touch = ui::touch::touch_layout();
+        let tools = touch.then(|| Toolbar::row(self.toolbar.clone()));
         if let Some(failure) = self.failure(cx) {
             CoverViewer::unseen(&self.cover_viewer, cx);
             return div()
@@ -1247,6 +1249,7 @@ impl Render for ArtistView {
                 .role(Role::Alert)
                 .relative()
                 .size_full()
+                .when(touch, |page| page.flex().flex_col().children(tools))
                 .child(failure)
                 .into_any_element();
         }
@@ -1315,7 +1318,30 @@ impl Render for ArtistView {
             false => Pixels::ZERO,
         };
         let rise = snapped(rise, window);
-        let banner = self.banner(inset, margin, inset + rise + cover, inset + rise, cx);
+        // On a phone the toolbar stands above the scroller, and the banner runs behind both.
+        let lift = match touch {
+            true => theme.metrics.control_small + theme.metrics.pad,
+            false => Pixels::ZERO,
+        };
+        let height = lift + inset + rise + cover;
+        let banner = self.banner(inset, margin, height, lift + inset + rise, cx);
+        let offset = self.scrollbar.read(cx).offset();
+        let (banner, backdrop) = match touch {
+            false => (
+                banner.map(|banner| banner.absolute().top(-inset).left(-inset).right(-inset)),
+                None,
+            ),
+            true => (
+                None,
+                banner.filter(|_| offset < height).map(|banner| {
+                    div().absolute().inset_0().overflow_hidden().child(
+                        div()
+                            .layer_translate(point(Pixels::ZERO, -offset))
+                            .child(banner),
+                    )
+                }),
+            ),
+        };
         let tracks = match (silent, self.mode) {
             (true, _) => None,
             (false, Mode::Grid) => Some(self.popular(cx)),
@@ -1367,6 +1393,9 @@ impl Render for ArtistView {
         div()
             .relative()
             .size_full()
+            .when(touch, |root| {
+                root.flex().flex_col().children(backdrop).children(tools)
+            })
             .child(page)
             .when_some(track_menu, |this, menu| this.child(menu))
             .children(self.about_dialog(cx))

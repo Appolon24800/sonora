@@ -50,10 +50,10 @@ internal object InsetsHost {
     private fun report(insets: WindowInsetsCompat) {
         val safe: Insets = insets.getInsets(safeTypes)
         val ime: Insets = insets.getInsets(WindowInsetsCompat.Type.ime())
-        // A collapsed toolbar can sit beside a camera when the status bar is hidden.
-        val cutoutRight = if (insets.getInsets(WindowInsetsCompat.Type.statusBars()).top == 0) {
-            insets.displayCutout?.boundingRects?.filter { it.top < safe.top }?.maxOfOrNull { it.right }
-        } else null
+        // With the status bar hidden the toolbar can use either side of the camera.
+        val cutouts = if (insets.getInsets(WindowInsetsCompat.Type.statusBars()).top == 0) {
+            insets.displayCutout?.boundingRects.orEmpty().filter { it.top < safe.top }
+        } else emptyList()
         nativeInsets(
             safe.left,
             safe.top,
@@ -63,7 +63,8 @@ internal object InsetsHost {
             ime.top,
             ime.right,
             ime.bottom,
-            cutoutRight ?: 0,
+            cutouts.minOfOrNull { it.left } ?: 0,
+            cutouts.maxOfOrNull { it.right } ?: 0,
         )
     }
 
@@ -77,6 +78,7 @@ internal object InsetsHost {
         imeTop: Int,
         imeRight: Int,
         imeBottom: Int,
+        cutoutLeft: Int,
         cutoutRight: Int,
     )
 }
