@@ -55,8 +55,12 @@ use output_hog::Hog;
 use output_host::host;
 
 /// The buffer asked of the device, in frames at 48 kHz, as far as the device allows it, when
-/// none is chosen in settings. About 43 ms, so the audio thread rides out a busy system.
+/// none is chosen in settings. Android uses a short buffer for responsive play and pause.
+/// Desktop keeps about 43 ms so the audio thread rides out a busy system.
 /// `rate_scale` stretches it for faster devices so it lasts as long.
+#[cfg(target_os = "android")]
+const BUFFER_FRAMES: u32 = 256;
+#[cfg(not(target_os = "android"))]
 const BUFFER_FRAMES: u32 = 2048;
 
 /// The buffers, in frames at 48 kHz, that can be chosen in settings. Below the sound server's

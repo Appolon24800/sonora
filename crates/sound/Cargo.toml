@@ -51,6 +51,10 @@ pulseaudio.workspace = true
 objc2-core-audio.workspace = true
 objc2-core-foundation.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+# Ask AAudio for its low-latency path so play and pause do not wait behind the mixer buffer.
+cpal = { workspace = true, features = ["realtime"] }
+
 [target.'cfg(windows)'.dependencies]
 # cpal 0.18 raises its WASAPI thread to real-time priority only with `realtime`. Without it a busy
 # system starves the stream and playback crackles whatever the buffer.

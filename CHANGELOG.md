@@ -77,6 +77,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Play and pause respond faster on Android.
 - Android toolbar icons and search keep even side margins.
 - Opening search keeps the Android toolbar in place.
 - Closing search no longer flashes the hint before the field folds.
