@@ -42,6 +42,8 @@ const ADDED_PLACE: usize = 1;
 
 /// How long the stored editors' picks stand in for the provider's own at the start of a run.
 const KEEP_EDITORS: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// How long the stored feed may stand in for the provider's own at the start of a run.
+const KEEP_FEED: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 
 /// The Fluent keys the added shelves are titled with, the names of the pages they open.
 const RELEASES_TITLE: &str = "nav-releases";
@@ -87,6 +89,25 @@ pub struct Home {
     pending: Option<HomeFeed>,
     task: Option<Task<()>>,
     naming: Option<Task<()>>,
+    /// The stored feed the page shows until the provider's own lands.
+    snapshot: Option<Snapshot>,
+}
+
+/// Which stored feed is on the page: the key it is kept under and the account it was read for.
+struct Snapshot {
+    key: String,
+    account: String,
+    /// The latest lot of the provider's feed that came without shelves, which some providers
+    /// send first. It replaces the stored feed once the fetch ends with no lot that has shelves.
+    early: Option<HomeFeed>,
+}
+
+/// The last feed an account's provider sent, as `cache.sqlite` keeps it.
+#[derive(Serialize, Deserialize)]
+struct StoredFeed {
+    saved: u64,
+    account: String,
+    feed: HomeFeed,
 }
 
 /// The shelf of editors' picks as `cache.sqlite` keeps it.
@@ -107,7 +128,10 @@ impl Home {
         let picks_seed = fastrand::u64(..);
 
         cx.subscribe(&session, |this, _, event, cx| match event {
-            SessionEvent::SignedIn => this.reload(cx),
+            SessionEvent::SignedIn => match this.keeps_snapshot(cx) {
+                true => this.refetch(cx),
+                false => this.reload(cx),
+            },
             SessionEvent::SignedOut => {
                 this.clear();
                 cx.notify();
@@ -162,6 +186,7 @@ impl Home {
             pending: None,
             task: None,
             naming: None,
+            snapshot: None,
         };
         home.feed(cx);
         home
@@ -202,6 +227,38 @@ impl Home {
         self.session.read(cx).primary_shelf()
     }
 
+    /// Where the feed of the stored streaming account is kept, known before it signs in. The
+    /// slug names one account slot of a provider.
+    fn feed_key(&self, cx: &App) -> Option<String> {
+        let session = self.session.read(cx);
+        if session.primary_shelf() != Shelf::Streaming {
+            return None;
+        }
+        let slug = session.provider_slug()?;
+        session.account(slug).filter(|(_, stored)| *stored)?;
+        Some(feed_key(slug))
+    }
+
+    /// Whether the stored feed on the page belongs to the account that just signed in, so it
+    /// stays there until the provider's own feed replaces it.
+    fn keeps_snapshot(&self, cx: &App) -> bool {
+        let Some(snapshot) = &self.snapshot else {
+            return false;
+        };
+        let signed = account(self.session.read(cx));
+        self.feed_key(cx).as_ref() == Some(&snapshot.key)
+            && signed.as_ref() == Some(&snapshot.account)
+    }
+
+    /// Asks the provider for the feed again and keeps what the page shows meanwhile.
+    fn refetch(&mut self, cx: &mut Context<Self>) {
+        self.task = None;
+        self.feeding = false;
+        self.failures = 0;
+        self.feed(cx);
+        cx.notify();
+    }
+
     pub fn is_local(&self, cx: &App) -> bool {
         self.shelf(cx) == Shelf::Local
     }
@@ -221,9 +278,11 @@ impl Home {
         self.error = None;
         self.failures = 0;
         self.pending = None;
+        self.snapshot = None;
     }
 
-    /// Drops the feed and asks the provider for it again, showing the loading shelves meanwhile.
+    /// Drops the feed and asks the provider for it again, showing the stored feed meanwhile, or
+    /// the loading shelves when there is none.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.clear();
         self.feed(cx);
@@ -241,23 +300,57 @@ impl Home {
         self.reload(cx);
     }
 
+    /// Draws the feed stored by an earlier run, when the page has nothing yet, and asks the
+    /// provider for its own once the account is signed in.
     pub fn feed(&mut self, cx: &mut Context<Self>) {
-        if self.feeding || !self.sections.is_empty() {
+        if self.feeding || (!self.sections.is_empty() && self.snapshot.is_none()) {
             return;
         }
-        let Some(client) = self.client(cx) else {
+        let client = self.client(cx);
+        let key = self.feed_key(cx);
+        let signed = account(self.session.read(cx));
+        let stored = key.clone().filter(|_| self.snapshot.is_none());
+        if client.is_none() && stored.is_none() {
             return;
-        };
+        }
 
-        self.feeding = true;
-        self.error = None;
-        self.pick(cx);
-        self.released = self.releases.update(cx, |releases, cx| {
-            releases.peek(cx);
-            releases.latest()
-        });
+        if client.is_some() {
+            self.feeding = true;
+            self.error = None;
+            self.pick(cx);
+            self.released = self.releases.update(cx, |releases, cx| {
+                releases.peek(cx);
+                releases.latest()
+            });
+        }
         let io = self.io.clone();
+        let cache = self.cache.clone();
         self.task = Some(cx.spawn(async move |this, cx| {
+            if let Some(key) = stored {
+                let read = {
+                    let (cache, key, signed) = (cache.clone(), key.clone(), signed.clone());
+                    io.spawn_blocking(move || remembered_feed(&cache, &key, signed.as_deref()))
+                        .await
+                };
+                if let Ok(Some((account, feed))) = read {
+                    let kept = this.update(cx, |this, cx| {
+                        this.take(feed, cx);
+                        this.snapshot = Some(Snapshot {
+                            key,
+                            account,
+                            early: None,
+                        });
+                        cx.notify();
+                    });
+                    if kept.is_err() {
+                        return;
+                    }
+                }
+            }
+            let Some(client) = client else {
+                return;
+            };
+
             let opened = join(io.spawn(async move { client.home_paged().await })).await;
             let mut feed = match opened {
                 Ok(feed) => feed,
@@ -273,10 +366,14 @@ impl Home {
             };
 
             // Every lot is the whole feed so far, so each one replaces the last on the page.
+            let mut last = None;
             while let Some(lot) = feed.recv().await {
                 let landed = this.update(cx, |this, cx| {
                     match lot {
-                        Ok(feed) => this.land(feed, cx),
+                        Ok(feed) => {
+                            last = Some(feed.clone());
+                            this.land(feed, cx);
+                        }
                         Err(error) => {
                             log::warn!("home: cannot load the feed: {error:#}");
                             this.error = Some(crate::blamed(&error, cx));
@@ -289,6 +386,11 @@ impl Home {
                 }
             }
             this.update(cx, |this, cx| this.fed(cx)).ok();
+            if let (Some(key), Some(account), Some(feed)) = (key, signed, last) {
+                io.spawn_blocking(move || remember_feed(&cache, &key, account, feed))
+                    .await
+                    .ok();
+            }
         }));
     }
 
@@ -299,6 +401,17 @@ impl Home {
     fn land(&mut self, feed: HomeFeed, cx: &mut Context<Self>) {
         self.error = None;
         Network::reached(cx);
+        // A stored feed stands in for this one until a lot brings shelves, then goes whole.
+        if let Some(snapshot) = &mut self.snapshot {
+            if feed.sections.is_empty() {
+                snapshot.early = Some(feed);
+                return;
+            }
+            self.snapshot = None;
+            self.pending = None;
+            self.take(feed, cx);
+            return;
+        }
         if !self.visible {
             self.pending = None;
             self.take(feed, cx);
@@ -520,12 +633,22 @@ impl Home {
     }
 
     /// The end of a fetch. One that brought nothing is tried again after a `RETRIES` pause,
-    /// since a provider's home is the kind of call that fails for a moment and then works.
+    /// since a provider's home is the kind of call that fails for a moment and then works. A
+    /// stored feed still on the page counts as nothing.
     fn fed(&mut self, cx: &mut Context<Self>) {
         self.feeding = false;
+        if let Some(early) = self
+            .snapshot
+            .as_mut()
+            .and_then(|snapshot| snapshot.early.take())
+        {
+            self.snapshot = None;
+            self.take(early, cx);
+        }
         self.compose();
         self.mix(cx);
-        if self.sections.is_empty() && self.recent.is_empty() {
+        let brought = !self.sections.is_empty() || !self.recent.is_empty();
+        if self.snapshot.is_some() || !brought {
             if let Some(&after) = RETRIES.get(self.failures) {
                 self.failures += 1;
                 self.task = Some(cx.spawn(async move |this, cx| {
@@ -538,8 +661,7 @@ impl Home {
         }
         // A feed with no shelf of new releases of its own gets one from the followed artists'
         // feed, which is then read again once it is half a day old.
-        let arrived = !self.sections.is_empty() || !self.recent.is_empty();
-        let lacking = arrived
+        let lacking = brought
             && !self
                 .sections
                 .iter()
@@ -591,6 +713,9 @@ impl Home {
     /// feed is in flight and nothing of it has landed yet, or the library the picks would
     /// otherwise be mixed from is.
     pub fn is_loading(&self, cx: &App) -> bool {
+        if self.snapshot.is_some() && !self.quick_picks.is_empty() {
+            return false;
+        }
         let shelf = self.shelf(cx);
         self.session.read(cx).is_pending()
             || (self.feeding && self.quick_picks.is_empty())
@@ -694,6 +819,49 @@ fn remember(cache: &storage::Cache, key: &str, shelf: GenreSection) {
     }
 }
 
+/// The feed stored under `key` within `KEEP_FEED`, with the account it belongs to. With the
+/// account `signed` in, another account's feed is not read. This blocks on sqlite.
+fn remembered_feed(
+    cache: &storage::Cache,
+    key: &str,
+    signed: Option<&str>,
+) -> Option<(String, HomeFeed)> {
+    let stored = cache.read(key, |text| serde_json::from_str::<StoredFeed>(text).ok());
+    match stored {
+        Ok(stored) => stored
+            .flatten()
+            .filter(|stored| now().saturating_sub(stored.saved) < KEEP_FEED.as_secs())
+            .filter(|stored| signed.is_none_or(|signed| signed == stored.account))
+            .map(|stored| (stored.account, stored.feed)),
+        Err(error) => {
+            log::warn!("home: {error:#}");
+            None
+        }
+    }
+}
+
+/// Stores the feed `account`'s provider sent, replacing the one kept before. This blocks on
+/// sqlite.
+fn remember_feed(cache: &storage::Cache, key: &str, account: String, feed: HomeFeed) {
+    let saved = now();
+    let written = serde_json::to_string(&StoredFeed {
+        saved,
+        account,
+        feed,
+    })
+    .map_err(anyhow::Error::from)
+    .and_then(|value| cache.write(key, &value, saved as i64));
+    if let Err(error) = written {
+        log::warn!("home: cannot store the feed: {error:#}");
+    }
+}
+
+/// Where the last feed of one account slot is kept. The slug names the slot, so the key is
+/// known before the account signs in.
+fn feed_key(slug: &str) -> String {
+    format!("home-feed-v1/{slug}")
+}
+
 /// Where the editors' picks of one account are kept. A provider picks them by the account's
 /// country, so another account on the same provider never reads them.
 fn editors_key(slug: &str, account: &str) -> String {
@@ -776,9 +944,9 @@ mod tests {
     use std::collections::HashSet;
     use std::time::Duration;
 
-    use music::{ArtistRef, ItemId, Track, TrackId};
+    use music::{ArtistRef, GenreItem, HomeFeed, ItemId, Track, TrackId};
 
-    use super::{GROUP_SIZE, LIMIT, mixed_tracks};
+    use super::{GROUP_SIZE, LIMIT, feed_key, mixed_tracks, remember_feed, remembered_feed};
 
     fn track(index: usize, artist: usize, playable: bool) -> Track {
         Track {
@@ -843,5 +1011,25 @@ mod tests {
             .collect::<HashSet<_>>();
 
         assert!(artists.len() > GROUP_SIZE);
+    }
+
+    /// The stored feed stands in while nobody is signed in yet, but once an account is, another
+    /// account's feed in the same slot is never drawn.
+    #[test]
+    fn a_stored_feed_is_only_read_for_its_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = storage::Cache::at(dir.path().join("cache.sqlite"));
+        let key = feed_key("youtube");
+        let feed = HomeFeed {
+            listen_again: vec![GenreItem::Track(track(1, 1, true))],
+            ..HomeFeed::default()
+        };
+        remember_feed(&cache, &key, "first".into(), feed.clone());
+
+        let restoring = remembered_feed(&cache, &key, None);
+        assert_eq!(restoring, Some(("first".into(), feed.clone())));
+        let same = remembered_feed(&cache, &key, Some("first"));
+        assert_eq!(same, Some(("first".into(), feed)));
+        assert_eq!(remembered_feed(&cache, &key, Some("second")), None);
     }
 }
