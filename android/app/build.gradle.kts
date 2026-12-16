@@ -48,7 +48,7 @@ android {
         applicationId = "app.sonora"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
+        versionCode = 3
         versionName = "0.53.0"
         ndk {
             abiFilters += packagedAbis.get().split(',')
@@ -77,7 +77,7 @@ android {
     sourceSets {
         getByName("main").jniLibs.setSrcDirs(emptyList<String>())
         getByName("debug").jniLibs.srcDir("src/main/jniLibs")
-        getByName("release").jniLibs.srcDir("src/main/jniLibs")
+        getByName("release").jniLibs.srcDir(layout.buildDirectory.dir("sonora/release/jniLibs"))
         getByName("benchmark").jniLibs.srcDir(layout.buildDirectory.dir("sonora/benchmark/jniLibs"))
     }
     packaging {

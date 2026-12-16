@@ -137,10 +137,11 @@ def build(args: argparse.Namespace) -> None:
     targets = chosen(args)
     env = toolchain_env(targets)
     benchmark = args.benchmark
-    profile, variant = ("release", "Benchmark") if benchmark else ("debug", "Debug")
+    profile = "release" if benchmark or args.release else "debug"
+    variant = "Benchmark" if benchmark else profile.capitalize()
     native_dir = ANDROID / "app"
-    native_dir /= "build/sonora/benchmark/jniLibs" if benchmark else "src/main/jniLibs"
-    cargo_profile = ["--release"] if benchmark else []
+    native_dir /= f"build/sonora/{variant.lower()}/jniLibs" if profile == "release" else "src/main/jniLibs"
+    cargo_profile = ["--release"] if profile == "release" else []
     for target in targets:
         run(
             cargo(
@@ -229,14 +230,20 @@ def main() -> None:
         command.add_argument("--target", choices=TARGETS)
         command.add_argument("--rust-only", action="store_true")
         if name == "build":
-            command.add_argument(
+            variants = command.add_mutually_exclusive_group()
+            variants.add_argument(
+                "--release",
+                action="store_true",
+                help="build the optimized unsigned APK for signing",
+            )
+            variants.add_argument(
                 "--benchmark",
                 action="store_true",
                 help="package optimized code in a separate profiling app",
             )
         else:
             command.add_argument("--no-build", action="store_true")
-            command.set_defaults(benchmark=False)
+            command.set_defaults(benchmark=False, release=False)
         command.set_defaults(run=action)
 
     args = parser.parse_args()
