@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use music::{Album, Playlist, SavedArtist, Shape, Track};
 use serde::de::DeserializeOwned;
@@ -144,12 +143,12 @@ impl Snapshots {
             total: rows.len(),
             rows,
         };
-        let recorded = serde_json::to_string(&kept)
-            .map_err(anyhow::Error::from)
-            .and_then(|value| {
-                self.cache
-                    .write(&key(provider, kind, part), &value, stamp())
-            });
+        let recorded = crate::cached::write(
+            &self.cache,
+            &key(provider, kind, part),
+            &kept,
+            crate::unix_time::seconds(),
+        );
         if let Err(error) = recorded {
             log::warn!(
                 "library: cannot record the {} snapshot: {error:#}",
@@ -180,19 +179,7 @@ impl Snapshots {
         kind: Kind,
         part: LibraryPart,
     ) -> Option<Snapshot<T>> {
-        self.cache
-            .read(&key(provider, kind, part), |value| {
-                serde_json::from_str::<Snapshot<T>>(value)
-            })
-            .inspect_err(|error| log::warn!("library: cannot read a snapshot: {error:#}"))
-            .ok()??
-            .inspect_err(|error| {
-                log::debug!(
-                    "library: the {} snapshot no longer parses: {error:#}",
-                    part.key()
-                );
-            })
-            .ok()
+        crate::cached::read(&self.cache, &key(provider, kind, part))
     }
 }
 
@@ -205,11 +192,4 @@ impl Remembered {
 
 fn key(provider: &str, kind: Kind, part: LibraryPart) -> String {
     format!("{provider}/{}{}", kind.prefix(), part.key())
-}
-
-fn stamp() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
 }

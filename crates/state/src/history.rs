@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use gpui::{App, Context, Entity, Task};
@@ -238,7 +237,7 @@ impl Store {
             .execute(
                 "INSERT INTO play_horizons (scope, cleared_at) VALUES (?1, ?2)
                  ON CONFLICT (scope) DO UPDATE SET cleared_at = excluded.cleared_at",
-                params![scope, now()],
+                params![scope, crate::unix_time::milliseconds()],
             )
             .context("cannot note when the history was cleared")?;
         transaction
@@ -772,7 +771,7 @@ impl History {
         }
         self.active = Some(key);
 
-        let played_at = now();
+        let played_at = crate::unix_time::milliseconds();
         track.added_at = Some(played_at / 1_000);
         // the oldest play goes first, so a full list never grows its buffer to take the newest
         self.tracks.truncate(LOCAL_LIMIT.saturating_sub(1));
@@ -973,14 +972,6 @@ fn known(
 /// Shows that a change to the history failed, with the error below it.
 fn failed(key: &'static str, error: &anyhow::Error, cx: &mut App) {
     Toasts::with_detail(Outcome::Failed, key, None, format!("{error:#}"), cx);
-}
-
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis()
-        .min(i64::MAX as u128) as i64
 }
 
 /// Folds the provider's cross-device recently played into the local play log. The timestamped

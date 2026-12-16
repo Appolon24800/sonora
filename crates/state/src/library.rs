@@ -6,7 +6,7 @@ use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use gpui::{App, Context, Entity, SharedString, Task};
@@ -859,13 +859,6 @@ fn texts(ids: &[TrackId]) -> Vec<String> {
     ids.iter().map(TrackId::to_string).collect()
 }
 
-fn stamp() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
-}
-
 fn take<T>(
     part: LibraryPart,
     result: anyhow::Result<Vec<T>>,
@@ -1270,7 +1263,7 @@ impl Savable for Track {
     }
 
     fn stamp_added(&mut self) {
-        self.added_at = Some(stamp());
+        self.added_at = Some(crate::unix_time::seconds_i64());
     }
 
     fn saved_now(library: &Library, id: &TrackId) -> Option<Self> {
@@ -1349,7 +1342,7 @@ impl Savable for Album {
     }
 
     fn stamp_added(&mut self) {
-        self.added_at = Some(stamp());
+        self.added_at = Some(crate::unix_time::seconds_i64());
     }
 
     fn saved_now(library: &Library, id: &ItemId) -> Option<Self> {
@@ -1412,7 +1405,7 @@ impl Savable for SavedArtist {
     }
 
     fn stamp_added(&mut self) {
-        self.added_at = Some(stamp());
+        self.added_at = Some(crate::unix_time::seconds_i64());
     }
 
     fn saved_now(library: &Library, id: &ItemId) -> Option<Self> {
@@ -5014,7 +5007,7 @@ impl Library {
         match track {
             Some(_) if self.saved(id) => return,
             Some(mut track) => {
-                track.added_at = Some(stamp());
+                track.added_at = Some(crate::unix_time::seconds_i64());
                 self.set_saved(track, true);
             }
             None => {

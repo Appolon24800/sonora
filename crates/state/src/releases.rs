@@ -3,7 +3,7 @@ use std::mem::DropGuard;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use futures::StreamExt as _;
@@ -279,15 +279,16 @@ impl Releases {
         {
             return;
         }
-        let (Some(slug), Some(account)) = (session.provider_slug(), account(session)) else {
+        let (Some(slug), Some(account)) = (session.provider_slug(), session.profile_id()) else {
             return;
         };
 
-        self.stored = Some(newest_key(slug, &account));
+        let key = newest_key(slug, account);
+        self.stored = Some(key.clone());
         let cache = self.cache.clone();
         let read = self
             .io
-            .spawn_blocking(move || newest(&cache, slug, &account));
+            .spawn_blocking(move || crate::cached::read::<Newest>(&cache, &key));
         self.peeking = Some(cx.spawn(async move |this, cx| {
             let stored = read.await.ok().flatten();
             this.update(cx, |this, cx| {
@@ -318,7 +319,7 @@ impl Releases {
         self.freshening = false;
         let fresh = self
             .latest_saved
-            .is_some_and(|saved| now().saturating_sub(saved) < KEEP.as_secs());
+            .is_some_and(|saved| crate::unix_time::fresh(saved, KEEP));
         if !fresh {
             self.load(cx);
         }
@@ -405,7 +406,7 @@ impl Releases {
             && (self.today != today()
                 || self
                     .oldest
-                    .is_some_and(|saved| now().saturating_sub(saved) >= KEEP.as_secs()));
+                    .is_some_and(|saved| !crate::unix_time::fresh(saved, KEEP)));
         if !stale
             && matches!(
                 self.state,
@@ -455,10 +456,10 @@ impl Releases {
             return;
         };
         let slug = session.provider_slug().unwrap_or("streaming");
-        let listener = account(session);
-        if let Some(account) = &listener {
-            self.stored = Some(newest_key(slug, account));
-        }
+        let newest_key = session
+            .profile_id()
+            .map(|account| newest_key(slug, account));
+        self.stored.clone_from(&newest_key);
 
         let full_listing = artists.is_none();
         if full_listing {
@@ -504,7 +505,7 @@ impl Releases {
             let kept = this.update(cx, |this, cx| {
                 if full_listing {
                     this.listing_failed = false;
-                    this.oldest = Some(now());
+                    this.oldest = Some(crate::unix_time::seconds());
                     reconcile_follows(&mut artists, &mut this.follow_changes);
                     let followed: HashSet<_> =
                         artists.iter().map(|artist| artist.id.as_str()).collect();
@@ -598,7 +599,7 @@ impl Releases {
                 };
                 // Answers stored by an earlier read are as old as that read, so the newest
                 // releases are no fresher than the oldest of them.
-                let read = this.oldest.unwrap_or_else(now);
+                let read = this.oldest.unwrap_or_else(crate::unix_time::seconds);
                 // A read some artists failed shows only part of what is new. It never replaces
                 // a whole read's releases, and it is neither stored nor counted as fresh, so
                 // the next visit to Home reads again.
@@ -620,9 +621,8 @@ impl Releases {
                 cx.notify();
                 newest
             });
-            if let (Ok(Some((newest, read))), Some(account)) = (newest, listener) {
+            if let (Ok(Some((newest, read))), Some(key)) = (newest, newest_key) {
                 let albums = newest.as_ref().clone();
-                let key = newest_key(slug, &account);
                 let stored = Newest {
                     saved: read,
                     albums,
@@ -713,21 +713,6 @@ impl Releases {
     }
 }
 
-/// The newest releases stored for `account` on the provider `slug`, or `None` when none were
-/// stored or they cannot be read. This blocks on sqlite.
-fn newest(cache: &storage::Cache, slug: &str, account: &str) -> Option<Newest> {
-    let stored = cache.read(&newest_key(slug, account), |text| {
-        serde_json::from_str::<Newest>(text).ok()
-    });
-    match stored {
-        Ok(stored) => stored.flatten(),
-        Err(error) => {
-            log::warn!("releases: {error:#}");
-            None
-        }
-    }
-}
-
 /// Stores the newest releases of the feed read from `started` on under `key`, unless a later
 /// read stored its own already. This blocks on sqlite.
 fn keep_newest(cache: &storage::Cache, key: &str, stored: Newest, started: i64) {
@@ -743,14 +728,6 @@ fn keep_newest(cache: &storage::Cache, key: &str, stored: Newest, started: i64) 
 /// account follows, so another account on the same provider never reads them.
 fn newest_key(slug: &str, account: &str) -> String {
     format!("releases-newest-v2/{slug}/{account}")
-}
-
-/// The id of the signed-in account, which what is stored for one listener is kept under.
-pub(crate) fn account(session: &Session) -> Option<String> {
-    match session.state() {
-        SessionState::SignedIn(profile) => Some(profile.id.clone()),
-        _ => None,
-    }
 }
 
 /// Keeps confirmed edits visible until the provider's followed list catches up.
@@ -908,7 +885,7 @@ async fn gather(
     let mut stored = Vec::new();
     match read {
         Ok(read) => {
-            let saved = now();
+            let saved = crate::unix_time::seconds();
             for ((artist, answer), slot) in artists.iter().zip(read).zip(&mut answers) {
                 let answer = answer.map(|(catalogue, older)| {
                     let (catalogue, older) = within(catalogue, older, wanted);
@@ -995,7 +972,7 @@ fn remembered(
 ) -> Result<Vec<Option<Answer>>> {
     let stored = cache.read_all(keys, |text| serde_json::from_str::<Stored>(text).ok())?;
     let fresh = |stored: &Stored| {
-        now().saturating_sub(stored.saved) < KEEP.as_secs()
+        crate::unix_time::fresh(stored.saved, KEEP)
             && stored
                 .since
                 .parse::<Date>()
@@ -1035,13 +1012,6 @@ fn remember(cache: &storage::Cache, stored: &[(String, Stored)], started: i64) {
     if let Err(error) = cache.write_all_newer(&entries, started) {
         log::warn!("releases: {error:#}");
     }
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs()
 }
 
 #[cfg(test)]
