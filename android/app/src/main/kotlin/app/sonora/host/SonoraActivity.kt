@@ -280,7 +280,8 @@ class SonoraActivity : Activity() {
                 else -> 0
             }
         }
-        val options = editorAction or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        var options = editorAction or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        if (!suggestions) options = options or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         val changed = field.inputType != type || field.imeOptions != options
         if (field.inputType != type) field.inputType = type
         if (field.imeOptions != options) field.imeOptions = options

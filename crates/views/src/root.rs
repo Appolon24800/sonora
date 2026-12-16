@@ -822,8 +822,10 @@ impl Root {
             return;
         }
         self.reload_page(destination, cx);
-        self.title_bar
-            .update(cx, |bar, cx| bar.refreshing(busy, cx));
+        if !ui::touch::touch_layout() {
+            self.title_bar
+                .update(cx, |bar, cx| bar.refreshing(busy, cx));
+        }
     }
 
     /// How to tell whether `destination` is still loading, or `None` for a page with nothing

@@ -43,6 +43,8 @@ import app.sonora.R
 class PlaybackService : Service() {
     private companion object {
         const val PLAY_START_TIMEOUT_MS = 20_000L
+        // The system media card and notification share this bitmap.
+        const val MEDIA_ARTWORK_MAX_EDGE = 512
     }
 
     private lateinit var session: MediaSessionCompat
@@ -53,6 +55,7 @@ class PlaybackService : Service() {
     private var metadata: MediaMetadataCompat = MediaMetadataCompat.Builder().build()
     private var artworkPath: String? = null
     private var artwork: Bitmap? = null
+    private var loadingArtwork = false
     private var state: PlaybackStateCompat? = null
     private var foreground = false
     private var focus: AudioFocusRequest? = null
@@ -163,7 +166,7 @@ class PlaybackService : Service() {
         if (artworkPath != path) {
             artworkPath = path
             artwork = null
-            path?.let { loadArtwork(it) }
+            loadArtwork()
         }
         publishMetadata()
     }
@@ -322,16 +325,36 @@ class PlaybackService : Service() {
         noisy = receiver
     }
 
-    private fun loadArtwork(path: String) {
+    /** Decodes one cover at a time and skips over tracks the listener has already passed. */
+    private fun loadArtwork() {
+        val path = artworkPath ?: return
+        if (loadingArtwork) return
+        loadingArtwork = true
         Thread {
-            val bitmap = BitmapFactory.decodeFile(path)
+            val bitmap = decodeArtwork(path)
             main.post {
+                loadingArtwork = false
                 if (artworkPath == path) {
                     artwork = bitmap
                     publishMetadata()
+                } else {
+                    loadArtwork()
                 }
             }
         }.start()
+    }
+
+    /** Reads image dimensions before allocating the bitmap for the system media card. */
+    private fun decodeArtwork(path: String): Bitmap? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null
+        val edge = maxOf(options.outWidth, options.outHeight)
+        var sample = 1
+        while (edge > MEDIA_ARTWORK_MAX_EDGE.toLong() * sample) sample *= 2
+        options.inJustDecodeBounds = false
+        options.inSampleSize = sample
+        return BitmapFactory.decodeFile(path, options)
     }
 
     /** Android's system player reads artwork from the session metadata. */

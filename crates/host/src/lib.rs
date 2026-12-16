@@ -35,6 +35,8 @@ pub struct Capabilities {
     pub widevine: bool,
     pub output_picker: bool,
     pub reveal_in_files: bool,
+    /// Allows scrolling content to use live blur and an offscreen fade under fixed chrome.
+    pub layered_scrolling: bool,
 }
 
 impl Capabilities {
@@ -49,6 +51,7 @@ impl Capabilities {
         widevine: true,
         output_picker: true,
         reveal_in_files: true,
+        layered_scrolling: true,
     };
 
     /// Nothing, until the Android host says otherwise.
@@ -62,6 +65,7 @@ impl Capabilities {
         widevine: false,
         output_picker: false,
         reveal_in_files: false,
+        layered_scrolling: false,
     };
 }
 

@@ -226,6 +226,9 @@ pub trait Veiled: Styled + Sized {
     /// Zooms the element back and blurs it, leaving its opacity alone, for a site where a scrim
     /// stands in for the fade. It stays out of the way of a cached layout.
     fn veiled(self, hidden: f32) -> Self {
+        if crate::touch::touch_layout() {
+            return self;
+        }
         let hidden = hidden.clamp(0., 1.);
         self.layer_scale(1. - ENTRANCE_ZOOM * hidden)
             .blur(ENTRANCE_BLUR * hidden)

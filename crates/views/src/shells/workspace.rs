@@ -328,8 +328,12 @@ impl Render for Workspace {
         Chrome::publish((left, left_target), (right, right_target), reserved, cx);
         let covered = self.sidebar_right.read(cx).covers_content(window);
         let overlay = self.sidebar.read(cx).overlays();
-        let bar_height = PlayerBar::height(window, cx);
-        let floating = PlayerBar::floating(window, cx);
+        let show_bar = !(ui::touch::touch_layout() && window.insets().ime.bottom > Pixels::ZERO);
+        let bar_height = match show_bar {
+            true => PlayerBar::height(window, cx),
+            false => Pixels::ZERO,
+        };
+        let floating = show_bar && PlayerBar::floating(window, cx);
         // A bar's ground runs on over the foot's room, which its height counts. An island floats
         // clear of it instead, so the workspace lifts it by as much.
         let foot = match floating {
@@ -337,7 +341,7 @@ impl Render for Workspace {
             false => Pixels::ZERO,
         };
         // A floating island has no bar to stop the page at, so it runs under it too.
-        let underlap = self.settings.read(cx).player_bar_translucent() || floating;
+        let underlap = show_bar && (self.settings.read(cx).player_bar_translucent() || floating);
         let bottom = match underlap {
             true => bar_height + foot,
             false => Pixels::ZERO,
@@ -716,23 +720,27 @@ impl Render for Workspace {
             .when(overlay, |this| {
                 this.child(SidebarLeft::overlay(&self.sidebar, window, cx))
             })
-            .child(
-                div()
-                    .relative()
-                    .map(|bar| match (island, underlap) {
-                        (Some((left, width)), _) => bar.absolute().bottom(foot).left(left).w(width),
-                        (None, true) => bar.absolute().left_0().right_0().bottom_0(),
-                        (None, false) => bar,
-                    })
-                    // The bar draws alone as its clocks tick. The workspace reads nothing of its
-                    // state but whether the pointer holds the island, which the bar announces.
-                    .child(
-                        self.player_bar
-                            .clone()
-                            .cached(StyleRefinement::default().w_full().h(bar_height))
-                            .island(),
-                    ),
-            )
+            .when(show_bar, |this| {
+                this.child(
+                    div()
+                        .relative()
+                        .map(|bar| match (island, underlap) {
+                            (Some((left, width)), _) => {
+                                bar.absolute().bottom(foot).left(left).w(width)
+                            }
+                            (None, true) => bar.absolute().left_0().right_0().bottom_0(),
+                            (None, false) => bar,
+                        })
+                        // The bar draws alone as its clocks tick. The workspace reads nothing of its
+                        // state but whether the pointer holds the island, which the bar announces.
+                        .child(
+                            self.player_bar
+                                .clone()
+                                .cached(StyleRefinement::default().w_full().h(bar_height))
+                                .island(),
+                        ),
+                )
+            })
             // Deferred so the cards sit above the sidebars' resize grips. The root draws the
             // dialogs after the shell, so those still cover them.
             .child(deferred(self.notice.clone()))

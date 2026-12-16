@@ -9,6 +9,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Pull down to refresh Android library pages.
+- Hold an Android text field to copy or paste.
 - On Android, pull the artwork down to close the player.
 - Sonora uses its own Android launcher icon and adapts to themed icons.
 - Add the Sonora home-screen widget to see the current track and control playback.
@@ -78,6 +80,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Backspace works in Android session codes.
+- Android Settings scroll below the fixed header.
+- The Android keyboard leaves more room for search results.
 - Play and pause respond faster on Android.
 - Android toolbar icons and search keep even side margins.
 - Opening search keeps the Android toolbar in place.

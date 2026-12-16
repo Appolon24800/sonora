@@ -19,8 +19,8 @@ use ui::ActiveTheme as _;
 use ui::Listing as _;
 use ui::{
     Button, Card, Deck, Label, MIN_CONTENT, Modal, Mode, Pending, Picker, Pin, PinKind, Popovers,
-    Popup, Scrollbar, Scroller, Steady, TabBar, TableDelegate, TableEvent, TableState, Text,
-    scrolled, snapped, table,
+    Popup, Scrollbar, Steady, TabBar, TableDelegate, TableEvent, TableState, Text, scrolled,
+    snapped, table,
 };
 
 use crate::chrome::tools;
@@ -1365,7 +1365,7 @@ impl Render for ArtistView {
         let grid = self.releases(window, cx);
         let about = self.about(cx);
         let rails = self.recommended(cx);
-        let page = Scroller::new("artist-page", &self.scrollbar)
+        let page = crate::shared::page::scroller("artist-page", &self.scrollbar)
             .bottom_inset(crate::chrome::Chrome::track_bottom(cx))
             .top_inset(crate::chrome::Chrome::sheet_corners(cx).top_right)
             .px(inset)
