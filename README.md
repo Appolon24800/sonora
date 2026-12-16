@@ -63,9 +63,9 @@ Stream from your favorite services and play local files — all in one **native*
 
 ### Android
 
-This fork publishes [Android prereleases](https://github.com/Appolon24800/sonora/releases)
-for ARM64 phones running Android 10 or later. Download the APK and its SHA-256
-checksum from the same release. The standard app and the benchmark app install
+[Download the latest stable APK](https://github.com/Appolon24800/sonora/releases/latest)
+for ARM64 phones running Android 10 or later. Each release includes a SHA-256
+checksum. The APK updates the standard Sonora app. Sonora Benchmark installs
 separately. See the [Android build guide and device checks](docs/android/STATUS.md).
 
 ### macOS
