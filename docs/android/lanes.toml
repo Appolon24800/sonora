@@ -1,0 +1,171 @@
+# Who owns which file during the GPUI Android port. See PLAN.md.
+#
+# A lane may change a path only if it matches that lane's `gpui` or `sonora` globs and none of its
+# `except` globs. `**` matches any depth. Every tracked file in `crates/ui` and `crates/views`
+# belongs to exactly one lane, and `contract` files are read-only once Wave 0 is tagged.
+
+[contract]
+title = "Frozen seams, changed only by F0 or the integrator"
+gpui = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "crates/gpui_android/Cargo.toml",
+  "crates/gpui_android/src/lib.rs",
+  "crates/gpui_android/src/contract.rs",
+  "crates/gpui_android/src/fake.rs",
+  "crates/gpui_platform/**",
+]
+sonora = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "CHANGELOG.md",
+  "CLAUDE.md",
+  "AGENTS.md",
+  "docs/android/PLAN.md",
+  "docs/android/lanes.toml",
+  "scripts/android.py",
+  "scripts/android-lanes.py",
+  "android/*.kts",
+  "android/gradle/**",
+  "android/gradle.properties",
+  "android/app/build.gradle.kts",
+  "android/app/src/main/AndroidManifest.xml",
+  "android/app/src/main/kotlin/app/sonora/host/NativeBridge.kt",
+  "crates/host/**",
+  "crates/android_host/Cargo.toml",
+  "crates/android_host/src/lib.rs",
+  "crates/sonora/Cargo.toml",
+  "crates/sonora/src/lib.rs",
+  "crates/sonora/src/main.rs",
+  "crates/ui/Cargo.toml",
+  "crates/ui/examples/**",
+  "crates/ui/src/lib.rs",
+  "crates/ui/src/layout.rs",
+  "crates/ui/src/metrics.rs",
+  "crates/ui/src/theme.rs",
+  "crates/ui/src/touch.rs",
+  "crates/views/Cargo.toml",
+  "crates/views/examples/**",
+  "crates/views/src/lib.rs",
+  "crates/views/build.rs",
+  "crates/views/src/screens/mod.rs",
+  "crates/views/src/shared/mod.rs",
+  "crates/views/src/shells/mod.rs",
+]
+
+# Platform backend: the fork, plus this domain's half of the Android host.
+
+[lanes.a1-loop]
+title = "Main loop and executors"
+gpui = ["crates/gpui_android/src/dispatcher.rs", "crates/gpui_android/src/dispatcher/**", "crates/gpui_android/src/looper.rs", "crates/gpui_android/src/looper/**"]
+sonora = []
+
+[lanes.a2-surface]
+title = "Surface, renderer and frame pacing"
+gpui = ["crates/gpui_android/src/surface.rs", "crates/gpui_android/src/surface/**", "crates/gpui_android/src/renderer.rs", "crates/gpui_android/src/renderer/**", "crates/gpui_android/src/frame.rs", "crates/gpui_android/src/frame/**", "crates/gpui_wgpu/**"]
+sonora = ["crates/android_host/src/surface.rs", "crates/android_host/src/surface/**", "android/app/src/main/kotlin/app/sonora/host/SurfaceHost.kt"]
+
+[lanes.a3-window]
+title = "Window and app lifecycle"
+gpui = ["crates/gpui_android/src/window.rs", "crates/gpui_android/src/window/**", "crates/gpui_android/src/lifecycle.rs", "crates/gpui_android/src/lifecycle/**"]
+sonora = ["crates/android_host/src/lifecycle.rs", "crates/android_host/src/lifecycle/**", "android/app/src/main/kotlin/app/sonora/host/SonoraApplication.kt", "android/app/src/main/kotlin/app/sonora/host/SonoraActivity.kt", "android/app/src/main/kotlin/app/sonora/host/InsetsHost.kt", "android/app/src/main/res/**"]
+
+[lanes.a4-input]
+title = "Touch, mouse and hardware keys"
+gpui = ["crates/gpui_android/src/input.rs", "crates/gpui_android/src/input/**"]
+sonora = ["crates/android_host/src/input.rs", "crates/android_host/src/input/**", "android/app/src/main/kotlin/app/sonora/host/InputHost.kt"]
+
+[lanes.a5-ime]
+title = "Soft keyboard and text composition"
+gpui = ["crates/gpui_android/src/ime.rs", "crates/gpui_android/src/ime/**"]
+sonora = ["crates/android_host/src/ime.rs", "crates/android_host/src/ime/**", "android/app/src/main/kotlin/app/sonora/host/ImeHost.kt"]
+
+[lanes.a6-services]
+title = "App platform services"
+gpui = ["crates/gpui_android/src/platform.rs", "crates/gpui_android/src/platform/**", "crates/gpui_android/src/display.rs", "crates/gpui_android/src/services.rs", "crates/gpui_android/src/services/**"]
+sonora = ["crates/android_host/src/services.rs", "crates/android_host/src/services/**", "android/app/src/main/kotlin/app/sonora/host/ServicesHost.kt"]
+
+[lanes.a7-text]
+title = "Fonts and text"
+gpui = ["crates/gpui_android/src/text.rs", "crates/gpui_android/src/text/**"]
+sonora = []
+
+[lanes.a8-a11y]
+title = "TalkBack"
+gpui = ["crates/gpui_android/src/a11y.rs", "crates/gpui_android/src/a11y/**"]
+sonora = ["crates/android_host/src/a11y.rs", "crates/android_host/src/a11y/**", "android/app/src/main/kotlin/app/sonora/host/A11yHost.kt"]
+
+[lanes.a9-core]
+title = "GPUI core audit"
+gpui = ["crates/gpui/**"]
+sonora = []
+
+# Android runtime for the shared app.
+
+[lanes.r1-bootstrap]
+title = "Process bootstrap"
+gpui = []
+sonora = ["crates/android_host/src/bootstrap.rs", "crates/android_host/src/bootstrap/**", "crates/sonora/src/http.rs", "crates/sonora/src/logging.rs", "crates/storage/**"]
+
+[lanes.r2-audio]
+title = "Audio output and focus"
+gpui = []
+sonora = ["crates/music/src/output/**", "crates/android_host/src/audio.rs", "crates/android_host/src/audio/**", "android/app/src/main/kotlin/app/sonora/host/AudioHost.kt"]
+
+[lanes.r3-media]
+title = "Background playback and media session"
+gpui = []
+sonora = ["crates/state/src/remote/**", "crates/state/src/wake.rs", "crates/android_host/src/media.rs", "crates/android_host/src/media/**", "android/app/src/main/kotlin/app/sonora/host/PlaybackService.kt", "android/app/src/main/kotlin/app/sonora/host/MediaHost.kt"]
+
+[lanes.r4-web]
+title = "Browser sign-in and web sessions"
+gpui = []
+sonora = ["crates/webview/**", "crates/android_host/src/web.rs", "crates/android_host/src/web/**", "android/app/src/main/kotlin/app/sonora/host/WebHost.kt"]
+
+[lanes.r5-files]
+title = "Local library and file access"
+gpui = []
+sonora = ["crates/music/src/local/**", "crates/state/src/scan.rs", "crates/android_host/src/files.rs", "crates/android_host/src/files/**", "android/app/src/main/kotlin/app/sonora/host/FilesHost.kt"]
+
+[lanes.r6-gates]
+title = "Desktop-only features"
+gpui = []
+sonora = ["crates/state/src/updates/**", "crates/state/src/soloist.rs", "crates/state/src/drm.rs", "crates/state/src/discord/**", "crates/music/src/soloist/**", "crates/widevine/**", "crates/sonora/src/tray.rs", "crates/sonora/src/tray/**", "crates/sonora/src/dock.rs", "crates/sonora/src/single.rs", "crates/sonora/src/memory.rs", "crates/sonora/src/console.rs"]
+
+# Shared UI: the same code on every platform, developed and tested on desktop in phone mode.
+
+[lanes.u1-primitives]
+title = "Touch-ready design system"
+gpui = []
+sonora = ["crates/ui/src/**", "crates/ui/shaders/**", "crates/ui/tests/**"]
+except = ["crates/ui/src/lib.rs", "crates/ui/src/layout.rs", "crates/ui/src/metrics.rs", "crates/ui/src/theme.rs", "crates/ui/src/touch.rs", "crates/ui/src/table/**", "crates/ui/src/menu.rs", "crates/ui/src/menu/**"]
+
+[lanes.u2-lists]
+title = "Lists and menus"
+gpui = []
+sonora = ["crates/views/src/shared/row_button.rs", "crates/views/src/shared/station_menu.rs", "crates/views/src/shared/table_memory.rs", "crates/ui/src/table/**", "crates/ui/src/menu.rs", "crates/ui/src/menu/**", "crates/views/src/shared/tracks/**", "crates/views/src/shared/menus/**", "crates/views/src/shared/popups/**", "crates/views/src/shared/track_card.rs", "crates/views/src/shared/track_card/**", "crates/views/src/shared/album_grid.rs", "crates/views/src/shared/album_grid/**", "crates/views/src/shared/device_menu.rs", "crates/views/src/shared/device_menu/**"]
+
+[lanes.u3-shell]
+title = "App shell and navigation"
+gpui = []
+sonora = ["crates/views/src/chrome/panels/**", "crates/views/src/chrome/sheet.rs", "crates/views/src/screens/customize.rs", "crates/views/src/shared/overlay.rs", "crates/views/src/shared/shell_swap.rs", "crates/router/**", "crates/views/src/root.rs", "crates/views/src/root/**", "crates/views/src/shells/workspace.rs", "crates/views/src/shells/workspace/**", "crates/views/src/chrome/mod.rs", "crates/views/src/chrome/title_bar.rs", "crates/views/src/chrome/title_bar/**", "crates/views/src/chrome/sidebar_left.rs", "crates/views/src/chrome/sidebar_left/**", "crates/views/src/chrome/sidebar_right.rs", "crates/views/src/chrome/sidebar_right/**", "crates/views/src/chrome/toolbar.rs", "crates/views/src/chrome/toolbar/**", "crates/views/src/chrome/tools.rs", "crates/views/src/chrome/tools/**", "crates/views/src/chrome/toasts.rs", "crates/views/src/chrome/toasts/**", "crates/views/src/chrome/notice.rs", "crates/views/src/chrome/swipe_cue.rs", "crates/views/src/chrome/session.rs", "crates/views/src/chrome/sessions_button.rs", "crates/views/src/chrome/members.rs", "crates/views/src/chrome/theme_invite.rs", "crates/views/src/shared/nav.rs", "crates/views/src/shared/page.rs", "crates/views/src/shared/adaptive.rs"]
+
+[lanes.u4-player]
+title = "Player, queue and lyrics"
+gpui = []
+sonora = ["crates/views/src/shared/ahead.rs", "crates/views/src/shared/countdown.rs", "crates/views/src/shared/now_playing.rs", "crates/views/src/shared/seek.rs", "crates/views/src/shared/stage.rs", "crates/views/src/chrome/player_bar.rs", "crates/views/src/chrome/player_bar/**", "crates/views/src/chrome/timeline.rs", "crates/views/src/chrome/timeline/**", "crates/views/src/chrome/aside.rs", "crates/views/src/chrome/aside/**", "crates/views/src/chrome/output_picker.rs", "crates/views/src/chrome/output_picker/**", "crates/views/src/chrome/jam.rs", "crates/views/src/chrome/jam/**", "crates/views/src/shells/fullscreen.rs", "crates/views/src/shells/fullscreen/**", "crates/views/src/shared/transport.rs", "crates/views/src/shared/volume.rs", "crates/views/src/shared/powerbar.rs", "crates/views/src/shared/visualizer.rs", "crates/views/src/shared/ambient.rs", "crates/views/src/shared/animation.rs", "crates/views/src/shared/blend.rs"]
+
+[lanes.u5-browse]
+title = "Home, search and library"
+gpui = []
+sonora = ["crates/views/src/screens/folder.rs", "crates/views/src/screens/releases.rs", "crates/views/src/shared/banner.rs", "crates/views/src/shared/format.rs", "crates/views/src/shared/hits.rs", "crates/views/src/shared/marks.rs", "crates/views/src/shared/part.rs", "crates/views/src/shared/shelved.rs", "crates/views/src/screens/home/**", "crates/views/src/screens/search.rs", "crates/views/src/screens/search/**", "crates/views/src/screens/library/**", "crates/views/src/chrome/downloads.rs", "crates/views/src/shared/cards.rs", "crates/views/src/shared/shelves.rs", "crates/views/src/shared/hero.rs", "crates/views/src/shared/cells.rs", "crates/views/src/shared/picks.rs", "crates/views/src/shared/pins.rs", "crates/views/src/shared/text.rs"]
+
+[lanes.u6-detail]
+title = "Detail screens and editors"
+gpui = []
+sonora = ["crates/views/src/chrome/comments.rs", "crates/views/src/shared/artist_links.rs", "crates/views/src/shared/likers.rs", "crates/views/src/shared/station_editor.rs", "crates/views/src/screens/artist.rs", "crates/views/src/screens/artist/**", "crates/views/src/screens/detail.rs", "crates/views/src/screens/detail/**", "crates/views/src/screens/song.rs", "crates/views/src/screens/song/**", "crates/views/src/screens/genre.rs", "crates/views/src/screens/radio.rs", "crates/views/src/screens/history.rs", "crates/views/src/screens/user.rs", "crates/views/src/shared/cover_viewer.rs", "crates/views/src/shared/tag_editor.rs", "crates/views/src/shared/playlist_editor.rs", "crates/views/src/shared/smart_playlist.rs", "crates/views/src/shared/local.rs", "crates/views/src/shared/confirm.rs", "crates/views/src/shared/steps.rs", "crates/views/src/shared/trouble.rs"]
+
+[lanes.u7-settings]
+title = "Settings, sign-in and equalizer"
+gpui = []
+sonora = ["crates/views/src/shared/accounts.rs", "crates/views/src/shared/sign_in.rs", "crates/views/src/screens/settings/**", "crates/views/src/screens/login.rs", "crates/views/src/screens/login/**", "crates/views/src/screens/equalizer/**", "crates/views/src/shared/about.rs", "crates/views/src/shared/equalizer.rs", "crates/views/src/shared/theme_miniature.rs", "crates/views/src/shared/device_code.rs", "crates/views/src/shared/soloist.rs", "crates/views/src/shared/widevine.rs"]
