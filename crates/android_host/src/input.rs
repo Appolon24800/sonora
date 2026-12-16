@@ -16,6 +16,7 @@ const ACTION_DOWN: u32 = 0;
 const ACTION_UP: u32 = 1;
 /// `MotionEvent.ACTION_CANCEL`: the gesture was taken away.
 const ACTION_CANCEL: u32 = 3;
+const ACTION_POINTER_DOWN: u32 = 5;
 /// `MotionEvent.ACTION_POINTER_UP`: one finger lifted while others stay down.
 const ACTION_POINTER_UP: u32 = 6;
 
@@ -37,7 +38,7 @@ bind_java_type! {
     },
 }
 
-/// Called from `Activity.onTouchEvent`. Returns whether GPUI took the event.
+/// Called from `Activity.dispatchTouchEvent`. Returns whether GPUI took the event.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>(
     mut env: EnvUnowned<'caller>,
@@ -47,7 +48,9 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>
     env.with_env(|env| -> Result<jboolean, Error> {
         let action = event.get_action_masked(env)?.max(0) as u32;
         let count = event.get_pointer_count(env)?;
-        close_stolen_gesture(action);
+        if action == ACTION_DOWN {
+            cancel_touches();
+        }
         if count == 1 {
             let pointer = pointer_at(&event, env, 0)?;
             track_live(action, 0, &[pointer]);
@@ -58,6 +61,12 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>
         let pointers = (0..count)
             .map(|index| pointer_at(&event, env, index))
             .collect::<Result<Vec<_>, _>>()?;
+        if action == ACTION_POINTER_DOWN
+            && let Some(pointer) = pointers.get(index)
+            && LIVE.with_borrow(|live| live.iter().any(|old| old.id == pointer.id))
+        {
+            cancel_touches();
+        }
         track_live(action, index, &pointers);
         Ok(host::motion_event(action, index, &pointers))
     })
@@ -67,17 +76,23 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>
 /// Cancels a gesture that never ended before a new one begins. When the system back swipe takes
 /// over a touch the app has already seen go down, Android sends the app no `ACTION_CANCEL`, and
 /// GPUI would wait on that finger forever and ignore every later tap.
-fn close_stolen_gesture(action: u32) {
-    if action != ACTION_DOWN {
-        return;
-    }
+fn cancel_touches() {
     let stale = LIVE.with_borrow_mut(std::mem::take);
     if !stale.is_empty() {
         host::motion_event(ACTION_CANCEL, 0, &stale);
     }
 }
 
-/// Remembers which fingers are down after `action`, for [`close_stolen_gesture`].
+/// Android can take focus without delivering the last touch event.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeCancelTouches<'caller>(
+    _env: EnvUnowned<'caller>,
+    _this: JObject<'caller>,
+) {
+    cancel_touches();
+}
+
+/// Remembers which fingers are down after `action`, for [`cancel_touches`].
 fn track_live(action: u32, index: usize, pointers: &[Pointer]) {
     LIVE.with_borrow_mut(|live| match action {
         ACTION_UP | ACTION_CANCEL => live.clear(),

@@ -819,10 +819,8 @@ impl Input {
     ) {
         cx.stop_propagation();
         self.pressed_out = false;
-        let focused = self.focus_handle.is_focused(window);
         self.focus(window, cx);
-        if focused
-            && event.button == MouseButton::Left
+        if event.button == MouseButton::Left
             && crate::touch::touch_first(window)
             && window.insets().ime.bottom == Pixels::ZERO
         {
@@ -1151,6 +1149,19 @@ impl EntityInputHandler for Input {
             false => clamp_offset(&self.content, index),
         };
         Some(offset_to_utf16(&self.content, index))
+    }
+
+    fn text_input_configuration(
+        &mut self,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> gpui::TextInputConfiguration {
+        gpui::TextInputConfiguration {
+            autocorrect: false,
+            autocapitalize: gpui::Autocapitalize::None,
+            suggestions: !self.masked,
+            input_action: gpui::TextInputAction::Done,
+        }
     }
 }
 

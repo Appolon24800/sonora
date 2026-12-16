@@ -279,6 +279,11 @@ impl Render for OtpInput {
                 cx.listener(|this, _, window, cx| {
                     cx.stop_propagation();
                     this.focus(window, cx);
+                    if crate::touch::touch_first(window)
+                        && window.insets().ime.bottom == Pixels::ZERO
+                    {
+                        window.request_virtual_keyboard();
+                    }
                 }),
             )
             .child(
@@ -372,6 +377,19 @@ impl EntityInputHandler for OtpInput {
         _: &mut Context<Self>,
     ) -> Option<usize> {
         Some(self.value.len())
+    }
+
+    fn text_input_configuration(
+        &mut self,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> gpui::TextInputConfiguration {
+        gpui::TextInputConfiguration {
+            autocorrect: false,
+            autocapitalize: gpui::Autocapitalize::None,
+            suggestions: false,
+            input_action: gpui::TextInputAction::Done,
+        }
     }
 }
 
