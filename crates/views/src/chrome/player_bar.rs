@@ -31,7 +31,7 @@ use crate::chrome::timeline::{Released, Timeline};
 use crate::chrome::{jam, members};
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::menus::ItemMenu;
-use crate::shared::now_playing::{track_details, track_unlinked};
+use crate::shared::now_playing::{phone_text_height, track_details, track_unlinked};
 use crate::shared::pins::Pinned as _;
 use crate::shared::seek::moved;
 use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap};
@@ -486,7 +486,7 @@ impl PlayerBar {
         self.open_playing_menu(position, cx);
     }
 
-    /// The playing cover keeps its album link and context menu in every layout.
+    /// The phone cover opens the player. Other layouts link to the album.
     fn artwork(&self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = cx.theme();
         let artwork = Self::cover(window, cx);
@@ -508,12 +508,12 @@ impl PlayerBar {
         div()
             .id("now-playing-artwork")
             .relative()
-            .when_some(track.and_then(|track| track.pin()), Pinnable::pin)
             .when(!Self::touch_controls(window), |this| {
-                this.when_some(
-                    track.and_then(|track| track.album_id.clone()),
-                    |this, album| this.link_ahead(Destination::Album(album.text().into())),
-                )
+                this.when_some(track.and_then(|track| track.pin()), Pinnable::pin)
+                    .when_some(
+                        track.and_then(|track| track.album_id.clone()),
+                        |this, album| this.link_ahead(Destination::Album(album.text().into())),
+                    )
             })
             .when_some(album, |this, album| this.aria_label(album))
             .when(track.is_some(), |this| {
@@ -785,7 +785,10 @@ impl PlayerBar {
         let own = match Self::touch_controls(window) {
             true => {
                 let metrics = cx.theme().metrics;
-                let controls = metrics.row.max(metrics.touch_target);
+                let controls = metrics
+                    .row
+                    .max(metrics.touch_target)
+                    .max(phone_text_height(cx));
                 let height = match Self::layout(cx) {
                     PlayerBarLayout::Classic => controls + metrics.pad * 2.,
                     PlayerBarLayout::Centered => controls + metrics.pad * 2. + metrics.touch_target,
@@ -831,7 +834,9 @@ impl PlayerBar {
         let height = match (Self::touch_controls(window), Self::stacked(window, layout)) {
             (true, _) => {
                 // Track, seek bar and transport, with room above and below.
-                Self::cover_side(window, cx) + metrics.pad * (SEEK_HIT + 2.) + metrics.touch_target
+                Self::cover_side(window, cx).max(phone_text_height(cx))
+                    + metrics.pad * (SEEK_HIT + 2.)
+                    + metrics.touch_target
             }
             (false, true) => metrics.player_bar + metrics.pad * 3.,
             (false, false) => Self::row_height(layout, cx),

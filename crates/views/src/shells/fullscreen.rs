@@ -33,7 +33,7 @@ use crate::chrome::{
 };
 use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::menus::{CardMenu, ItemMenu};
-use crate::shared::now_playing::{title_page, track_details};
+use crate::shared::now_playing::{phone_details, title_page, track_details};
 use crate::shared::seek::{EndClock, SeekTime, clock_ems, moved};
 use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap};
 use crate::shared::transport::{LikeButton, Transport};
@@ -1065,8 +1065,11 @@ impl FullscreenView {
         let cover = PlayerBar::tuck(cover, side, room, window);
         // A phone keeps the title at any width, as its mini player does, since nothing else on
         // the narrow player says what is playing.
-        let details = (PlayerBar::shows_track(window) || touch)
-            .then(|| track_details(track, &self.playback, false, Self::menu_at, cx));
+        let details = match touch {
+            true => Some(phone_details(track, &self.playback, Self::menu_at, cx)),
+            false => PlayerBar::shows_track(window)
+                .then(|| track_details(track, &self.playback, false, Self::menu_at, cx)),
+        };
         let sound = (!ui::touch::touch_layout()).then(|| match PlayerBar::volume(window, cx) {
             Volume::Slider(width) => dozing(
                 volume_slider(

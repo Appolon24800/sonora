@@ -54,6 +54,8 @@ use crate::{
 /// How much smaller than its size the fullscreen player starts as it opens, zooming up to fill
 /// the window.
 const SHELL_ZOOM: f32 = 0.03;
+/// Fraction of the phone slide needed to cover the workspace.
+const PHONE_FADE_DISTANCE: f32 = 0.55;
 /// How close the opening zoom comes to its end before it counts as landed.
 const SHELL_ZOOM_REST: f32 = 1e-3;
 /// The paint layer toasts take. Dialogs paint at 0 and menus at 1, so a toast shows over an
@@ -1663,7 +1665,13 @@ impl Render for Root {
         // pace that keeps the two together exactly as see-through as either. Nothing in it
         // answers the pointer, since the player above it occludes the window.
         let opening = zooming > 0. && matches!(self.view, RootView::Fullscreen);
-        let leaving = opening.then(|| {
+        let phone = PlayerBar::touch_controls(window);
+        let travel = PlayerBar::height(window, cx);
+        let background_alpha = match phone && !dissolving {
+            true => (fade / PHONE_FADE_DISTANCE).clamp(0., 1.),
+            false => fade,
+        };
+        let leaving = (opening && background_alpha < 1.).then(|| {
             div()
                 .absolute()
                 .inset_0()
@@ -1697,7 +1705,7 @@ impl Render for Root {
             div()
                 .absolute()
                 .inset_0()
-                .opacity(1. - zooming)
+                .opacity(background_alpha)
                 .map(|this| match ambient {
                     true => this.child(self.ambient.clone()),
                     false => this
@@ -1721,6 +1729,9 @@ impl Render for Root {
                         this.opacity(stacked(hidden, parted.background.a))
                     })
                     .when(zooming > 0., |this| this.opacity(1. - zooming).occlude())
+                    .when(phone && opening, |this| {
+                        this.relative().top(travel * zooming)
+                    })
                     .when_some(zoom, |this, zoom| this.layer_scale(zoom))
                     .child(shell),
             )
@@ -1763,10 +1774,15 @@ impl Render for Root {
                                 // so the player brings its own as it fades.
                                 false => grounded.then_some(Ground::Page),
                             },
-                            self.shells
-                                .fullscreen
-                                .clone()
-                                .cached(StyleRefinement::default().flex_1().min_h_0().w_full()),
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_h_0()
+                                .when(phone, |this| this.relative().top(travel * (1. - left)))
+                                .child(self.shells.fullscreen.clone().cached(
+                                    StyleRefinement::default().flex_1().min_h_0().w_full(),
+                                )),
                         )),
                 )
             })

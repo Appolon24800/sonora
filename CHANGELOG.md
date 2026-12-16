@@ -40,6 +40,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Long titles wrap in both Android players.
+- The phone player slides open and closed.
 - Theme changes and hover effects follow your animation speed.
 - Home shows your last feed at once while Sonora starts.
 - The resizable Android widget shows album art behind playback controls.
@@ -81,6 +83,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Android cancels interrupted touches when the app loses focus.
+- Android keeps keyboard edits in sync with text fields.
 - Backspace works in Android session codes.
 - Android Settings scroll below the fixed header.
 - The Android keyboard leaves more room for search results.

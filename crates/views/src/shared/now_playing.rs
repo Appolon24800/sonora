@@ -14,6 +14,15 @@ use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::pins::Pinned as _;
 use crate::shared::transport::LikeButton;
 
+const PHONE_TITLE_LINES: usize = 3;
+
+/// Reserves the same height while swiping between short and long titles.
+pub(crate) fn phone_text_height(cx: &App) -> Pixels {
+    let theme = cx.theme();
+    let line = |step| (theme.text(step) * ui::STACKED_LEADING).ceil();
+    line(ui::Text::Body) * PHONE_TITLE_LINES as f32 + line(ui::Text::Small) + theme.metrics.pad
+}
+
 /// Opens the track menu of the view that draws the details at the pointer's window position.
 type OpenMenu<V> = fn(&mut V, Point<Pixels>, &mut Window, &mut Context<V>);
 
@@ -30,7 +39,7 @@ pub(crate) fn track_details<V: 'static>(
     open_menu: OpenMenu<V>,
     cx: &mut Context<V>,
 ) -> gpui::Div {
-    details(track, playback, centered, true, open_menu, cx)
+    details(track, playback, centered, true, false, open_menu, cx)
 }
 
 /// [`track_details`] with a title that goes nowhere, for a place where a tap on it means
@@ -46,7 +55,17 @@ pub(crate) fn track_unlinked<V: 'static>(
         .read(cx)
         .player_bar_layout()
         == state::PlayerBarLayout::Centered;
-    details(track, playback, centered, false, open_menu, cx)
+    details(track, playback, centered, false, true, open_menu, cx)
+}
+
+/// The phone player keeps the title link while allowing it to wrap.
+pub(crate) fn phone_details<V: 'static>(
+    track: Option<&music::Track>,
+    playback: &Entity<Playback>,
+    open_menu: OpenMenu<V>,
+    cx: &mut Context<V>,
+) -> gpui::Div {
+    details(track, playback, false, true, true, open_menu, cx)
 }
 
 fn details<V: 'static>(
@@ -54,6 +73,7 @@ fn details<V: 'static>(
     playback: &Entity<Playback>,
     centered: bool,
     linked: bool,
+    wrap: bool,
     open_menu: OpenMenu<V>,
     cx: &mut Context<V>,
 ) -> gpui::Div {
@@ -72,7 +92,7 @@ fn details<V: 'static>(
             let page = linked.then(|| title_page(track, cx)).flatten();
             div()
                 .id("now-playing-track")
-                .when_some(track.pin(), Pinnable::pin)
+                .when_some(track.pin().filter(|_| linked), Pinnable::pin)
                 .map(|this| match page {
                     Some(page) => this
                         .aria_label(name.clone())
@@ -87,10 +107,18 @@ fn details<V: 'static>(
                         open_menu(this, event.position, window, cx);
                     }),
                 )
-                .child(ClippedText::new("title", name).perch(Perch::Above))
                 .min_w_0()
-                .truncate()
-                .tails()
+                .map(|this| match wrap {
+                    true => this
+                        .line_clamp(PHONE_TITLE_LINES)
+                        .text_ellipsis()
+                        .when(centered, |this| this.text_center())
+                        .child(name),
+                    false => this
+                        .truncate()
+                        .tails()
+                        .child(ClippedText::new("title", name).perch(Perch::Above)),
+                })
         }
         None => div()
             .id("now-playing-album")
@@ -147,7 +175,9 @@ fn details<V: 'static>(
             .flex()
             .min_w_0()
             .items_center()
-            .h(theme.text(ui::Text::Body) * ui::STACKED_LEADING)
+            .when(!wrap, |this| {
+                this.h(theme.text(ui::Text::Body) * ui::STACKED_LEADING)
+            })
             .gap_1()
             .when(recommended, |this| this.child(Sparkle::new()))
             .child(title)
