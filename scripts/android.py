@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Checks, tests, builds and runs the Android app, within the machine's build limits.
+"""Check, build, install or run the Android app.
 
-The environment carries what is machine-specific: `ANDROID_NDK_HOME` or `ANDROID_HOME`, an
-optional `CARGO_TARGET_DIR`, and `SONORA_BUILD_LOCK`, a lock file every cargo command on the
-machine takes one at a time.
+Set ANDROID_HOME to the SDK directory. ANDROID_NDK_HOME overrides the project's
+NDK version. Set SONORA_BUILD_LOCK to serialize Cargo commands across checkouts.
 """
 
 import argparse
@@ -16,7 +15,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ANDROID = ROOT / "android"
-MIN_SDK = 29
 TARGETS = {
     "aarch64-linux-android": "arm64-v8a",
     "x86_64-linux-android": "x86_64",
@@ -44,10 +42,18 @@ def newest(folder: Path) -> Path:
     return found[-1]
 
 
-def toolchain_env(targets: list[str]) -> dict[str, str]:
-    """The environment cargo needs for the NDK."""
+def toolchain_env(targets: list[str]) -> tuple[dict[str, str], Path]:
+    """Cargo's environment and the NDK sysroot used to package the C++ runtime."""
     env = dict(os.environ)
-    ndk = Path(env["ANDROID_NDK_HOME"]) if env.get("ANDROID_NDK_HOME") else newest(sdk() / "ndk")
+    properties = dict(
+        line.split("=", 1)
+        for line in (ANDROID / "gradle.properties").read_text().splitlines()
+        if line.startswith("sonora") and "=" in line
+    )
+    min_sdk = properties["sonoraMinSdk"]
+    ndk = Path(env.get("ANDROID_NDK_HOME") or sdk() / "ndk" / properties["sonoraNdkVersion"])
+    if not ndk.is_dir():
+        sys.exit(f"missing NDK at {ndk}. Install it or set ANDROID_NDK_HOME.")
     system = {"Linux": "linux-x86_64", "Darwin": "darwin-x86_64"}.get(platform.system())
     if system is None:
         sys.exit(f"no NDK host for {platform.system()}")
@@ -72,7 +78,7 @@ def toolchain_env(targets: list[str]) -> dict[str, str]:
     for target in targets:
         lower = target.replace("-", "_")
         upper = lower.upper()
-        compiler = host / "bin" / f"{target}{MIN_SDK}-clang"
+        compiler = host / "bin" / f"{target}{min_sdk}-clang"
         env.update(
             {
                 f"CC_{lower}": str(compiler),
@@ -81,13 +87,13 @@ def toolchain_env(targets: list[str]) -> dict[str, str]:
                 f"RANLIB_{lower}": str(host / "bin/llvm-ranlib"),
                 f"CARGO_TARGET_{upper}_LINKER": str(compiler),
                 f"BINDGEN_EXTRA_CLANG_ARGS_{lower}": (
-                    f"-nostdinc --target={target}{MIN_SDK} -isystem {clang} "
+                    f"-nostdinc --target={target}{min_sdk} -isystem {clang} "
                     f"-isystem {host / 'sysroot/usr/include' / target} "
                     f"-isystem {host / 'sysroot/usr/include'}"
                 ),
             }
         )
-    return env
+    return env, host / "sysroot"
 
 
 def run(command: list[str], env: dict[str, str] | None = None, cwd: Path = ROOT) -> None:
@@ -125,7 +131,7 @@ def chosen(args: argparse.Namespace) -> list[str]:
 
 def check(args: argparse.Namespace) -> None:
     targets = chosen(args)
-    env = toolchain_env(targets)
+    env, _ = toolchain_env(targets)
     packages = [flag for package in args.package for flag in ("-p", package)]
     scope = packages or ["-p", LIBRARY, "-p", "android_host"]
     for target in targets:
@@ -135,12 +141,13 @@ def check(args: argparse.Namespace) -> None:
 def build(args: argparse.Namespace) -> None:
     """Builds the native libraries, then the APK unless `--rust-only` is given."""
     targets = chosen(args)
-    env = toolchain_env(targets)
-    benchmark = args.benchmark
-    profile = "release" if benchmark or args.release else "debug"
-    variant = "Benchmark" if benchmark else profile.capitalize()
-    native_dir = ANDROID / "app"
-    native_dir /= f"build/sonora/{variant.lower()}/jniLibs" if profile == "release" else "src/main/jniLibs"
+    env, sysroot = toolchain_env(targets)
+    variant = args.variant
+    profile = "debug" if variant == "debug" else "release"
+    native_dir = ANDROID / "app/build/sonora" / variant / "jniLibs"
+    output = Path(env.get("CARGO_TARGET_DIR", ROOT / "target"))
+    if not output.is_absolute():
+        output = ROOT / output
     cargo_profile = ["--release"] if profile == "release" else []
     for target in targets:
         run(
@@ -159,19 +166,15 @@ def build(args: argparse.Namespace) -> None:
         )
         libraries = native_dir / TARGETS[target]
         libraries.mkdir(parents=True, exist_ok=True)
-        output = Path(env.get("CARGO_TARGET_DIR", ROOT / "target"))
         shutil.copy2(
             output / target / profile / f"lib{LIBRARY}.so",
             libraries / f"lib{LIBRARY}.so",
         )
-        # The NDK's C++ runtime, which cpal's AAudio backend and the C++ shims link against.
-        shared = Path(env["ANDROID_NDK_HOME"]) / "toolchains/llvm/prebuilt" / (
-            "darwin-x86_64" if platform.system() == "Darwin" else "linux-x86_64"
-        ) / "sysroot/usr/lib" / target / "libc++_shared.so"
-        if shared.exists():
-            shutil.copy2(shared, libraries / "libc++_shared.so")
+        shared = sysroot / "usr/lib" / target / "libc++_shared.so"
+        shutil.copy2(shared, libraries / shared.name)
     if args.rust_only:
         return
+    variant = variant.capitalize()
     gradle = ANDROID / "gradlew"
     tool = str(gradle) if gradle.exists() else shutil.which("gradle")
     if tool is None:
@@ -228,22 +231,22 @@ def main() -> None:
     ):
         command = commands.add_parser(name, help=about)
         command.add_argument("--target", choices=TARGETS)
-        command.add_argument("--rust-only", action="store_true")
+        command.set_defaults(variant="debug", rust_only=False)
         if name == "build":
+            command.add_argument("--rust-only", action="store_true")
             variants = command.add_mutually_exclusive_group()
             variants.add_argument(
                 "--release",
-                action="store_true",
+                dest="variant", action="store_const", const="release",
                 help="build the optimized unsigned APK for signing",
             )
             variants.add_argument(
                 "--benchmark",
-                action="store_true",
+                dest="variant", action="store_const", const="benchmark",
                 help="package optimized code in a separate profiling app",
             )
         else:
             command.add_argument("--no-build", action="store_true")
-            command.set_defaults(benchmark=False, release=False)
         command.set_defaults(run=action)
 
     args = parser.parse_args()

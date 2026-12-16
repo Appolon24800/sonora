@@ -42,11 +42,11 @@ configurations.configureEach {
 android {
     namespace = "app.sonora"
     compileSdk = 36
-    ndkVersion = "28.2.13676358"
+    ndkVersion = providers.gradleProperty("sonoraNdkVersion").get()
 
     defaultConfig {
         applicationId = "app.sonora"
-        minSdk = 29
+        minSdk = providers.gradleProperty("sonoraMinSdk").get().toInt()
         targetSdk = 36
         versionCode = 4
         versionName = "0.53.0"
@@ -76,9 +76,9 @@ android {
     // scripts/android.py copies the Rust library for each build type before packaging.
     sourceSets {
         getByName("main").jniLibs.setSrcDirs(emptyList<String>())
-        getByName("debug").jniLibs.srcDir("src/main/jniLibs")
-        getByName("release").jniLibs.srcDir(layout.buildDirectory.dir("sonora/release/jniLibs"))
-        getByName("benchmark").jniLibs.srcDir(layout.buildDirectory.dir("sonora/benchmark/jniLibs"))
+        for (variant in listOf("debug", "release", "benchmark")) {
+            getByName(variant).jniLibs.srcDir(layout.buildDirectory.dir("sonora/$variant/jniLibs"))
+        }
     }
     packaging {
         jniLibs {
