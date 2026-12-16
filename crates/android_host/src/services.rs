@@ -11,6 +11,7 @@ pub(crate) fn install() {
     host::install(host::Services {
         capabilities: Some(host::Capabilities::NONE),
         opener: Some(Box::new(open)),
+        status_bar: Some(crate::lifecycle::status_bar),
         credentials: Some(crate::keystore::credentials()),
         media: Some(crate::media::host()),
         ..host::Services::default()

@@ -207,7 +207,7 @@ impl RenderOnce for Rail {
                 })
             })
             .child(row)
-            .children(arrows)
+            .when(!crate::touch::touch_layout(), |rail| rail.children(arrows))
     }
 }
 

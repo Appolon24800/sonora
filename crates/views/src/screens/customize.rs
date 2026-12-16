@@ -26,6 +26,7 @@ const GAP: f32 = 1.5;
 
 pub(crate) struct CustomizeView {
     settings: Entity<AppSettings>,
+    scroll: gpui::ScrollHandle,
 }
 
 impl CustomizeView {
@@ -35,7 +36,10 @@ impl CustomizeView {
         cx.observe(&settings, |_, _, cx| cx.notify()).detach();
         let chrome = Chrome::entity(cx);
         cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
-        Self { settings }
+        Self {
+            settings,
+            scroll: gpui::ScrollHandle::new(),
+        }
     }
 
     /// One item waiting on the page, captioned with its name, which a drag takes into the slot
@@ -77,6 +81,7 @@ impl CustomizeView {
 
 impl Render for CustomizeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        Chrome::status_offset(-self.scroll.offset().y, cx);
         panels::animate(window, cx);
         let theme = *cx.theme();
         let offers = self.settings.read(cx).panels().unplaced();
@@ -114,6 +119,7 @@ impl Render for CustomizeView {
             .aria_label(t!("panels-title"))
             .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .flex()
             .flex_col()
             .items_center()

@@ -145,10 +145,26 @@ pub trait Credentials: Send + Sync + 'static {
     fn write(&self, url: &str, secret: &[u8]) -> anyhow::Result<()>;
 }
 
+/// Pages without a toolbar keep the same safe area as the status icons disappear.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StatusBar {
+    Hidden,
+    Scrolled,
+    Visible { dark_icons: bool },
+}
+
+/// Updates the system clock and battery icons on platforms that control them.
+pub fn status_bar(mode: StatusBar) {
+    if let Some(apply) = SERVICES.get().and_then(|services| services.status_bar) {
+        apply(mode);
+    }
+}
+
 /// What a platform installs at start. Anything left unset keeps the default behavior.
 #[derive(Default)]
 pub struct Services {
     pub capabilities: Option<Capabilities>,
+    pub status_bar: Option<fn(StatusBar)>,
     pub opener: Option<Opener>,
     pub media: Option<Arc<dyn MediaHost>>,
     pub audio: Option<Arc<dyn AudioHost>>,

@@ -8,6 +8,8 @@ import androidx.core.view.WindowInsetsCompat
 
 /** Reports what covers the window's edges, the keyboard included, including while it animates. */
 internal object InsetsHost {
+    // Keep the content still during the system bar animation.
+    var reserveStatus = false
     private val safeTypes =
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
 
@@ -48,15 +50,19 @@ internal object InsetsHost {
 
     /** The system bars and cutout on every edge, and the keyboard wherever it covers one. */
     private fun report(insets: WindowInsetsCompat) {
-        val safe: Insets = insets.getInsets(safeTypes)
+        val safe = insets.getInsets(safeTypes)
+        val status = WindowInsetsCompat.Type.statusBars()
+        val top = if (reserveStatus) {
+            maxOf(safe.top, insets.getInsetsIgnoringVisibility(status).top)
+        } else safe.top
         val ime: Insets = insets.getInsets(WindowInsetsCompat.Type.ime())
         // With the status bar hidden the toolbar can use either side of the camera.
-        val cutouts = if (insets.getInsets(WindowInsetsCompat.Type.statusBars()).top == 0) {
+        val cutouts = if (!reserveStatus && insets.getInsets(status).top == 0) {
             insets.displayCutout?.boundingRects.orEmpty().filter { it.top < safe.top }
         } else emptyList()
         nativeInsets(
             safe.left,
-            safe.top,
+            top,
             safe.right,
             safe.bottom,
             ime.left,

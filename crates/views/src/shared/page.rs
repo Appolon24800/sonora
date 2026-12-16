@@ -212,6 +212,7 @@ impl ParentElement for Page {
 
 impl RenderOnce for Page {
     fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        Chrome::status_offset(self.bar.read(cx).offset(), cx);
         let framed = Self::framed(window, cx);
         let lead = self.lead(window);
         let top = match &self.table {

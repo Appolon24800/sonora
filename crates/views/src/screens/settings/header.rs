@@ -151,7 +151,15 @@ impl Render for SettingsHeader {
                         div()
                             .w(layout.width)
                             .block_mouse_except_scroll()
-                            .child(search),
+                            .map(|row| match ui::touch::touch_layout() {
+                                true => row
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(Chrome::menu_button(cx))
+                                    .child(div().flex_1().min_w_0().child(search)),
+                                false => row.child(search),
+                            }),
                     )
                     .child(
                         div().flex().justify_center().w(layout.width).child(

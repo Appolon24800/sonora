@@ -217,6 +217,7 @@ impl ParentElement for SettingsFrame {
 
 impl RenderOnce for SettingsFrame {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        Chrome::status_offset(self.scrollbar.read(cx).offset(), cx);
         let layout = Layout::of(window, cx);
         let theme = *cx.theme();
         let (viewport_top, content_top) = match layout.layered {

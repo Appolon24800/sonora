@@ -125,6 +125,9 @@ impl HomeView {
 
         Picks::mixed("quick-picks", items, self.playback.clone(), width, page)
             .title("home-quick-picks")
+            .when(ui::touch::touch_layout(), |picks| {
+                picks.leading(Chrome::menu_button(cx))
+            })
             .vacancy("home-quick-picks-empty")
             .loading(self.home.read(cx).is_loading(cx))
             .on_previous(cx.listener(|this, _, _, cx| {
@@ -175,20 +178,38 @@ impl HomeView {
 
 impl Render for HomeView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let fallback = |page: AnyElement, cx: &App| {
+            div()
+                .size_full()
+                .child(page)
+                .when(ui::touch::touch_layout(), |root| {
+                    root.child(
+                        div()
+                            .absolute()
+                            .top(window.insets().effective().top)
+                            .left(cx.theme().metrics.inset)
+                            .child(Chrome::menu_button(cx)),
+                    )
+                })
+                .into_any_element()
+        };
         let session = Sonora::global(cx).session.read(cx);
         if session.local_only() && session.local_paths().is_empty() && !session.scanning() {
-            return div()
-                .size_full()
-                .child(crate::shared::local::unconfigured("home-local-folder", cx))
-                .into_any_element();
+            return fallback(
+                crate::shared::local::unconfigured("home-local-folder", cx).into_any_element(),
+                cx,
+            );
         }
         if let Some(failure) = self.failure(cx) {
-            return div()
-                .id("home-failure")
-                .role(Role::Alert)
-                .size_full()
-                .child(failure)
-                .into_any_element();
+            return fallback(
+                div()
+                    .id("home-failure")
+                    .role(Role::Alert)
+                    .size_full()
+                    .child(failure)
+                    .into_any_element(),
+                cx,
+            );
         }
 
         let inset = cx.theme().metrics.inset;

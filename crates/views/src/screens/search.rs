@@ -614,11 +614,14 @@ impl SearchView {
         };
 
         let width = Page::content_width(window, cx.theme().metrics.inset * 2., cx);
+        let outer = row().when(ui::touch::touch_layout(), |row| {
+            row.child(Chrome::menu_button(cx))
+        });
         let field = match shelves::lanes(width) == 1 {
-            true => row().child(dropdown(
+            true => outer.child(dropdown(
                 row().child(input).child(button).into_any_element(),
             )),
-            false => row()
+            false => outer
                 .child(dropdown(input.into_any_element()))
                 .child(button),
         };
@@ -1433,6 +1436,14 @@ impl Render for SearchView {
             false => Pixels::ZERO,
         };
         let asked = !self.search.read(cx).query().trim().is_empty();
+        let offset = match (asked, stacked) {
+            (false, _) => self.browsing.read(cx).offset(),
+            (true, true) => self.mixed.read(cx).offset(),
+            (true, false) => (0..columns(false))
+                .map(|column| self.bar(column, false).read(cx).offset())
+                .fold(Pixels::ZERO, Pixels::max),
+        };
+        Chrome::status_offset(offset, cx);
         let context_menu = self.context_menu.clone().map(|(target, position)| {
             let menu = match target {
                 HitMenu::Song(track) => self.track_menu.for_track(&track, cx),

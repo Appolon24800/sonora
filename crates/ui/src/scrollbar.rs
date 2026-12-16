@@ -741,7 +741,7 @@ impl Render for Scrollbar {
         // drawn again when it was hidden and starts to fade in.
         if offset != self.seen {
             self.seen = offset;
-            if !self.following && self.rouse(cx) {
+            if !crate::touch::touch_layout() && !self.following && self.rouse(cx) {
                 cx.notify();
             }
         }
@@ -751,7 +751,7 @@ impl Render for Scrollbar {
             self.following = false;
         }
 
-        if viewport <= Pixels::ZERO || hidden <= Pixels::ZERO {
+        if crate::touch::touch_layout() || viewport <= Pixels::ZERO || hidden <= Pixels::ZERO {
             return div().into_any_element();
         }
 

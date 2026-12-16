@@ -68,6 +68,7 @@ pub(crate) struct Picks {
     page: usize,
     detailed: bool,
     loading: bool,
+    leading: Option<ui::Button>,
     on_previous: Option<PagingClick>,
     on_next: Option<PagingClick>,
     on_context_menu: Option<ContextHandler>,
@@ -92,6 +93,7 @@ impl Picks {
             page,
             detailed: false,
             loading: false,
+            leading: None,
             on_previous: None,
             on_next: None,
             on_context_menu: None,
@@ -118,6 +120,7 @@ impl Picks {
             page,
             detailed: false,
             loading: false,
+            leading: None,
             on_previous: None,
             on_next: None,
             on_context_menu: None,
@@ -142,6 +145,11 @@ impl Picks {
 
     pub(crate) fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
+        self
+    }
+
+    pub(crate) fn leading(mut self, button: ui::Button) -> Self {
+        self.leading = Some(button);
         self
     }
 
@@ -180,7 +188,8 @@ impl RenderOnce for Picks {
         let theme = *cx.theme();
         let shape = Shape::new(self.width, self.rows.len());
         let page = self.page.min(shape.pages.saturating_sub(1));
-        let start = page * shape.slots();
+        let touch = ui::touch::touch_layout();
+        let start = if touch { 0 } else { page * shape.slots() };
         let row = snapped(theme.metrics.list_row, window);
         let rows = self.rows;
         let empty = rows.len() == 0;
@@ -191,18 +200,33 @@ impl RenderOnce for Picks {
         let on_context_menu = self.on_context_menu;
         let on_start = self.on_start;
 
+        let heading = PagedHead::new(id, i18n::lookup(self.title, None)).when(!touch, |head| {
+            head.arrows(
+                (empty || page == 0, on_previous),
+                (empty || page + 1 >= shape.pages, on_next),
+            )
+        });
+        let columns = match touch && !empty {
+            true => rows.len().div_ceil(ROWS).max(shape.columns),
+            false => shape.columns,
+        };
+        let scroll = (columns > shape.columns)
+            .then(|| ui::RailScroll::open((gpui::ElementId::from(id), "columns"), window, cx));
         div()
             .w_full()
             .flex()
             .flex_col()
-            .child(
-                PagedHead::new(id, i18n::lookup(self.title, None))
+            .child(match self.leading {
+                Some(button) => div()
+                    .flex()
+                    .gap_2()
+                    .items_center()
                     .pb_3()
-                    .arrows(
-                        (empty || page == 0, on_previous),
-                        (empty || page + 1 >= shape.pages, on_next),
-                    ),
-            )
+                    .child(button)
+                    .child(heading)
+                    .into_any_element(),
+                None => heading.pb_3().into_any_element(),
+            })
             .when(barren, |this| {
                 let vacancy = i18n::lookup(self.vacancy, None);
                 this.child(
@@ -230,9 +254,13 @@ impl RenderOnce for Picks {
                                 }))
                             },
                             |this| {
-                                this.children((0..shape.columns).map(|column| {
-                                    column_shell(column, theme.border).children((0..ROWS).map(
-                                        |slot| {
+                                let width = self.width / shape.columns as f32;
+                                let items = (0..columns).map(|column| {
+                                    column_shell(column, theme.border)
+                                        .when(scroll.is_some(), |column| {
+                                            column.flex_none().w(width - theme.metrics.inset)
+                                        })
+                                        .children((0..ROWS).map(|slot| {
                                             let place = start + column * ROWS + slot;
 
                                             match &rows {
@@ -271,9 +299,19 @@ impl RenderOnce for Picks {
 
                                                 _ => div().flex_none().h(row).into_any_element(),
                                             }
-                                        },
-                                    ))
-                                }))
+                                        }))
+                                });
+                                match scroll.as_ref() {
+                                    Some(rail) => this.child(
+                                        rail.surface(
+                                            div().flex().gap_2().w_full(),
+                                            (gpui::ElementId::from(id), "scroll"),
+                                            Pixels::ZERO,
+                                        )
+                                        .children(items),
+                                    ),
+                                    None => this.children(items),
+                                }
                             },
                         ),
                 )

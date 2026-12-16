@@ -68,6 +68,8 @@ const SLIDE_REST: f32 = 0.002;
 /// concerned.
 #[derive(Clone, Copy, Debug, Default)]
 struct Pull {
+    /// Progress when the finger landed, including a spring still settling.
+    from: f32,
     x: Pixels,
     y: Pixels,
     /// Whether the drag pulls the sidebar, which it decides once it has left the slop.
@@ -282,7 +284,7 @@ impl SidebarLeft {
             self.slide = None;
             return Pixels::ZERO;
         }
-        if !self.pull.is_some_and(|pull| pull.sideways == Some(true)) {
+        if !self.dragging() {
             let target = f32::from(self.covers());
             self.slide
                 .get_or_insert_with(|| Sprung::at(target))
@@ -306,71 +308,57 @@ impl SidebarLeft {
         // A drag only exists from the moment the finger lands to the moment it lifts. What the
         // page's momentum sends after that belongs to no drag.
         let mut pull = match event.touch_phase {
-            TouchPhase::Started => Pull::default(),
+            TouchPhase::Started => Pull {
+                from: self.shown(),
+                ..Pull::default()
+            },
             _ => match self.pull {
                 Some(pull) => pull,
                 None => return false,
             },
         };
-        let taken = match event.touch_phase {
-            // The first step carries the whole distance the finger has gone so far.
-            TouchPhase::Started => {
-                pull.x += delta.x;
-                pull.y += delta.y;
-                pull.trail.push(now, pull.x / px(1.));
-                false
-            }
-            TouchPhase::Moved => {
-                pull.x += delta.x;
-                pull.y += delta.y;
-                if pull.sideways.is_none() && (pull.x.abs() > SLOP || pull.y.abs() > SLOP) {
-                    // Out over the page, and back in over the sidebar.
-                    let towards = (pull.x > Pixels::ZERO) != open;
-                    pull.sideways = Some(towards && pull.x.abs() > pull.y.abs());
-                }
-                let taken = pull.sideways == Some(true);
-                if taken {
-                    let from = match open {
-                        true => 1.,
-                        false => 0.,
-                    };
-                    let shown = (from + pull.x / px(1.) / breadth).clamp(0., 1.);
-                    self.slide
-                        .get_or_insert_with(|| Sprung::at(from))
-                        .jump(shown);
-                    pull.trail.push(now, pull.x / px(1.));
-                    cx.emit(Pulled);
-                }
-                taken
-            }
-            TouchPhase::Ended => {
-                self.pull = None;
-                if pull.sideways != Some(true) {
-                    return false;
-                }
-                let speed = pull.trail.speed(now);
-                let target = match pull.x.abs() > FLICK_FROM && speed.abs() >= FLICK {
-                    // The way the finger was going when it let go, which can be the way back.
-                    true => speed > 0.,
-                    false => self.shown() >= 0.5,
-                };
-                self.forced = Some(target);
-                if let Some(slide) = self.slide.as_mut() {
-                    slide.fling(speed / breadth, f32::from(target), SLIDE);
-                }
-                cx.notify();
-                cx.emit(Pulled);
-                return false;
-            }
-            // Return to the previous position if Android takes over the gesture.
-            TouchPhase::Cancelled => {
-                self.pull = None;
-                cx.emit(Pulled);
-                return false;
-            }
-        };
-        self.pull = Some(pull);
-        taken
+        if event.touch_phase == TouchPhase::Cancelled {
+            self.pull = None;
+            cx.emit(Pulled);
+            return false;
+        }
+        pull.x += delta.x;
+        pull.y += delta.y;
+        if pull.sideways.is_none() && (pull.x.abs() > SLOP || pull.y.abs() > SLOP) {
+            let towards = (pull.x > Pixels::ZERO) != open;
+            pull.sideways = Some(towards && pull.x.abs() > pull.y.abs());
+        }
+        let taken = pull.sideways == Some(true);
+        let lifted = event.touch_phase == TouchPhase::Ended;
+        if !taken {
+            self.pull = (!lifted).then_some(pull);
+            return false;
+        }
+
+        let shown = (pull.from + pull.x / px(1.) / breadth).clamp(0., 1.);
+        let slide = self.slide.get_or_insert_with(|| Sprung::at(pull.from));
+        slide.jump(shown);
+        if lifted {
+            self.pull = None;
+            let speed = pull.trail.speed(now);
+            let target = match pull.x.abs() > FLICK_FROM && speed.abs() >= FLICK {
+                true => speed > 0.,
+                false => shown >= 0.5,
+            };
+            self.forced = Some(target);
+            slide.fling(speed / breadth, f32::from(target), SLIDE);
+            cx.notify();
+        } else {
+            pull.trail.push(now, pull.x / px(1.));
+            self.pull = Some(pull);
+        }
+        cx.emit(Pulled);
+        true
+    }
+
+    /// Keep a swipe once claimed, even when the drawer moves over another scroller.
+    pub(crate) fn dragging(&self) -> bool {
+        self.pull.is_some_and(|pull| pull.sideways == Some(true))
     }
 
     fn dismiss(&mut self, cx: &mut Context<Self>) {
@@ -378,6 +366,7 @@ impl SidebarLeft {
             return;
         }
         self.forced = Some(false);
+        cx.emit(Pulled);
         cx.notify();
     }
 
@@ -391,7 +380,10 @@ impl SidebarLeft {
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
         self.slides += 1;
         match self.cramped {
-            true => self.forced = Some(!self.is_open()),
+            true => {
+                self.forced = Some(!self.is_open());
+                cx.emit(Pulled);
+            }
             false => {
                 self.open = !self.open;
                 self.persist(cx);
@@ -1308,11 +1300,11 @@ impl Render for SidebarLeft {
 impl SidebarLeft {
     /// Move the drawer as a unit. The shield changes opacity independently of the rows.
     /// Redraw at rest so the resize grip and scroll measurements are current.
-    pub(crate) fn overlay(sidebar: &Entity<Self>, window: &Window, cx: &App) -> impl IntoElement {
+    pub(crate) fn overlay(sidebar: &Entity<Self>, cx: &App) -> impl IntoElement {
         let view = sidebar.read(cx);
         let width = view.breadth();
         let shown = view.shown();
-        let left = window.pixel_snap(width * (shown - 1.));
+        let left = width * (shown - 1.);
         let target = sidebar.downgrade();
         div()
             .absolute()

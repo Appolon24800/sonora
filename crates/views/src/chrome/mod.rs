@@ -253,11 +253,61 @@ pub(crate) struct Chrome {
     sheet_corners: Corners<Pixels>,
 }
 
+/// Only pages without their own top toolbar have room for the system icons.
+#[derive(Default)]
+struct Status {
+    allowed: bool,
+    last: Option<host::StatusBar>,
+}
+
+impl Global for Status {}
+
 struct Installed(Entity<Chrome>);
 
 impl Global for Installed {}
 
 impl Chrome {
+    pub(crate) fn status_page(allowed: bool, cx: &mut App) {
+        if ui::touch::touch_layout() {
+            cx.default_global::<Status>().allowed = allowed;
+            Self::status_offset(Pixels::ZERO, cx);
+        }
+    }
+
+    /// The main scroller owns the status bar. Nested lists and drawers leave it alone.
+    pub(crate) fn status_offset(offset: Pixels, cx: &mut App) {
+        if !ui::touch::touch_layout() {
+            return;
+        }
+        let dark_icons = cx.theme().background.l >= 0.5;
+        let status = cx.default_global::<Status>();
+        let mode = match (status.allowed, offset > Pixels::ZERO) {
+            (false, _) => host::StatusBar::Hidden,
+            (true, true) => host::StatusBar::Scrolled,
+            (true, false) => host::StatusBar::Visible { dark_icons },
+        };
+        if status.last != Some(mode) {
+            host::status_bar(mode);
+            status.last = Some(mode);
+        }
+    }
+
+    /// A visible alternative to the sidebar gesture on a phone.
+    pub(crate) fn menu_button(cx: &App) -> ui::Button {
+        ui::Button::new("sidebar-toggle")
+            .ghost()
+            .leading(
+                gpui::svg()
+                    .path(icons::path("icons/menu.svg"))
+                    .flex_none()
+                    .text_color(cx.theme().foreground)
+                    .size(cx.theme().metrics.touch_target / 2.),
+            )
+            .min_hit_size(cx.theme().metrics.touch_target)
+            .tooltip("nav-sidebar")
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(input::ToggleSidebar), cx))
+    }
+
     pub fn entity(cx: &mut App) -> Entity<Chrome> {
         if cx.try_global::<Installed>().is_none() {
             let chrome = cx.new(|_| Chrome::default());

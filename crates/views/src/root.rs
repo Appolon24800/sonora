@@ -1167,6 +1167,7 @@ impl Root {
             .update(cx, |view, cx| view.set_visible(home, cx));
         self.follow_settings(&destination, cx);
         if let Destination::Fullscreen = destination {
+            Chrome::status_page(false, cx);
             self.view = RootView::Fullscreen;
             self.announce_fullscreen(true, cx);
             self.pending = Some(Focus::Fullscreen);
@@ -1294,6 +1295,7 @@ impl Root {
         {
             toolbar.update(cx, |toolbar, cx| toolbar.rest(cx));
         }
+        Chrome::status_page(toolbar.is_none(), cx);
         self.toolbar = toolbar;
 
         self.shells.workspace.update(cx, |workspace, cx| {
@@ -1884,6 +1886,11 @@ impl Render for Root {
                 navigate(Destination::Library(LibraryTab::Playlists), cx)
             })
             .on_action(|_: &OpenRadio, _, cx| navigate(Destination::Radio, cx))
+            .on_action(cx.listener(|this, _: &input::ToggleSidebar, _, cx| {
+                this.shells
+                    .workspace
+                    .update(cx, |workspace, cx| workspace.toggle_sidebar(cx));
+            }))
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
             .on_action(cx.listener(|this, _: &ToggleFullscreen, _, cx| this.toggle_fullscreen(cx)))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())

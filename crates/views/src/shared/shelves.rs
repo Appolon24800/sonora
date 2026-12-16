@@ -621,7 +621,7 @@ impl RenderOnce for CardRail {
                 cx.notify(page);
             })
         };
-        let head = head.when(count > columns, |head| {
+        let head = head.when(count > columns && !ui::touch::touch_layout(), |head| {
             let at = scroll.goal();
             let reach = scroll.handle().max_offset().x;
             head.arrows(

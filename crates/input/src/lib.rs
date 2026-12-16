@@ -24,6 +24,7 @@ actions!(
         Quit,
         SignOut,
         Refresh,
+        ToggleSidebar,
         TogglePlayback,
         SongPrevious,
         SongNext,

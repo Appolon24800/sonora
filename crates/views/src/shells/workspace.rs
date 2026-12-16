@@ -609,6 +609,7 @@ impl Render for Workspace {
                             // whole page so a swipe over the open drawer can also close it.
                             .when(ui::touch::touch_layout(), |this| {
                                 let sidebar = self.sidebar.downgrade();
+                                let edge = theme.metrics.touch_target;
                                 this.child(
                                     canvas(
                                         move |bounds, _, _| bounds,
@@ -628,16 +629,27 @@ impl Render for Workspace {
                                             };
                                             window.on_mouse_event(
                                                 move |event: &ScrollEvent, phase, window, cx| {
-                                                    if phase != DispatchPhase::Bubble
+                                                    if event.source != gpui::ScrollSource::Touch
                                                         || !page.contains(&event.position)
                                                     {
                                                         return;
                                                     }
-                                                    let taken = sidebar
-                                                        .update(cx, |sidebar, cx| {
+                                                    let Some(sidebar) = sidebar.upgrade() else {
+                                                        return;
+                                                    };
+                                                    // A swipe from the edge can open the drawer even over a rail.
+                                                    let capture = sidebar.read(cx).dragging()
+                                                        || (event.position.x <= page.left() + edge
+                                                            && event.delta.pixel_delta(px(1.)).x
+                                                                > Pixels::ZERO);
+                                                    if capture != (phase == DispatchPhase::Capture)
+                                                    {
+                                                        return;
+                                                    }
+                                                    let taken =
+                                                        sidebar.update(cx, |sidebar, cx| {
                                                             sidebar.drag(event, window, cx)
-                                                        })
-                                                        .unwrap_or(false);
+                                                        });
                                                     if taken {
                                                         cx.stop_propagation();
                                                     }
@@ -718,7 +730,7 @@ impl Render for Workspace {
             // Over the row and the tools alike, from the window's top on a touch layout, where
             // no title bar stands above it.
             .when(overlay, |this| {
-                this.child(SidebarLeft::overlay(&self.sidebar, window, cx))
+                this.child(SidebarLeft::overlay(&self.sidebar, cx))
             })
             .when(show_bar, |this| {
                 this.child(

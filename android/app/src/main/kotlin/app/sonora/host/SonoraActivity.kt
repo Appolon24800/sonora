@@ -192,7 +192,7 @@ class SonoraActivity : Activity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.statusBars())
+            ActivityBridge.applyStatusBar(this)
         }
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -270,6 +270,33 @@ internal object ActivityBridge {
 
     /** When the last back action was forwarded, so a key and a callback cannot both count. */
     private var lastBack = 0L
+
+    private var showStatus = false
+    private var darkIcons = false
+
+    /** Restore the current page's policy after Android recreates the Activity. */
+    fun applyStatusBar(controller: WindowInsetsControllerCompat) {
+        val bars = WindowInsetsCompat.Type.statusBars()
+        if (showStatus) {
+            controller.isAppearanceLightStatusBars = darkIcons
+            controller.show(bars)
+        } else {
+            controller.hide(bars)
+        }
+    }
+
+    @JvmStatic
+    fun statusBar(reserve: Boolean, visible: Boolean, dark: Boolean) {
+        mainThread.post {
+            showStatus = visible
+            darkIcons = dark
+            val changed = InsetsHost.reserveStatus != reserve
+            InsetsHost.reserveStatus = reserve
+            val window = current?.get()?.window ?: return@post
+            applyStatusBar(WindowCompat.getInsetsController(window, window.decorView))
+            if (changed) window.decorView.requestApplyInsets()
+        }
+    }
 
     /** Moves the app to the background, as the Home button does, without ending the Activity. */
     @JvmStatic

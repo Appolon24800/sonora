@@ -68,6 +68,32 @@ pub fn on_open_urls(handler: impl Fn(Vec<String>) + Send + Sync + 'static) {
     urls.handler = Some(Box::new(handler));
 }
 
+/// Keeps the top inset stable while scrolling a page that can show system icons.
+pub(crate) fn status_bar(mode: ::host::StatusBar) {
+    use ::host::StatusBar;
+    use jni::JValue;
+
+    let Some(bridge) = BRIDGE.get() else {
+        return;
+    };
+    let result = bridge.vm.attach_current_thread(|env| -> Result<(), Error> {
+        env.call_static_method(
+            &bridge.class,
+            jni_str!("statusBar"),
+            jni_sig!("(ZZZ)V"),
+            &[
+                JValue::Bool(mode != StatusBar::Hidden),
+                JValue::Bool(matches!(mode, StatusBar::Visible { .. })),
+                JValue::Bool(mode == StatusBar::Visible { dark_icons: true }),
+            ],
+        )?;
+        Ok(())
+    });
+    if let Err(error) = result {
+        log::error!("lifecycle: cannot update status bar: {error}");
+    }
+}
+
 /// Moves the app to the background, as the Home button does, without ending the Activity.
 pub fn leave() {
     let Some(bridge) = BRIDGE.get() else {

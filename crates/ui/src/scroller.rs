@@ -28,11 +28,74 @@ type TopSwipeAction = Box<dyn Fn(&mut Window, &mut App)>;
 enum TopSwipe {
     #[default]
     Idle,
+    /// Wait for a direction when the finger stops a fling, or for the top of the list.
+    Tracking,
     Pull {
         distance: Pixels,
         direction: f32,
     },
     Released,
+}
+
+impl TopSwipe {
+    fn armed(self, threshold: Pixels) -> bool {
+        matches!(self, Self::Pull { distance, .. } if distance >= threshold)
+    }
+
+    /// Count only movement past the top. A fling after release cannot start a second pull.
+    fn step(
+        &mut self,
+        phase: TouchPhase,
+        delta: gpui::Point<Pixels>,
+        offset: Pixels,
+        gutter: bool,
+        threshold: Pixels,
+    ) -> (bool, bool) {
+        if phase == TouchPhase::Started {
+            *self = Self::Tracking;
+        }
+        if phase == TouchPhase::Cancelled {
+            *self = Self::Idle;
+            return (false, false);
+        }
+        if matches!(self, Self::Tracking) {
+            if delta.x.abs() > delta.y.abs()
+                || (delta.y < Pixels::ZERO && (!gutter || offset > Pixels::ZERO))
+            {
+                *self = Self::Idle;
+            } else if delta.y != Pixels::ZERO && delta.y.abs() >= offset {
+                *self = Self::Pull {
+                    distance: -offset,
+                    direction: f32::from(delta.y).signum(),
+                };
+            }
+        }
+        let ended = phase == TouchPhase::Ended;
+        match self {
+            Self::Pull {
+                distance,
+                direction,
+            } => {
+                *distance += delta.y * *direction;
+                let fire = ended && *distance >= threshold;
+                if ended {
+                    *self = Self::Released;
+                } else if *distance < Pixels::ZERO {
+                    *self = Self::Idle;
+                    return (false, false);
+                }
+                // Let the step that crosses the top finish scrolling the list.
+                (offset <= Pixels::ZERO, fire)
+            }
+            Self::Released => (true, false),
+            Self::Idle | Self::Tracking => {
+                if ended {
+                    *self = Self::Idle;
+                }
+                (false, false)
+            }
+        }
+    }
 }
 
 #[derive(IntoElement)]
@@ -288,14 +351,42 @@ impl RenderOnce for Scroller {
                 })
                 .read(cx)
                 .clone();
-            let metrics = cx.theme().metrics;
-            top_swipe_listener(
-                scroll.clone(),
-                state,
-                metrics.inset,
-                metrics.touch_target,
-                action,
-            )
+            let theme = *cx.theme();
+            let metrics = theme.metrics;
+            let armed = state.get().armed(metrics.touch_target);
+            div()
+                .absolute()
+                .inset_0()
+                .child(top_swipe_listener(
+                    scroll.clone(),
+                    state,
+                    metrics.inset,
+                    metrics.touch_target,
+                    action,
+                ))
+                .when(armed, |layer| {
+                    layer.child(
+                        div()
+                            .absolute()
+                            .top(window.insets().effective().top + metrics.pad)
+                            .w_full()
+                            .flex()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .rounded(theme.radius)
+                                    .bg(theme.foreground)
+                                    .text_color(theme.background)
+                                    .px(metrics.inset)
+                                    .py(metrics.pad)
+                                    .child(
+                                        crate::Label::new(i18n::t!("app-refresh-release"))
+                                            .icon("icons/refresh-cw.svg")
+                                            .status((id.clone(), "refresh-status")),
+                                    ),
+                            ),
+                    )
+                })
         });
         // Read from the bar, which follows a self-scrolling `list` as well as a scrolled area.
         // Half a pixel of slack keeps a rounded offset from fading an end.
@@ -396,7 +487,7 @@ impl RenderOnce for Scroller {
     }
 }
 
-/// Captures a gesture before GPUI can scroll the page away from its starting offset.
+/// Watches the offset before GPUI applies each step, including the step that reaches the top.
 fn top_swipe_listener(
     scroll: ScrollHandle,
     state: Rc<Cell<TopSwipe>>,
@@ -407,6 +498,7 @@ fn top_swipe_listener(
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
+            let view = window.current_view();
             window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
                 if phase.bubble()
                     || event.source != ScrollSource::Touch
@@ -415,54 +507,25 @@ fn top_swipe_listener(
                     return;
                 }
 
-                let delta = event.delta.pixel_delta(px(1.));
-                if event.touch_phase == TouchPhase::Started {
-                    state.set(TopSwipe::Idle);
-                    let in_gutter = event.position.y <= hitbox.bounds.top() + gutter;
-                    let vertical = delta.y.abs() > delta.x.abs();
-                    if scroll.offset().y < Pixels::ZERO
-                        || !vertical
-                        || (delta.y < Pixels::ZERO && !in_gutter)
-                    {
-                        return;
-                    }
-                    let direction = f32::from(delta.y).signum();
-                    state.set(TopSwipe::Pull {
-                        distance: Pixels::ZERO,
-                        direction,
-                    });
+                let mut swipe = state.get();
+                let armed = swipe.armed(threshold);
+                let (consume, refresh) = swipe.step(
+                    event.touch_phase,
+                    event.delta.pixel_delta(px(1.)),
+                    crate::scrolled(&scroll),
+                    event.position.y <= hitbox.bounds.top() + gutter,
+                    threshold,
+                );
+                state.set(swipe);
+                if armed != swipe.armed(threshold) {
+                    cx.notify(view);
                 }
-
-                match (state.get(), event.touch_phase) {
-                    (TopSwipe::Idle, _) => return,
-                    (
-                        TopSwipe::Pull {
-                            distance,
-                            direction,
-                        },
-                        TouchPhase::Ended,
-                    ) => {
-                        state.set(TopSwipe::Released);
-                        if distance + delta.y * direction >= threshold {
-                            action(window, cx);
-                        }
-                    }
-                    (
-                        TopSwipe::Pull {
-                            distance,
-                            direction,
-                        },
-                        TouchPhase::Started | TouchPhase::Moved,
-                    ) => {
-                        state.set(TopSwipe::Pull {
-                            distance: distance + delta.y * direction,
-                            direction,
-                        });
-                    }
-                    (_, TouchPhase::Cancelled) => state.set(TopSwipe::Idle),
-                    (TopSwipe::Released, _) => {}
+                if refresh {
+                    action(window, cx);
                 }
-                cx.stop_propagation();
+                if consume {
+                    cx.stop_propagation();
+                }
             });
         },
     )
@@ -591,4 +654,64 @@ pub fn return_to(
 /// The key a held region anchors its direct child at `place` by.
 fn child_key(place: usize) -> ElementId {
     ElementId::NamedInteger("scroller-child".into(), place as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::TouchPhase::{Cancelled, Ended, Moved, Started};
+
+    fn drag(swipe: &mut TopSwipe, phase: TouchPhase, y: f32, offset: f32) -> (bool, bool) {
+        swipe.step(
+            phase,
+            gpui::point(px(0.), px(y)),
+            px(offset),
+            false,
+            crate::metrics::TOUCH_TARGET,
+        )
+    }
+
+    #[test]
+    fn only_the_pull_past_the_top_counts_and_momentum_cannot_refresh_again() {
+        let mut swipe = TopSwipe::Idle;
+        assert_eq!(drag(&mut swipe, Started, 60., 100.), (false, false));
+        assert_eq!(drag(&mut swipe, Moved, 50., 40.), (false, false));
+        assert!(!swipe.armed(crate::metrics::TOUCH_TARGET));
+        assert_eq!(drag(&mut swipe, Moved, 50., 0.), (true, false));
+        assert_eq!(drag(&mut swipe, Ended, 0., 0.), (true, true));
+        assert_eq!(drag(&mut swipe, Moved, 100., 0.), (true, false));
+        assert_eq!(drag(&mut swipe, Ended, 0., 0.), (true, false));
+    }
+
+    #[test]
+    fn a_reversed_or_cancelled_pull_does_not_reload() {
+        let mut swipe = TopSwipe::Idle;
+        drag(&mut swipe, Started, 0., 0.);
+        drag(&mut swipe, Moved, 80., 0.);
+        assert!(swipe.armed(crate::metrics::TOUCH_TARGET));
+        drag(&mut swipe, Moved, -70., 0.);
+        assert!(!drag(&mut swipe, Ended, 0., 0.).1);
+        drag(&mut swipe, Started, 80., 0.);
+        drag(&mut swipe, Cancelled, 0., 0.);
+        assert_eq!(drag(&mut swipe, Ended, 0., 0.), (false, false));
+    }
+
+    #[test]
+    fn horizontal_swipes_and_ordinary_upward_scrolls_belong_to_the_page() {
+        let mut swipe = TopSwipe::Idle;
+        let horizontal = gpui::point(px(20.), px(0.));
+        assert_eq!(
+            swipe.step(
+                Started,
+                horizontal,
+                px(0.),
+                true,
+                crate::metrics::TOUCH_TARGET
+            ),
+            (false, false)
+        );
+        assert_eq!(drag(&mut swipe, Moved, 80., 0.), (false, false));
+        assert_eq!(drag(&mut swipe, Started, -80., 0.), (false, false));
+        assert_eq!(drag(&mut swipe, Ended, 0., 0.), (false, false));
+    }
 }

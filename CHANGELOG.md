@@ -9,7 +9,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Pull down to refresh Android library pages.
+- Open the sidebar from Home, Search and Settings on Android.
+- See the clock and battery at the top of Android pages.
+- Pull past the top to refresh Android music pages.
+- Swipe through Android carousels without buttons or scrollbars.
 - Hold an Android text field to copy or paste.
 - On Android, pull the artwork down to close the player.
 - Sonora uses its own Android launcher icon and adapts to themed icons.
