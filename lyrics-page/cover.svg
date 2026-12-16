@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Paper Lanterns album art">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#1b1018"/>
+      <stop offset="0.45" stop-color="#2a1410"/>
+      <stop offset="1" stop-color="#0b0709"/>
+    </linearGradient>
+    <radialGradient id="moon" cx="0.68" cy="0.3" r="0.42">
+      <stop offset="0" stop-color="#ffd9a0" stop-opacity="0.9"/>
+      <stop offset="0.35" stop-color="#e8903f" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#e8903f" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lantern" cx="0.5" cy="0.42" r="0.6">
+      <stop offset="0" stop-color="#ffe7b8"/>
+      <stop offset="0.5" stop-color="#ffb45e"/>
+      <stop offset="1" stop-color="#c9502a"/>
+    </radialGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffb45e" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#ffb45e" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#16100f"/>
+      <stop offset="1" stop-color="#070506"/>
+    </linearGradient>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+    <filter id="softer" x="-80%" y="-80%" width="260%" height="260%">
+      <feGaussianBlur stdDeviation="42"/>
+    </filter>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#night)"/>
+  <rect width="1024" height="1024" fill="url(#moon)"/>
+
+  <g fill="none" stroke="#0a0607" stroke-width="5">
+    <path d="M262 0 C 258 150, 270 230, 262 300"/>
+    <path d="M522 0 C 530 120, 512 190, 522 250"/>
+    <path d="M790 0 C 782 180, 798 300, 790 380"/>
+  </g>
+
+  <g>
+    <ellipse cx="770" cy="470" rx="210" ry="210" fill="url(#glow)" filter="url(#softer)"/>
+    <ellipse cx="262" cy="390" rx="180" ry="180" fill="url(#glow)" filter="url(#softer)"/>
+    <ellipse cx="522" cy="330" rx="150" ry="150" fill="url(#glow)" filter="url(#softer)"/>
+  </g>
+
+  <g filter="url(#soft)">
+    <ellipse cx="262" cy="382" rx="66" ry="82" fill="url(#lantern)"/>
+    <ellipse cx="522" cy="322" rx="52" ry="66" fill="url(#lantern)"/>
+    <ellipse cx="770" cy="462" rx="82" ry="100" fill="url(#lantern)"/>
+  </g>
+
+  <g opacity="0.9">
+    <path d="M196 300 h132" stroke="#3a1712" stroke-width="10" stroke-linecap="round"/>
+    <path d="M470 256 h104" stroke="#3a1712" stroke-width="9" stroke-linecap="round"/>
+    <path d="M688 362 h164" stroke="#3a1712" stroke-width="11" stroke-linecap="round"/>
+  </g>
+
+  <path d="M0 742 C 180 700, 320 760, 470 820 C 640 888, 800 900, 1024 830 L1024 1024 L0 1024 Z" fill="url(#hill)"/>
+  <path d="M0 860 C 220 812, 430 872, 600 918 C 760 962, 900 962, 1024 924 L1024 1024 L0 1024 Z" fill="#050304"/>
+
+  <g stroke="#e8a45a" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round">
+    <path d="M470 844 h84"/>
+    <path d="M508 900 h56"/>
+    <path d="M462 956 h110"/>
+  </g>
+</svg>

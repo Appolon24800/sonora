@@ -1,0 +1,710 @@
+/* Sonora - Now playing, rebuilt for the web.
+   Values follow the app's theme and metrics: a 14px base text size, a 16px
+   rem, and the lyrics sizes derived from `verse_sizes` at the current
+   viewport. app.js sets the custom properties that depend on the window. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-Medium.ttf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-SemiBold.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("fonts/Inter-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  /* Theme::dark(), the built-in palette. */
+  --background: #0b0b0b;
+  --foreground: #fafafa;
+  --border: rgba(80, 80, 80, 0.4);
+  --muted-foreground: #919191;
+  --secondary: #171717;
+  --secondary-hover: rgba(54, 54, 54, 0.4);
+  --sidebar-accent: rgba(80, 80, 80, 0.4);
+  --popover: #141414;
+  --table-hover: rgba(80, 80, 80, 0.2);
+  --primary: #fafafa;
+
+  /* The lyric shades, as the sheet mixes them. */
+  --quiet: rgba(250, 250, 250, 0.56);
+  --ahead: rgba(250, 250, 250, 0.336);
+  --past: rgba(250, 250, 250, 0.224);
+
+  /* Set again from the window by app.js. */
+  --verse: 27px;
+  --lane: 14px;
+  --active: 29px;
+  --line: 36.25px;
+  --gap: 16.2px;
+  --side: 12.15px;
+  --vpad: 4.05px;
+  --fade: 33.75px;
+  --soft: 32.4px;
+  --glow: 4px;
+  --sheet-pad: 6px;
+  --pin: 25vh;
+  --radius: 6px;
+  --cover: 400px;
+  --deck: 420px;
+  --clock: 37.4px;
+  --slot-start: 17px;
+  --slot-end: 17px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+#ambient {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: var(--background);
+}
+
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.icon {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+/* The page: the app's fullscreen root, inset by its side padding with the
+   strip along the bottom left for the corner. */
+.player {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 32px 26px;
+  gap: 20px;
+}
+
+.stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 32px;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+
+/* ---------- cover and meta ---------- */
+
+.artwork {
+  width: var(--cover);
+  height: var(--cover);
+  flex: none;
+  position: relative;
+  border-radius: calc(var(--radius) * 2);
+  overflow: hidden;
+}
+
+.artwork img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  user-select: none;
+}
+
+.meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  flex: none;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.balance {
+  flex: 1;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.title {
+  min-width: 0;
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+  text-shadow: 0 2px 8px rgba(11, 11, 11, 0.45);
+}
+
+.trailing {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.artist {
+  font-size: 14px;
+  color: var(--quiet);
+  text-align: center;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 2px 8px rgba(11, 11, 11, 0.45);
+}
+
+/* ---------- dock ---------- */
+
+.dock {
+  display: flex;
+  width: 100%;
+  flex: none;
+  justify-content: center;
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: var(--deck);
+}
+
+.seek-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.clock {
+  width: var(--clock);
+  flex: none;
+  font-size: 11px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clock.elapsed {
+  text-align: right;
+}
+
+.clock.total {
+  text-align: left;
+}
+
+.scrubber {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  height: 12px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  outline: none;
+}
+
+.scrub-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(145, 145, 145, 0.3);
+}
+
+.scrub-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 26%;
+  border-radius: 9999px;
+  background: var(--primary);
+}
+
+.scrub-thumb {
+  position: absolute;
+  top: 50%;
+  left: 26%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  margin-left: -6px;
+  border-radius: 9999px;
+  background: var(--foreground);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.scrubber:hover .scrub-thumb,
+.scrubber:focus-visible .scrub-thumb,
+.scrubber.held .scrub-thumb {
+  opacity: 1;
+}
+
+.transport {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.transport-center {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.slot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.slot-start {
+  left: 0;
+  width: var(--slot-start);
+}
+
+.slot-end {
+  right: 0;
+  width: var(--slot-end);
+}
+
+.icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.icon-btn.small {
+  width: 32px;
+  height: 26px;
+}
+
+.icon-btn:hover {
+  background: var(--secondary-hover);
+  color: var(--foreground);
+}
+
+.icon-btn:active {
+  transform: scale(0.96);
+}
+
+.icon-btn.invisible {
+  visibility: hidden;
+}
+
+.transport-btn[data-toggle]::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  width: 3px;
+  height: 3px;
+  margin-left: -1.5px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0;
+}
+
+.transport-btn[data-toggle].on {
+  color: var(--primary);
+}
+
+.transport-btn[data-toggle].on::after {
+  opacity: 1;
+}
+
+.transport-btn {
+  position: relative;
+}
+
+/* ---------- the panel ---------- */
+
+.panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+/* The lyrics sheet: the scroller the panel is, holding every verse with the
+   app's phrase gap between them. Its top and bottom edges fade out. */
+.sheet {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--gap);
+  padding: var(--pin) var(--sheet-pad) 0;
+  outline: none;
+  scrollbar-width: none;
+}
+
+.sheet::-webkit-scrollbar {
+  display: none;
+}
+
+/* The rows take part in the sheet's own column, so its phrase gap sits
+   between them the way it does in the app. */
+#lyrics {
+  display: contents;
+}
+
+.row {
+  width: 100%;
+  flex: none;
+}
+
+/* One verse: every row is set at the active size's line height, so a verse
+   growing into the lead never moves the rows around it. */
+.verse {
+  display: flex;
+  width: 100%;
+  cursor: pointer;
+  font-size: var(--verse);
+  line-height: var(--line);
+  font-weight: 600;
+  color: var(--ahead);
+  will-change: transform;
+}
+
+.verse.active {
+  font-size: var(--active);
+}
+
+.verse[data-tone="ahead"] {
+  color: var(--ahead);
+}
+
+.verse[data-tone="past"] {
+  color: var(--past);
+}
+
+/* A worded line being sung keeps the quiet shade under its lit letters. */
+.verse[data-tone="singing"] {
+  color: var(--quiet);
+}
+
+.verse[data-tone="active"] {
+  color: var(--foreground);
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--vpad) var(--side);
+  border-radius: var(--radius);
+  transform-origin: center;
+}
+
+.primary {
+  position: relative;
+}
+
+.base {
+  display: block;
+}
+
+/* The karaoke fill: per row, a box for every letter, each carrying its own
+   lit copy clipped at the sweep's front and feathered on its own edge. */
+.sung {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.sung-row {
+  position: absolute;
+  left: 0;
+}
+
+.letter {
+  position: absolute;
+}
+
+.letter-glyph {
+  position: absolute;
+  white-space: pre;
+}
+
+.letter-glyph.halo {
+  color: transparent;
+}
+
+.letter-sweep {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+
+.word {
+  display: inline-block;
+  white-space: pre-wrap;
+}
+
+/* Backing vocals under a line: only the line being sung shows them. */
+.lanes {
+  overflow: hidden;
+  max-height: 0;
+  opacity: 0;
+}
+
+.lanes-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lane {
+  font-size: var(--lane);
+  line-height: var(--line);
+  color: var(--quiet);
+}
+
+.lane.lit {
+  color: var(--foreground);
+}
+
+/* A long instrumental stretch between two verses, drawn as three notes
+   that fill one after another as the break is played. */
+.break {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: calc(var(--verse) * 0.45) var(--side);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.break svg {
+  width: var(--verse);
+  height: var(--verse);
+  flex: none;
+}
+
+/* Who the lyrics came from, at the foot of the sheet. */
+.credit {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 8px var(--side) 0;
+  font-size: 12px;
+  color: var(--quiet);
+}
+
+.credit a {
+  align-self: flex-start;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.credit a:hover {
+  text-decoration: underline;
+}
+
+/* The follow button that floats over the sheet once the reader scrolls it
+   away from the song, the same pill the app perches there. */
+.follow {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  width: 32px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--popover);
+  color: var(--foreground);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.follow.shown {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.follow:hover {
+  background: #1f1f1f;
+}
+
+/* ---------- corner ---------- */
+
+.corner {
+  position: absolute;
+  right: 20px;
+  bottom: 0;
+  height: 76px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: calc(var(--radius) + 2px);
+  background: rgba(23, 23, 23, 0.72);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(8px);
+}
+
+.pill-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.pill-tab:hover {
+  background: var(--secondary-hover);
+  color: var(--foreground);
+}
+
+.pill-tab.selected {
+  background: var(--sidebar-accent);
+  color: var(--foreground);
+}
+
+/* Below the split's width the panel takes the page, as a narrow window does. */
+@media (max-width: 739px) {
+  .player {
+    padding: 0 20px 16px;
+  }
+
+  .column {
+    display: none;
+  }
+
+  .stage {
+    gap: 0;
+  }
+
+  .corner {
+    right: 16px;
+  }
+}
