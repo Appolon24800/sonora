@@ -12,7 +12,7 @@ use music::equalizer::{
 use state::{AppSettings, Equalizer, Outputs, Signal};
 use ui::{
     ActiveTheme as _, GraphEdit, ResponseAxes, ResponseGraph, ResponseGraphState, ResponseNode,
-    ResponsePoint, Room, ease_out_cubic,
+    ResponsePoint, Room, ease_out_cubic, paced,
 };
 
 use super::rows::{NEW_FILTER, figure};
@@ -610,7 +610,12 @@ impl Render for EqualizerSpectrum {
             }
             false => {
                 let since = *self.since.get_or_insert_with(Instant::now);
-                ease_out_cubic(since.elapsed().as_secs_f32() / SPECTRUM_RISE.as_secs_f32())
+                match cx.reduce_motion() {
+                    true => 1.,
+                    false => ease_out_cubic(
+                        since.elapsed().as_secs_f32() / paced(SPECTRUM_RISE).as_secs_f32(),
+                    ),
+                }
             }
         };
         let (floor, ceiling) = SPECTRUM_SCALE;

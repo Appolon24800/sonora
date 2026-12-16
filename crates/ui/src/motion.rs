@@ -438,7 +438,7 @@ pub fn animates(cx: &App) -> bool {
 /// How lit an element is under the pointer, eased in over `span` as the pointer arrives and out
 /// as it leaves. A change halfway turns back from where the fade stands, so nothing jumps. Keep
 /// one per element in `window.use_keyed_state`, tell it from `on_hover`, and read `level` while
-/// drawing.
+/// drawing. The span is stretched by the listener's pace, so pass it unpaced.
 pub struct HoverFade {
     hovered: bool,
     /// Where the fade stood, unbent by easing, when the pointer last came or went.
@@ -492,7 +492,8 @@ impl HoverFade {
         let Some(since) = self.since else {
             return self.from;
         };
-        let travelled = since.elapsed().as_secs_f32() / self.span.as_secs_f32().max(f32::EPSILON);
+        let span = paced(self.span).as_secs_f32().max(f32::EPSILON);
+        let travelled = since.elapsed().as_secs_f32() / span;
         match self.hovered {
             true => (self.from + travelled).min(target),
             false => (self.from - travelled).max(target),
