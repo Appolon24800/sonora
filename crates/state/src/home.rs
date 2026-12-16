@@ -859,7 +859,7 @@ fn remember_feed(cache: &storage::Cache, key: &str, account: String, feed: HomeF
 /// Where the last feed of one account slot is kept. The slug names the slot, so the key is
 /// known before the account signs in.
 fn feed_key(slug: &str) -> String {
-    format!("home-feed-v1/{slug}")
+    format!("{slug}/home-feed-v1")
 }
 
 /// Where the editors' picks of one account are kept. A provider picks them by the account's
@@ -1031,5 +1031,7 @@ mod tests {
         let same = remembered_feed(&cache, &key, Some("first"));
         assert_eq!(same, Some(("first".into(), feed)));
         assert_eq!(remembered_feed(&cache, &key, Some("second")), None);
+        cache.forget("youtube/").unwrap();
+        assert_eq!(remembered_feed(&cache, &key, None), None);
     }
 }
