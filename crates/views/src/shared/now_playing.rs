@@ -26,57 +26,36 @@ pub(crate) fn phone_text_height(cx: &App) -> Pixels {
 /// Opens the track menu of the view that draws the details at the pointer's window position.
 type OpenMenu<V> = fn(&mut V, Point<Pixels>, &mut Window, &mut Context<V>);
 
-/// The playing track's title and artist links with its explicit badge and heart, the way the
-/// player bar draws them beside its cover. A sparkle leads the title when smart shuffle
-/// recommended the song. The fullscreen player draws the same block where the
-/// bar has it, so the two read as one. Its two lines are spaced like a track row's stacked title
-/// and artists. `centered` keeps the title centred without moving the
-/// heart into it, and a right click on the title calls `open_menu`.
+/// The mini player opens fullscreen on tap. Other titles link to the song or album.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TrackLayout {
+    Leading,
+    Centered,
+    MiniPlayer,
+    PhoneFullscreen,
+}
+
+/// Draws the title, artist links and actions. Phone layouts wrap long titles.
 pub(crate) fn track_details<V: 'static>(
     track: Option<&music::Track>,
     playback: &Entity<Playback>,
-    centered: bool,
+    layout: TrackLayout,
     open_menu: OpenMenu<V>,
     cx: &mut Context<V>,
 ) -> gpui::Div {
-    details(track, playback, centered, true, false, open_menu, cx)
-}
-
-/// [`track_details`] with a title that goes nowhere, for a place where a tap on it means
-/// something else: the phone's mini player opens the player.
-pub(crate) fn track_unlinked<V: 'static>(
-    track: Option<&music::Track>,
-    playback: &Entity<Playback>,
-    open_menu: OpenMenu<V>,
-    cx: &mut Context<V>,
-) -> gpui::Div {
-    let centered = state::Sonora::global(cx)
-        .settings
-        .read(cx)
-        .player_bar_layout()
-        == state::PlayerBarLayout::Centered;
-    details(track, playback, centered, false, true, open_menu, cx)
-}
-
-/// The phone player keeps the title link while allowing it to wrap.
-pub(crate) fn phone_details<V: 'static>(
-    track: Option<&music::Track>,
-    playback: &Entity<Playback>,
-    open_menu: OpenMenu<V>,
-    cx: &mut Context<V>,
-) -> gpui::Div {
-    details(track, playback, false, true, true, open_menu, cx)
-}
-
-fn details<V: 'static>(
-    track: Option<&music::Track>,
-    playback: &Entity<Playback>,
-    centered: bool,
-    linked: bool,
-    wrap: bool,
-    open_menu: OpenMenu<V>,
-    cx: &mut Context<V>,
-) -> gpui::Div {
+    let centered = match layout {
+        TrackLayout::MiniPlayer => {
+            Sonora::global(cx).settings.read(cx).player_bar_layout()
+                == state::PlayerBarLayout::Centered
+        }
+        TrackLayout::Centered => true,
+        TrackLayout::Leading | TrackLayout::PhoneFullscreen => false,
+    };
+    let linked = layout != TrackLayout::MiniPlayer;
+    let wrap = matches!(
+        layout,
+        TrackLayout::MiniPlayer | TrackLayout::PhoneFullscreen
+    );
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let artists = theme.text(ui::Text::Small);

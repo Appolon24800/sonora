@@ -31,7 +31,7 @@ use crate::chrome::timeline::{Released, Timeline};
 use crate::chrome::{jam, members};
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::menus::ItemMenu;
-use crate::shared::now_playing::{phone_text_height, track_details, track_unlinked};
+use crate::shared::now_playing::{TrackLayout, phone_text_height, track_details};
 use crate::shared::pins::Pinned as _;
 use crate::shared::seek::moved;
 use crate::shared::shell_swap::{COVER_FLIGHT, Phase, ShellSwap};
@@ -476,10 +476,11 @@ impl PlayerBar {
     /// opens the player, so there the title is no link to its album.
     fn details(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.playback.read(cx).shown_track(cx);
-        match ui::touch::touch_layout() {
-            true => track_unlinked(shown.as_ref(), &self.playback, Self::menu_at, cx),
-            false => track_details(shown.as_ref(), &self.playback, false, Self::menu_at, cx),
-        }
+        let layout = match ui::touch::touch_layout() {
+            true => TrackLayout::MiniPlayer,
+            false => TrackLayout::Leading,
+        };
+        track_details(shown.as_ref(), &self.playback, layout, Self::menu_at, cx)
     }
 
     fn menu_at(&mut self, position: Point<Pixels>, _: &mut Window, cx: &mut Context<Self>) {
@@ -1340,9 +1341,10 @@ impl PlayerBar {
                     .flex_none()
                     .child(Artwork::new(track.cover.clone()).size(Self::cover(window, cx))),
             )
-            .child(track_unlinked(
+            .child(track_details(
                 Some(track),
                 &self.playback,
+                TrackLayout::MiniPlayer,
                 Self::menu_at,
                 cx,
             ))
@@ -1654,7 +1656,7 @@ impl Render for PlayerBar {
                             let details = track_details(
                                 shown.as_ref(),
                                 &self.playback,
-                                true,
+                                TrackLayout::Centered,
                                 Self::menu_at,
                                 cx,
                             )
@@ -1714,7 +1716,7 @@ impl Render for PlayerBar {
                                     track_details(
                                         shown.as_ref(),
                                         &self.playback,
-                                        false,
+                                        TrackLayout::Leading,
                                         Self::menu_at,
                                         cx,
                                     )
