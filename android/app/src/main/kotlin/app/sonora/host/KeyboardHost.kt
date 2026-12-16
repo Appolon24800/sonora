@@ -66,14 +66,19 @@ internal class KeyboardHost(
         }
     }
 
-    /** Shows the software keyboard for the focused GPUI field. */
-    fun show(keyboardType: Int, session: Long) {
-        val wasActive = active
-        active = true
+    /** A GPUI focus change invalidates edits still queued for the previous document. */
+    private fun startSession(session: Long) {
         this.session = session
         batchDepth = 0
         deferredSnapshot = null
         pendingStates.clear()
+    }
+
+    /** Shows the software keyboard for the focused GPUI field. */
+    fun show(keyboardType: Int, session: Long) {
+        val wasActive = active
+        active = true
+        startSession(session)
         BaseInputConnection.removeComposingSpans(buffer)
 
         this.keyboardType = when (keyboardType) {
@@ -85,10 +90,7 @@ internal class KeyboardHost(
             else -> InputType.TYPE_CLASS_TEXT
         }
 
-        val (nextInputType, nextImeOptions) = buildEditorOptions()
-        val optionsChanged = nextInputType != appliedInputType || nextImeOptions != appliedImeOptions
-        appliedInputType = nextInputType
-        appliedImeOptions = nextImeOptions
+        val optionsChanged = updateEditorOptions()
 
         if (!view.hasFocus()) {
             view.requestFocus()
@@ -113,10 +115,7 @@ internal class KeyboardHost(
             7 -> EditorInfo.IME_ACTION_SEND
             else -> EditorInfo.IME_ACTION_UNSPECIFIED
         }
-        val (nextInputType, nextImeOptions) = buildEditorOptions()
-        val optionsChanged = nextInputType != appliedInputType || nextImeOptions != appliedImeOptions
-        appliedInputType = nextInputType
-        appliedImeOptions = nextImeOptions
+        val optionsChanged = updateEditorOptions()
         if (active && optionsChanged && view.hasFocus()) {
             imm.restartInput(view)
         }
@@ -152,10 +151,7 @@ internal class KeyboardHost(
 
     /** Clears the composing span and restarts the IME connection so no word leaks across taps. */
     fun resetComposition(session: Long) {
-        this.session = session
-        batchDepth = 0
-        deferredSnapshot = null
-        pendingStates.clear()
+        startSession(session)
         if (BaseInputConnection.getComposingSpanStart(buffer) >= 0) {
             BaseInputConnection.removeComposingSpans(buffer)
             if (active && view.hasFocus()) {
@@ -167,10 +163,7 @@ internal class KeyboardHost(
     /** Hides the software keyboard and returns view focus to the surface. */
     fun hide(session: Long) {
         active = false
-        this.session = session
-        batchDepth = 0
-        deferredSnapshot = null
-        pendingStates.clear()
+        startSession(session)
         BaseInputConnection.removeComposingSpans(buffer)
         WindowCompat.getInsetsController(activity.window, view)
             .hide(WindowInsetsCompat.Type.ime())
@@ -219,7 +212,8 @@ internal class KeyboardHost(
         }
     }
 
-    private fun buildEditorOptions(): Pair<Int, Int> {
+    /** Reports whether the active input connection needs to restart. */
+    private fun updateEditorOptions(): Boolean {
         var type = keyboardType
         if (type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT) {
             if (autocorrect) type = type or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
@@ -237,7 +231,10 @@ internal class KeyboardHost(
         if (!suggestions) {
             options = options or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
-        return type to options
+        if (type == appliedInputType && options == appliedImeOptions) return false
+        appliedInputType = type
+        appliedImeOptions = options
+        return true
     }
 
     private fun currentSelection(): Pair<Int, Int> {
@@ -335,11 +332,8 @@ internal class KeyboardHost(
 
         override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
             if (!active) return null
-            val (inputType, imeOptions) = buildEditorOptions()
-            appliedInputType = inputType
-            appliedImeOptions = imeOptions
-            outAttrs.inputType = inputType
-            outAttrs.imeOptions = imeOptions
+            outAttrs.inputType = appliedInputType
+            outAttrs.imeOptions = appliedImeOptions
             val (selStart, selEnd) = currentSelection()
             outAttrs.initialSelStart = selStart
             outAttrs.initialSelEnd = selEnd

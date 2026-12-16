@@ -210,45 +210,26 @@ class SonoraActivity : Activity() {
         configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
 
-    // ── gpui-mobile IME callbacks ──────────────────────────────────────────────
-
-    fun gpuiShowKeyboard(keyboardType: Int, session: Long) {
+    /** GPUI can post keyboard work before the Activity finishes creating its views. */
+    private fun withKeyboard(action: KeyboardHost.() -> Unit) {
         runOnUiThread {
-            if (::keyboard.isInitialized) keyboard.show(keyboardType, session)
+            if (::keyboard.isInitialized) keyboard.action()
         }
     }
 
-    /** Receives the focused field's text assistance and return-key options from GPUI. */
-    fun gpuiConfigureIme(autocorrect: Int, autocapitalize: Int, suggestions: Int, action: Int) {
-        runOnUiThread {
-            if (::keyboard.isInitialized) {
-                keyboard.configure(autocorrect, autocapitalize, suggestions, action)
-            }
-        }
-    }
+    fun gpuiShowKeyboard(keyboardType: Int, session: Long) =
+        withKeyboard { show(keyboardType, session) }
 
-    /** Receives GPUI's current document and selection in UTF-16 offsets. */
-    fun gpuiPublishImeState(text: String, start: Int, end: Int, composingStart: Int, composingEnd: Int) {
-        runOnUiThread {
-            if (::keyboard.isInitialized) {
-                keyboard.publishState(text, start, end, composingStart, composingEnd)
-            }
-        }
-    }
+    fun gpuiConfigureIme(autocorrect: Int, autocapitalize: Int, suggestions: Int, action: Int) =
+        withKeyboard { configure(autocorrect, autocapitalize, suggestions, action) }
 
-    fun gpuiHideKeyboard(session: Long) {
-        runOnUiThread {
-            if (::keyboard.isInitialized) keyboard.hide(session)
-        }
-    }
+    /** GPUI reports the document and selection in UTF-16 offsets. */
+    fun gpuiPublishImeState(text: String, start: Int, end: Int, composingStart: Int, composingEnd: Int) =
+        withKeyboard { publishState(text, start, end, composingStart, composingEnd) }
 
-    fun gpuiResetComposition(session: Long) {
-        runOnUiThread {
-            if (::keyboard.isInitialized) keyboard.resetComposition(session)
-        }
-    }
+    fun gpuiHideKeyboard(session: Long) = withKeyboard { hide(session) }
 
-    // ── the JNI seam ───────────────────────────────────────────────────────────
+    fun gpuiResetComposition(session: Long) = withKeyboard { resetComposition(session) }
 
     private external fun nativeAttach()
 
