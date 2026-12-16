@@ -23,7 +23,6 @@ lyrics.workspace = true
 music.workspace = true
 host.workspace = true
 percent-encoding.workspace = true
-reqwest.workspace = true
 ring.workspace = true
 rodio.workspace = true
 serde.workspace = true
