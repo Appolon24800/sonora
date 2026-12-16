@@ -48,7 +48,7 @@ android {
         applicationId = "app.sonora"
         minSdk = providers.gradleProperty("sonoraMinSdk").get().toInt()
         targetSdk = 36
-        versionCode = 4
+        versionCode = 5
         versionName = "0.53.0"
         ndk {
             abiFilters += packagedAbis.get().split(',')
@@ -65,6 +65,11 @@ android {
     }
 
     buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
         create("benchmark") {
             initWith(getByName("release"))
             applicationIdSuffix = ".benchmark"
