@@ -374,3 +374,27 @@ impl EntityInputHandler for OtpInput {
         Some(self.value.len())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use gpui::prelude::*;
+
+    use super::OtpInput;
+
+    #[gpui::test]
+    async fn keyboard_can_delete_and_replace_digits_in_a_full_code(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let code = cx.new(|cx| OtpInput::new(6, "common-search", cx));
+            code.update(cx, |code, cx| {
+                code.set_value("123456", cx);
+                code.replace(6..6, "7", cx);
+                assert_eq!(code.value(), "123456");
+                code.replace(5..6, "", cx);
+                assert_eq!(code.value(), "12345");
+                code.replace(4..7, "9 87", cx);
+                assert_eq!(code.value(), "123498");
+            });
+        });
+    }
+}
