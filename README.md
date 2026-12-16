@@ -61,6 +61,13 @@ Stream from your favorite services and play local files — all in one **native*
 
 ## Installation
 
+### Android
+
+This fork publishes [Android prereleases](https://github.com/Appolon24800/sonora/releases)
+for ARM64 phones running Android 10 or later. Download the APK and its SHA-256
+checksum from the same release. The standard app and the benchmark app install
+separately. See the [Android build guide and device checks](docs/android/STATUS.md).
+
 ### macOS
 
 Install with [Brew](https://brew.sh/):

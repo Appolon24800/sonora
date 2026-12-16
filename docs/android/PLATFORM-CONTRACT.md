@@ -1,18 +1,11 @@
 # Platform contract between Sonora and gpui-mobile
 
-Two headings. The platform lane writes only "Provided by platform"; the application lane writes only
-"Needed by application". Each entry: name, signature, semantics, status (`proposed`, `available`,
-`used`). See `/home/appolon/android-port/SONORA-MOBILE.md`.
+This document records the platform and application reviews from December 2026.
+Each section names the commit it describes. See [Android status](STATUS.md)
+for current build instructions and device results.
 
-`available` means the code is on `Appolon24800/gpui-mobile` `sonora/android` and passes
-`cargo check --target x86_64-linux-android` (and `aarch64-linux-android`). Whether it was also
-observed running is in `SONORA-STATUS.md` in that repository, with the evidence under
-`docs/android/evidence/` there. On 2026-12-01 none of the hooks ran on a device: the emulator
-could not start (no KVM access for `appolon`).
-
-`example/minimal` in that repository is the smallest app on these hooks (lifecycle, memory,
-back, insets, keyboard, labelled buttons, one log line per frame). Its debug APK for
-`x86_64` was built and never run; the steps are in `docs/android/evidence/2026-12-01-builds.txt`.
+The tables mark hooks as `available` when the platform compiled for ARM64 and
+x86-64, `used` when Sonora called them, and `proposed` for outstanding requests.
 
 ## Provided by platform
 
