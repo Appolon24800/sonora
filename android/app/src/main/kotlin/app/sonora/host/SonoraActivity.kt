@@ -43,6 +43,8 @@ class SonoraActivity : Activity() {
         surfaceParent = FrameLayout(this)
         setContentView(surfaceParent)
         val surfaceView = SurfaceView(this).apply {
+            // Match the launch window while GPUI creates its first frame.
+            setBackgroundColor(Color.rgb(11, 11, 11))
             isFocusable = true
             isFocusableInTouchMode = true
         }
