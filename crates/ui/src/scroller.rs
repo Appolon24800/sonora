@@ -43,6 +43,10 @@ impl Render for PullRefresh {
         }
         let theme = *cx.theme();
         let metrics = theme.metrics;
+        let distance = match self.busy {
+            Some(_) => metrics.touch_target,
+            None => self.swipe.distance(),
+        };
         let (opacity, turn) = match self.busy {
             Some(_) => {
                 self.spin.start();
@@ -60,7 +64,12 @@ impl Render for PullRefresh {
         };
         div()
             .absolute()
-            .top(window.insets().effective().top + metrics.inset + metrics.pad / 2.)
+            .top(
+                window.insets().effective().top
+                    + metrics.inset
+                    + metrics.pad / 2.
+                    + self.swipe.reveal(distance, metrics.touch_target),
+            )
             .w_full()
             .flex()
             .justify_center()
@@ -104,6 +113,22 @@ impl TopSwipe {
             Self::Pull { distance, .. } => (distance / threshold).max(0.),
             Self::Idle | Self::Tracking | Self::Released => 0.,
         }
+    }
+
+    /// The unscaled distance of the active pull.
+    fn distance(self) -> Pixels {
+        match self {
+            Self::Pull { distance, .. } => distance.max(Pixels::ZERO),
+            Self::Idle | Self::Tracking | Self::Released => Pixels::ZERO,
+        }
+    }
+
+    /// Moves with the finger until the trigger, then uses the resistance of a browser refresh
+    /// control so the icon settles instead of leaving the top of the page.
+    fn reveal(self, distance: Pixels, threshold: Pixels) -> Pixels {
+        let distance = f32::from(distance.max(Pixels::ZERO));
+        let threshold = f32::from(threshold).max(1.);
+        px(distance.min(threshold) + (distance - threshold).max(0.) * 0.35)
     }
 
     /// Count only movement past the top. A fling after release cannot start a second pull.

@@ -1458,7 +1458,7 @@ impl Render for PlayerBar {
                 .flex()
                 .flex_none()
                 .w_full()
-                .h(Self::height(window, cx))
+                .h(Self::own_height(window, cx))
                 .pb(Chrome::foot(window))
                 .pl(theme.metrics.pad * 2. + sides.left)
                 .pr(theme.metrics.pad * 2. + sides.right)
