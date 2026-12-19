@@ -21,7 +21,8 @@ const REACH: f32 = 3.;
 const PERCH: Pixels = px(12.);
 
 /// Drag distance for one revolution, measured in multiples of the refresh threshold.
-const THRESHOLDS_PER_TURN: f32 = 3.;
+/// Chrome and Vanadium complete the pull indicator's turn as the release threshold arrives.
+const THRESHOLDS_PER_TURN: f32 = 1.;
 
 type RefreshBusy = Box<dyn Fn(&App) -> bool>;
 type TopSwipeAction = Box<dyn Fn(&mut Window, &mut App) -> Option<RefreshBusy>>;
