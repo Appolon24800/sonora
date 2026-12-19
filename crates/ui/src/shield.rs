@@ -32,7 +32,7 @@ impl RenderOnce for Shield {
         let mut base = self.base;
         let overrides = std::mem::take(base.style());
 
-        let mut shield = base.occlude();
+        let mut shield = base.occlude().on_scroll(|_, _, cx| cx.stop_propagation());
         shield.style().refine(&overrides);
         shield
     }
