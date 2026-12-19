@@ -43,6 +43,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Keep Android content inside the display's rounded corners.
+- Keep Android controls clear of the camera cutout.
+- Preserve Android gesture navigation and its system gesture area.
 - The Android refresh icon turns as you pull.
 - Android lyrics no longer show the floating return arrow.
 - Long titles wrap in both Android players.

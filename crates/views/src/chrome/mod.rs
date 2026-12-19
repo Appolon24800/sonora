@@ -50,9 +50,7 @@ use gpui::{
     App, Corners, Div, Edges, Entity, Global, Hsla, Pixels, SharedString, Size, Window, div,
     linear_color_stop, linear_gradient, px, size,
 };
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
-use state::AppSettings;
-use state::{PageWidth, Sonora};
+use state::{AppSettings, PageWidth, Sonora};
 use ui::{ActiveTheme as _, Label, MIN_CONTENT, Room, Rounding, VeilEdge, VeilRamp, veil};
 
 /// How far what passes under a floating control blurs at the foot it floats over.
@@ -90,6 +88,12 @@ pub(crate) fn window_radius(settings: &AppSettings, cx: &App, window: &Window) -
         ui::Rounding::Square => None,
         rounding => Some(rounding.radius().min(cx.theme().metrics.title_bar / 2.)),
     }
+}
+
+/// Returns the physical display corner radius converted to GPUI pixels on Android.
+#[cfg(target_os = "android")]
+pub(crate) fn window_radius(_settings: &AppSettings, _cx: &App, window: &Window) -> Option<Pixels> {
+    host::window_corner_radius().map(|radius| px(radius as f32 / window.scale_factor()))
 }
 
 /// The radius each element running under the player bar to the window's foot rounds the bottom

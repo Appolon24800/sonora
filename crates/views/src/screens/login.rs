@@ -680,9 +680,9 @@ impl Render for LoginView {
             false => 0.,
         };
 
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
         let radius = crate::chrome::window_radius(Sonora::global(cx).settings.read(cx), cx, window);
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
         let radius: Option<Pixels> = None;
         // The backdrop runs to the screen's edges, under the title bar's ground, so the card
         // keeps clear of the bars and the cutout itself.

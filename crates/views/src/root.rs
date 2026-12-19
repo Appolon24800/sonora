@@ -1555,11 +1555,11 @@ impl Render for Root {
         // corner rounds itself to match — see `chrome::window_radius`, and `TitleBar` /
         // `PlayerBar` for the top and bottom edges. Rounding the root too keeps its own
         // background quad correct and costs nothing.
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
         let radius = crate::chrome::window_radius(Sonora::global(cx).settings.read(cx), cx, window);
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
         window.set_client_corner_radii(gpui::Corners::all(radius.unwrap_or_default()));
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
         let radius: Option<gpui::Pixels> = None;
 
         // The ambient field covers the window whole and carries the window's own opacity, so

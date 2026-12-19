@@ -261,8 +261,10 @@ pub extern "system" fn Java_app_sonora_host_InsetsHost_nativeInsets<'caller>(
     ime_bottom: jint,
     cutout_left: jint,
     cutout_right: jint,
+    corner_radius: jint,
 ) {
     ::host::set_top_cutout(cutout_left..cutout_right);
+    ::host::set_window_corner_radius(corner_radius);
     host::set_insets(
         (safe_left, safe_top, safe_right, safe_bottom),
         (ime_left, ime_top, ime_right, ime_bottom),

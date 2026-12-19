@@ -1,6 +1,10 @@
 package app.sonora.host
 
+import android.view.RoundedCorner
+import android.view.SurfaceView
+import android.view.ViewOutlineProvider
 import android.view.View
+import android.graphics.Outline
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
@@ -14,11 +18,16 @@ internal object InsetsHost {
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
 
     /** Starts reporting for `view`, which should fill the window. */
-    fun attach(view: View) {
+    fun attach(view: View, surface: SurfaceView? = null) {
+        val outline = surface?.let { RoundedSurfaceOutline(it) }
+        if (outline != null) {
+            surface.outlineProvider = outline
+            surface.clipToOutline = true
+        }
         var animations = 0
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
             // A running animation reports its own frames. These are already its final values.
-            if (animations == 0) report(insets)
+            if (animations == 0) report(insets, outline)
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.setWindowInsetsAnimationCallback(
@@ -34,14 +43,14 @@ internal object InsetsHost {
                     insets: WindowInsetsCompat,
                     running: MutableList<WindowInsetsAnimationCompat>,
                 ): WindowInsetsCompat {
-                    report(insets)
+                    report(insets, outline)
                     return insets
                 }
 
                 override fun onEnd(animation: WindowInsetsAnimationCompat) {
                     animations = (animations - 1).coerceAtLeast(0)
                     if (animations > 0) return
-                    ViewCompat.getRootWindowInsets(view)?.let { report(it) }
+                    ViewCompat.getRootWindowInsets(view)?.let { report(it, outline) }
                 }
             },
         )
@@ -49,7 +58,7 @@ internal object InsetsHost {
     }
 
     /** The system bars and cutout on every edge, and the keyboard wherever it covers one. */
-    private fun report(insets: WindowInsetsCompat) {
+    private fun report(insets: WindowInsetsCompat, outline: RoundedSurfaceOutline?) {
         val safe = insets.getInsets(safeTypes)
         val status = WindowInsetsCompat.Type.statusBars()
         val top = if (reserveStatus) {
@@ -60,6 +69,19 @@ internal object InsetsHost {
         val cutouts = if (!reserveStatus && insets.getInsets(status).top == 0) {
             insets.displayCutout?.boundingRects.orEmpty().filter { it.top < safe.top }
         } else emptyList()
+        val cornerRadius = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            insets.toWindowInsets()?.let { windowInsets ->
+                listOf(
+                    RoundedCorner.POSITION_TOP_LEFT,
+                    RoundedCorner.POSITION_TOP_RIGHT,
+                    RoundedCorner.POSITION_BOTTOM_RIGHT,
+                    RoundedCorner.POSITION_BOTTOM_LEFT,
+                ).maxOfOrNull { position: Int ->
+                    windowInsets.getRoundedCorner(position)?.radius ?: 0
+                } ?: 0
+            } ?: 0
+        } else 0
+        outline?.setRadius(cornerRadius)
         nativeInsets(
             safe.left,
             top,
@@ -71,7 +93,22 @@ internal object InsetsHost {
             ime.bottom,
             cutouts.minOfOrNull { it.left } ?: 0,
             cutouts.maxOfOrNull { it.right } ?: 0,
+            cornerRadius,
         )
+    }
+
+    /** Clips the GPUI surface to the physical display corners reported by Android. */
+    private class RoundedSurfaceOutline(private val view: SurfaceView) : ViewOutlineProvider() {
+        private var radius = 0f
+
+        fun setRadius(radius: Int) {
+            this.radius = radius.toFloat()
+            view.invalidateOutline()
+        }
+
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, radius)
+        }
     }
 
     @JvmStatic
@@ -86,5 +123,6 @@ internal object InsetsHost {
         imeBottom: Int,
         cutoutLeft: Int,
         cutoutRight: Int,
+        cornerRadius: Int,
     )
 }

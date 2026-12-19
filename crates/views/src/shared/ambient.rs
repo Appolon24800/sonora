@@ -433,12 +433,12 @@ pub(crate) fn shown(cx: &App) -> bool {
 }
 
 /// The radius of the window's own corners, where the chrome rounds them.
-#[cfg(any(target_os = "linux", target_os = "freebsd"))]
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
 fn window_radius(window: &Window, cx: &App) -> Option<Pixels> {
     crate::chrome::window_radius(Sonora::global(cx).settings.read(cx), cx, window)
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+#[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
 fn window_radius(_window: &Window, _cx: &App) -> Option<Pixels> {
     None
 }

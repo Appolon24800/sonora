@@ -8,6 +8,7 @@ use std::time::Duration;
 
 static SERVICES: OnceLock<Services> = OnceLock::new();
 static TOP_CUTOUT: Mutex<Option<Range<i32>>> = Mutex::new(None);
+static WINDOW_CORNER_RADIUS: Mutex<Option<i32>> = Mutex::new(None);
 
 /// Reports the span of top cutouts in physical pixels. An empty span means the
 /// status bar covers the whole edge or there is no cutout.
@@ -18,6 +19,16 @@ pub fn set_top_cutout(span: Range<i32>) {
 /// The window can place controls on either side of this span.
 pub fn top_cutout() -> Option<Range<i32>> {
     TOP_CUTOUT.lock().unwrap().clone()
+}
+
+/// Reports the display's rounded corner radius in physical pixels on Android.
+pub fn set_window_corner_radius(radius: i32) {
+    *WINDOW_CORNER_RADIUS.lock().unwrap() = (radius > 0).then_some(radius);
+}
+
+/// Returns the display's rounded corner radius in physical pixels, if the platform reports one.
+pub fn window_corner_radius() -> Option<i32> {
+    *WINDOW_CORNER_RADIUS.lock().unwrap()
 }
 
 /// Opens a link or path somewhere outside the app.

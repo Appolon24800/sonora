@@ -965,9 +965,9 @@ impl PlayerBar {
             .read(cx)
             .player_bar_translucent();
         let island = Self::floating(window, cx);
-        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
         let radius = crate::chrome::window_radius(Sonora::global(cx).settings.read(cx), cx, window);
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
         let radius: Option<Pixels> = {
             let _ = window;
             None

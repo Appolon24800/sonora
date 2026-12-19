@@ -61,7 +61,7 @@ class SonoraActivity : Activity() {
         )
         keyboard.attach(surfaceParent)
         surfaceView.requestFocus()
-        InsetsHost.attach(surfaceParent)
+        InsetsHost.attach(surfaceParent, surfaceView)
         ActivityBridge.current = WeakReference(this)
         registerBack()
         recordFrameStats()
@@ -194,6 +194,8 @@ class SonoraActivity : Activity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            isAppearanceLightNavigationBars = false
+            show(WindowInsetsCompat.Type.navigationBars())
             ActivityBridge.applyStatusBar(this)
         }
         window.statusBarColor = Color.TRANSPARENT
