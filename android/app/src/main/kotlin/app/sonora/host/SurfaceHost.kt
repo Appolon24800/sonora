@@ -15,6 +15,22 @@ internal object SurfaceHost {
         System.loadLibrary("sonora")
     }
 
+    private var currentSurface: Surface? = null
+    private var currentScale = 0f
+    private var resumed = false
+    private var reported = false
+
+    /** Reports the current surface after the Activity has reached the foreground. */
+    fun resume() {
+        resumed = true
+        reportCurrentSurface()
+    }
+
+    /** Stops new surface reports while the Activity is leaving the foreground. */
+    fun pause() {
+        resumed = false
+    }
+
     /** Starts reporting `view`'s surface, including one that already exists. */
     fun attach(view: SurfaceView) {
         val callback = Callback(view)
@@ -30,16 +46,31 @@ internal object SurfaceHost {
     /** Forwards one view's surface callbacks. A repeat of a surface is a resize to GPUI. */
     private class Callback(private val view: SurfaceView) : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
-            nativeSurfaceCreated(holder.surface, view.resources.displayMetrics.density)
+            currentSurface = holder.surface
+            currentScale = view.resources.displayMetrics.density
+            reportCurrentSurface()
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-            nativeSurfaceCreated(holder.surface, view.resources.displayMetrics.density)
+            currentSurface = holder.surface
+            currentScale = view.resources.displayMetrics.density
+            reportCurrentSurface()
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-            nativeSurfaceDestroyed()
+            currentSurface = null
+            if (reported) {
+                reported = false
+                nativeSurfaceDestroyed()
+            }
         }
+    }
+
+    private fun reportCurrentSurface() {
+        val surface = currentSurface ?: return
+        if (!resumed || !surface.isValid) return
+        nativeSurfaceCreated(surface, currentScale)
+        reported = true
     }
 
     @JvmStatic

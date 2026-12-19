@@ -89,12 +89,14 @@ class SonoraActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        SurfaceHost.resume()
         nativeResume()
     }
 
     override fun onPause() {
         nativeCancelTouches()
         nativePause()
+        SurfaceHost.pause()
         super.onPause()
     }
 
