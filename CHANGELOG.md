@@ -43,6 +43,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The Android refresh icon turns as you pull.
+- Android lyrics no longer show the floating return arrow.
 - Long titles wrap in both Android players.
 - The phone player slides open and closed.
 - Theme changes and hover effects follow your animation speed.

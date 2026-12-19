@@ -816,18 +816,23 @@ impl Root {
     /// ignore it. A page still loading ignores it too, so a held key or repeated presses cannot
     /// keep restarting the load. The title-bar button turns until the page has its data.
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        let destination = router::trail(cx).read(cx).current();
-        let Some(busy) = self.loading(&destination, cx) else {
-            return;
-        };
-        if busy(cx) {
-            return;
-        }
-        self.reload_page(destination, cx);
-        if !ui::touch::touch_layout() {
+        if let Some(busy) = self.refresh_page(cx)
+            && !ui::touch::touch_layout()
+        {
             self.title_bar
                 .update(cx, |bar, cx| bar.refreshing(busy, cx));
         }
+    }
+
+    /// Returns the loading check only when this request started a refresh.
+    pub(crate) fn refresh_page(&mut self, cx: &mut Context<Self>) -> Option<Busy> {
+        let destination = router::trail(cx).read(cx).current();
+        let busy = self.loading(&destination, cx)?;
+        if busy(cx) {
+            return None;
+        }
+        self.reload_page(destination, cx);
+        Some(busy)
     }
 
     /// How to tell whether `destination` is still loading, or `None` for a page with nothing

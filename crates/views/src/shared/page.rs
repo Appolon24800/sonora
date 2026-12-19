@@ -62,7 +62,12 @@ pub(crate) struct Seat {
 /// Provider pages accept a refresh gesture at the top of their scroll area.
 pub(crate) fn scroller(id: impl Into<ElementId>, bar: &Entity<Scrollbar>) -> Scroller {
     Scroller::new(id, bar).when(ui::touch::touch_layout(), |scroller| {
-        scroller.on_top_swipe(|window, cx| window.dispatch_action(Box::new(input::Refresh), cx))
+        scroller.on_top_swipe(|window, cx| {
+            window
+                .root::<crate::Root>()
+                .flatten()?
+                .update(cx, |root, cx| root.refresh_page(cx))
+        })
     })
 }
 

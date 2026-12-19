@@ -473,6 +473,9 @@ impl LyricsSheet {
 
     /// The button that brings a sheet the reader scrolled away back to the sung line.
     pub(super) fn follow(&self, cx: &mut Context<Self>) -> Option<Div> {
+        if ui::touch::touch_layout() {
+            return None;
+        }
         if !self.panel.titled {
             self.perch_drawn.set(Some(self.pinned));
         }
