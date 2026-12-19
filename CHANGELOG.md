@@ -88,6 +88,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Android no longer covers the first screen with the SurfaceView background.
 - Android ignores abandoned surfaces during startup instead of staying black.
 - Android cancels interrupted touches when the app loses focus.
 - Android keeps keyboard edits in sync with text fields.
