@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="startup_background">#0B0B0B</color>
     <style name="SonoraTheme" parent="android:style/Theme.DeviceDefault.NoActionBar">
         <item name="android:windowBackground">@drawable/startup_background</item>
         <item name="android:windowDisablePreview">false</item>
