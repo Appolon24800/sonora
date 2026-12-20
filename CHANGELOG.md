@@ -91,6 +91,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Track titles on phones use the room of the hidden like button.
 - Scroll gestures over menus no longer move the page underneath.
 - Android pull-to-refresh follows the finger through a full turn.
 - The Android mini-player reaches the bottom edge behind the gesture area.

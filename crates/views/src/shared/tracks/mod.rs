@@ -828,6 +828,11 @@ impl TrackSource {
         let theme = *cx.theme();
         let state = library.read(cx);
         let saved = state.saved(&id);
+        // an unsaved heart shows only under a hovering pointer, which touch never has, so on a
+        // phone it would hold room the title needs and never appear
+        if !saved && ui::touch::touch_layout() {
+            return None;
+        }
         let pending = state.pending(&id);
         let library = library.clone();
         let source = self.provider.clone();
