@@ -43,6 +43,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Menus on phones open as a sheet from the bottom edge.
 - Keep Android content inside the display's rounded corners.
 - Keep Android controls clear of the camera cutout.
 - Preserve Android gesture navigation and its system gesture area.
