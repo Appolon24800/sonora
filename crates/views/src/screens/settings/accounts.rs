@@ -17,7 +17,7 @@ use ui::{
 };
 
 use super::rows::DashedOutline;
-use super::{Group, SettingsView, Slot};
+use super::{Group, Layout, SettingsView, Slot};
 use crate::shared::device_code::device_code;
 use crate::shared::local;
 use crate::shared::marks::ProviderMark;
@@ -119,7 +119,7 @@ impl SettingsView {
     /// the one in use in its brand colour, the others with an account in the foreground, and
     /// the rest faint. Screen readers hear the service in use, or guest mode when that is what
     /// plays, as the row's description.
-    pub(super) fn accounts_link_row(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn accounts_link_row(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = *cx.theme();
         let cards = self.account_cards(cx);
         let faint = theme.muted_foreground.opacity(UNUSED_MARK);
@@ -131,8 +131,23 @@ impl SettingsView {
             }),
             _ => None,
         });
-        let marks = cards
-            .iter()
+        // A phone has enough room for the label and a few marks. Keep active and stored
+        // services first, then state how many marks are hidden instead of cutting the label.
+        let mut order: Vec<_> = (0..cards.len()).collect();
+        order.sort_by_key(|&index| match &cards[index] {
+            Card::Account(account) => (!account.stored, !account.active),
+            Card::Offline { active } => (false, !active),
+        });
+        let limit = match Layout::of(window, cx).room() {
+            Room::Tight => 3,
+            Room::Snug => 6,
+            Room::Roomy | Room::Wide | Room::Vast | Room::Grand => cards.len(),
+        };
+        let hidden = cards.len().saturating_sub(limit);
+        let marks = order
+            .into_iter()
+            .take(limit)
+            .map(|index| &cards[index])
             .map(|card| match card {
                 Card::Account(account) => {
                     let color = match (account.active, account.stored) {
@@ -158,11 +173,25 @@ impl SettingsView {
                     .text_color(color)
             })
             .collect::<Vec<_>>();
+        let marks = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .children(marks)
+            .when(hidden > 0, |row| {
+                row.child(
+                    div()
+                        .flex_none()
+                        .text_size(theme.text(Text::Label))
+                        .text_color(theme.muted_foreground)
+                        .child(t!("settings-accounts-more", count = hidden)),
+                )
+            });
 
         Button::new("accounts")
             .label(t!("settings-accounts"))
             .drill(cx)
-            .aside(div().flex().items_center().gap_2().children(marks))
+            .aside(marks)
             .when_some(current, |row, current| row.aria_description(current))
             .on_click(|_, _, cx| navigate(Destination::Settings(SettingsPage::Accounts), cx))
             .into_any_element()

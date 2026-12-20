@@ -567,15 +567,22 @@ impl SidebarLeft {
         for account in stored {
             let active = account.active;
             let slug = account.slug;
+            // On a phone the drawer lists pages and accounts together, so an active account
+            // carries a check rather than the highlight that marks the page on screen.
+            let checked = active && ui::touch::touch_layout();
             rows.push(
                 nav_label(
                     SharedString::from(format!("sidebar-account-{slug}")),
                     account.label,
-                    lit(active),
+                    match checked {
+                        true => theme.foreground,
+                        false => lit(active),
+                    },
                     accent,
                 )
                 .icon(account.icon)
-                .lit(active, accent)
+                .lit(active && !checked, accent)
+                .when(checked, |button| button.trailing("icons/check.svg"))
                 .when(active, |button| button.aria_selected(true))
                 .on_click(
                     cx.listener(move |this, _, _, cx| accounts::switch(&this.session, slug, cx)),

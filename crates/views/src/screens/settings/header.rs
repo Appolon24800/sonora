@@ -89,6 +89,9 @@ impl Render for SettingsHeader {
                             cx.notify();
                         }
                     }))
+                    .when(ui::touch::touch_layout(), |button| {
+                        button.min_hit_size(theme.metrics.touch_target)
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.calm = Some(tab);
                         this.view.update(cx, |view, cx| view.clear_search(cx));
@@ -165,10 +168,20 @@ impl Render for SettingsHeader {
                         div().flex().justify_center().w(layout.width).child(
                             div()
                                 .flex()
+                                .items_center()
+                                .gap_2()
                                 .min_w_0()
                                 .max_w_full()
                                 .block_mouse_except_scroll()
-                                .child(tabs),
+                                .child(div().flex_1().min_w_0().child(tabs))
+                                .when_some(
+                                    (!named).then_some(chosen).flatten().map(|tab| {
+                                        ui::Label::new(i18n::lookup(tab.key(), None))
+                                            .eyebrow()
+                                            .spoken("settings-current-category")
+                                    }),
+                                    |row, label| row.child(label),
+                                ),
                         ),
                     ),
             )

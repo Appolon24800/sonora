@@ -1409,7 +1409,7 @@ impl SettingsView {
             Slot::NowPlayingOnFileOpen => self.now_playing_on_file_open_row(cx),
             Slot::TaskbarProgress => self.taskbar_progress_row(cx),
             Slot::Accounts => div().into_any_element(),
-            Slot::AccountsLink => self.accounts_link_row(cx),
+            Slot::AccountsLink => self.accounts_link_row(window, cx),
             Slot::LocalFolder => self.local_folder_row(cx),
             Slot::SubsonicLibrary => self.subsonic_library_row(cx),
             Slot::Folders => self.folders(cx),

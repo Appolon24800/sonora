@@ -479,6 +479,7 @@ settings-adaptive-menu = Adaptive context menu
 settings-adaptive-menu-detail = Leaves out entries the row already shows, such as the album or the artist
 settings-accounts = Streaming services
 settings-accounts-detail = The services this device can play from
+settings-accounts-more = +{ $count }
 settings-provider-current = In use
 settings-provider-signed-in = Signed in
 settings-provider-plan-refused = In use · Needs a paid plan

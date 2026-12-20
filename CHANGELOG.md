@@ -44,6 +44,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Touch menus use full-size rows and identify the selected item.
+- Phone Settings name every streaming service row in full.
+- The phone drawer marks the active account with a check.
 - Menus on phones open as a sheet from the bottom edge.
 - Keep Android content inside the display's rounded corners.
 - Keep Android controls clear of the camera cutout.

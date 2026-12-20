@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{
-    App, ClickEvent, Div, ElementId, Hsla, Interactivity, SharedString, Stateful, StyleRefinement,
-    Window, div, px,
+    App, ClickEvent, Div, ElementId, Hsla, Interactivity, Pixels, SharedString, Stateful,
+    StyleRefinement, Window, div, px,
 };
 
 use crate::motion::{Glowing as _, Motion, Motioned as _, Movement, glow_fill};
@@ -21,6 +21,7 @@ pub struct Switch {
     checked: bool,
     disabled: bool,
     name: Option<SharedString>,
+    min_hit_size: Option<Pixels>,
     on_click: Option<Click>,
 }
 
@@ -35,6 +36,7 @@ impl Switch {
             checked,
             disabled: false,
             name: None,
+            min_hit_size: None,
             on_click: None,
         }
     }
@@ -48,6 +50,12 @@ impl Switch {
 
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self
+    }
+
+    /// Sets the minimum touch area while keeping the switch track at its normal size.
+    pub fn min_hit_size(mut self, size: Pixels) -> Self {
+        self.min_hit_size = Some(size);
         self
     }
 
@@ -80,7 +88,8 @@ impl RenderOnce for Switch {
             checked,
             disabled,
             name,
-            on_click,
+            min_hit_size,
+            mut on_click,
         } = self;
         let theme = *cx.theme();
         let height = px((theme.metrics.control_small / px(1.) * SCALE).round());
@@ -119,6 +128,8 @@ impl RenderOnce for Switch {
         let animates = movement.update(cx, |movement, _| movement.turning(checked));
         let knob = div().size(thumb).flex_none().rounded(thumb / 2.);
 
+        let touch = min_hit_size
+            .or_else(|| crate::touch::touch_layout().then_some(theme.metrics.touch_target));
         let mut switch = base
             // The role sits on the inner div because the animation wrapper
             // around it never forwards one, while the real tree still nests
@@ -156,7 +167,10 @@ impl RenderOnce for Switch {
             });
 
         switch.style().refine(&overrides);
-        if !disabled && let Some(handler) = on_click {
+        if touch.is_none()
+            && !disabled
+            && let Some(handler) = on_click.take()
+        {
             switch = switch.on_click(handler);
         }
 
@@ -168,7 +182,7 @@ impl RenderOnce for Switch {
         let lit =
             move |rest: Hsla, hover: Hsla| glow_fill(Some(rest), hover, level).unwrap_or(rest);
 
-        match animates {
+        let visual = match animates {
             true => switch
                 .motion(
                     ("track", usize::from(checked)),
@@ -184,6 +198,23 @@ impl RenderOnce for Switch {
                 )
                 .into_any_element(),
             false => switch.bg(lit(background, hover_is)).into_any_element(),
+        };
+        match touch {
+            Some(size) => {
+                let mut hit = div()
+                    .id((id, "touch-target"))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .min_w(size)
+                    .min_h(size)
+                    .child(visual);
+                if !disabled && let Some(handler) = on_click {
+                    hit = hit.on_click(handler);
+                }
+                hit.into_any_element()
+            }
+            None => visual,
         }
     }
 }
