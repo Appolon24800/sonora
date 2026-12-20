@@ -257,6 +257,12 @@ impl RenderOnce for Picker {
         } = self;
 
         let theme = *cx.theme();
+        // an icon trigger draws no box, so on touch it takes a finger-sized area unseen, while
+        // a labelled one keeps its drawn size
+        let min_hit_size = min_hit_size.or_else(|| {
+            (crate::touch::touch_layout() && matches!(face, Face::Icon(_)))
+                .then_some(theme.metrics.touch_target)
+        });
         let height = match small {
             true => theme.metrics.control_small,
             false => theme.metrics.control,

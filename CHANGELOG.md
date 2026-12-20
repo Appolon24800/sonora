@@ -95,6 +95,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Icon buttons on phones answer across a full finger-sized area.
+- Keep the sign-in card inside narrow phone insets.
 - Track titles on phones use the room of the hidden like button.
 - Long-press a card on a phone to open its menu.
 - Scroll gestures over menus no longer move the page underneath.

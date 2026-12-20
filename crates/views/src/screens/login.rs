@@ -693,6 +693,7 @@ impl Render for LoginView {
             .flex_col()
             .gap_6()
             .w(CARD)
+            .max_w_full()
             .min_h_0()
             .max_h_full()
             .p_8()

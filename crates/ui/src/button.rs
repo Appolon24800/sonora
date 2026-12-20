@@ -210,7 +210,10 @@ impl Button {
 
     /// Width of a small icon-only button without a border.
     pub fn small_icon_width() -> Pixels {
-        ICON + SMALL_INSET * 2.
+        match crate::touch::touch_layout() {
+            true => crate::metrics::TOUCH_TARGET,
+            false => ICON + SMALL_INSET * 2.,
+        }
     }
 
     /// How wide a regular, bordered button with an icon and room for the widest of `labels`
@@ -587,6 +590,13 @@ impl RenderOnce for Button {
             && sized_by_content(base.style());
 
         let theme = cx.theme();
+        let touch = crate::touch::touch_layout();
+        let ghost = matches!(variant, Variant::Ghost);
+        let icon_only = label.is_none()
+            && leading.is_none()
+            && detail.is_none()
+            && aside.is_none()
+            && trailing.is_none();
         // A plain ghost floats over flat paint, so it hovers with the themed
         // secondary fill that stays visible on both dark and light surfaces. A
         // frosted ghost floats over real content under blur, so it hovers with
@@ -862,6 +872,11 @@ impl RenderOnce for Button {
             .gap(gap)
             .h(height)
             .px(padding)
+            // a ghost icon draws no box, so on touch it takes a finger-sized area unseen
+            .when(touch && small && icon_only && ghost, |this| {
+                this.min_h(theme.metrics.touch_target)
+                    .min_w(theme.metrics.touch_target)
+            })
             .rounded(radius)
             // Mid-resize the box is narrower or wider than what it holds, so the content keeps
             // its own width from the leading edge and the box clips it as it grows, all but a
