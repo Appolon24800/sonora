@@ -987,7 +987,7 @@ impl SearchView {
             .when(hit.opens(), |card| card.press(pressed(hit, &me)))
             .when_some(hit.peek(), |card, peek| card.reads_ahead(peek))
             .when_some(HitMenu::of(hit, cx), |card, target| {
-                card.on_mouse_down(MouseButton::Right, menu(target, &me))
+                card.menu(menu(target, &me))
             })
             .aria_description(kind.noun())
             .into_any_element();
@@ -1348,14 +1348,14 @@ fn pressed(
 fn menu(
     target: HitMenu,
     me: &WeakEntity<SearchView>,
-) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+) -> impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static {
     let me = me.clone();
 
-    move |event: &MouseDownEvent, window, cx| {
+    move |position: &Point<Pixels>, window, cx| {
         window.prevent_default();
         me.update(cx, |this, cx| {
             this.track_menu.reset(cx);
-            this.context_menu = Some((target.clone(), event.position));
+            this.context_menu = Some((target.clone(), *position));
             cx.notify();
         })
         .ok();

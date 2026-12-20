@@ -244,11 +244,11 @@ impl SongView {
             .meta(meta)
             .actions(actions)
             .explicit(track.explicit)
-            .drag_start(move |event, window, cx| {
+            .drag_start(move |position, window, cx| {
                 window.prevent_default();
                 view.update(cx, |this, cx| {
                     this.track_menu.reset(cx);
-                    this.context_menu = Some(event.position);
+                    this.context_menu = Some(*position);
                     cx.notify();
                 })
                 .ok();

@@ -11,9 +11,9 @@ use ui::{
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, DragMoveEvent, Entity, EventEmitter, FontWeight, MouseButton,
-    MouseDownEvent, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString, SpringConfig,
-    StyleRefinement, TouchPhase, svg,
+    AnyElement, App, Context, DragMoveEvent, Entity, EventEmitter, FontWeight, MouseButton, Pixels,
+    Point, Render, ScrollEvent, ScrollHandle, SharedString, SpringConfig, StyleRefinement,
+    TouchPhase, svg,
 };
 use gpui::{Window, div, px};
 use music::{ItemId, Shape, Track};
@@ -1004,9 +1004,9 @@ impl SidebarLeft {
                     None => navigate(destination.clone(), cx),
                 }
             }))
-            .menu(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+            .menu(cx.listener(move |this, position: &Point<Pixels>, _, cx| {
                 this.track_menu.reset(cx);
-                this.context_menu = Some((opened.clone(), event.position));
+                this.context_menu = Some((opened.clone(), *position));
                 cx.notify();
             }))
             .when_else(

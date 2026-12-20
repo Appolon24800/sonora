@@ -24,7 +24,7 @@ use state::{
 use ui::{
     ActiveTheme as _, Artwork, Badge, Button, Flight, Label, Motion, Motioned as _, Popup, Room,
     Scrollbar, Scrubber, ScrubberState, Springs, Sprung, TabBar, Text, Veiled as _, Zoom, clock,
-    snapped,
+    secondary_overlay, snapped,
 };
 
 use crate::chrome::{
@@ -925,7 +925,18 @@ impl FullscreenView {
                                 }),
                             )
                             .when(shadowed, |this| this.text_shadow(shadow))
-                            .child(ui::ClippedText::new("text", title)),
+                            .child(ui::ClippedText::new("text", title))
+                            .relative()
+                            .child(secondary_overlay(cx.listener(
+                                move |this, position: &Point<Pixels>, window, cx| {
+                                    let Some(track) = this.playback.read(cx).shown_track(cx) else {
+                                        return;
+                                    };
+                                    window.prevent_default();
+                                    this.open_context_menu(track, *position, cx);
+                                    cx.stop_propagation();
+                                },
+                            ))),
                     )
                     .child(div().flex().flex_1().child(trailing(track))),
             )

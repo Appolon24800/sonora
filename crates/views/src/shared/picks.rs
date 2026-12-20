@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, Entity, MouseDownEvent, Pixels, SharedString, Window, div};
+use gpui::{App, ClickEvent, Entity, Pixels, Point, SharedString, Window, div};
 use music::{GenreItem, Track};
 use state::Playback;
 use ui::{ActiveTheme as _, Card, Label, snapped};
@@ -171,7 +171,7 @@ impl Picks {
 
     pub(crate) fn on_context_menu(
         mut self,
-        handler: impl Fn(usize, &MouseDownEvent, &mut Window, &mut App) + 'static,
+        handler: impl Fn(usize, &Point<Pixels>, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_context_menu = Some(Rc::new(handler));
         self
@@ -290,8 +290,8 @@ impl RenderOnce for Picks {
                                                     .aria_position_in_set(place + 1)
                                                     .aria_size_of_set(items.len())
                                                     .when_some(context, |card, handler| {
-                                                        card.menu(move |event, window, cx| {
-                                                            handler(place, event, window, cx)
+                                                        card.menu(move |position, window, cx| {
+                                                            handler(place, position, window, cx)
                                                         })
                                                     })
                                                     .into_any_element()

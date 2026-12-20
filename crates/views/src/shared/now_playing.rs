@@ -7,7 +7,9 @@ use i18n::t;
 use music::features::TrackOpensDetails;
 use router::Destination;
 use state::{Playback, QueuePosition, Shelf, Sonora};
-use ui::{ActiveTheme as _, Badge, ClippedText, Perch, Pinnable, Sparkle, Tails as _};
+use ui::{
+    ActiveTheme as _, Badge, ClippedText, Perch, Pinnable, Sparkle, Tails as _, secondary_overlay,
+};
 
 use crate::shared::ahead::LinkAhead as _;
 use crate::shared::artist_links::ArtistLinks as _;
@@ -69,6 +71,9 @@ pub(crate) fn track_details<V: 'static>(
         Some(track) => {
             let name = SharedString::from(track.name.clone());
             let page = linked.then(|| title_page(track, cx)).flatten();
+            let touch_open = cx.listener(move |this, position: &Point<Pixels>, window, cx| {
+                open_menu(this, *position, window, cx);
+            });
             div()
                 .id("now-playing-track")
                 .when_some(track.pin().filter(|_| linked), Pinnable::pin)
@@ -98,6 +103,12 @@ pub(crate) fn track_details<V: 'static>(
                         .tails()
                         .child(ClippedText::new("title", name).perch(Perch::Above)),
                 })
+                .relative()
+                .child(secondary_overlay(move |position, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    touch_open(position, window, cx);
+                }))
         }
         None => div()
             .id("now-playing-album")

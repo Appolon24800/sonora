@@ -12,7 +12,7 @@ use state::{Listed, Playback, RadioStations, Sonora};
 use ui::{
     ActiveTheme as _, Button, Card, DraggedPin, Flight, Label, Listing as _, Menu, MenuItem, Mode,
     Pinnable as _, Popovers, Popup, Scrollbar, Spot, TableDelegate, TableEvent, TableState,
-    snapped,
+    secondary_overlay, snapped,
 };
 
 use crate::chrome::{Chrome, Searchable, Tool, Toolbar, Tooled, tools};
@@ -278,9 +278,9 @@ impl RadioView {
             false => tune(&toggled, &first, index, cx),
         })
         .press(move |_, _, cx| tune(&started, &again, index, cx))
-        .menu(move |event, _, cx| {
+        .menu(move |position, _, cx| {
             let opened = opened.clone();
-            let at = event.position;
+            let at = *position;
             me.update(cx, |view, cx| {
                 view.menu = Some((opened, at));
                 view.background = None;
@@ -438,6 +438,13 @@ impl Render for RadioView {
                     cx.notify();
                 }),
             )
+            .child(secondary_overlay(cx.listener(
+                |this, position: &Point<Pixels>, _, cx| {
+                    this.menu = None;
+                    this.background = Some(*position);
+                    cx.notify();
+                },
+            )))
             .children(backdrop)
             .child(page)
             .when_some(menu, |this, (menu, at)| {

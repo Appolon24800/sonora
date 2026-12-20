@@ -597,10 +597,10 @@ impl DetailView {
             .eyebrow(eyebrow)
             .meta(strip)
             .actions(actions)
-            .drag_start(move |event, window, cx| {
+            .drag_start(move |position, window, cx| {
                 window.prevent_default();
                 view.update(cx, |this, cx| {
-                    this.context_menu = Some(event.position);
+                    this.context_menu = Some(*position);
                     cx.notify();
                 })
                 .ok();

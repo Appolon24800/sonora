@@ -3,8 +3,8 @@ use std::rc::Rc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, FontWeight, MouseButton,
-    MouseDownEvent, Pixels, Rems, SharedString, TextShadow, Window, div, px, relative, rems,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, FontWeight, MouseButton, Pixels,
+    Point, Rems, SharedString, TextShadow, Window, div, px, relative, rems,
 };
 use i18n::t;
 use music::{Album, Track, TrackId};
@@ -12,6 +12,7 @@ use state::{Origin, Playback};
 use ui::{
     ActiveTheme as _, Artwork, Badge, Button, Flight, LEADING, Label, MenuItem, Perch, Pin,
     Pinnable as _, Room, Skeleton, TableState, Tails as _, Text, Theme, Tipped as _,
+    secondary_overlay,
 };
 
 use crate::chrome::Chrome;
@@ -365,7 +366,7 @@ impl RenderOnce for HeroPlayButton {
     }
 }
 
-type DragStart = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
+type DragStart = Box<dyn Fn(&Point<Pixels>, &mut Window, &mut App) + 'static>;
 type CoverHandler = dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static;
 type CoverClick = Box<CoverHandler>;
 
@@ -452,7 +453,7 @@ impl PageHero {
 
     pub(crate) fn drag_start(
         mut self,
-        handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+        handler: impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.drag_start = Some(Box::new(handler));
         self
@@ -664,9 +665,14 @@ impl RenderOnce for PageHero {
                     div()
                         .flex_none()
                         .when_some(starter, |this, drag_start: Rc<DragStart>| {
-                            this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                                drag_start(event, window, cx)
-                            })
+                            let touch_drag_start = drag_start.clone();
+                            this.relative()
+                                .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                                    drag_start(&event.position, window, cx)
+                                })
+                                .child(secondary_overlay(move |position, window, cx| {
+                                    touch_drag_start(position, window, cx)
+                                }))
                         });
                 match cover_click {
                     // The cover viewer flies its copy out of this one and back into it.
@@ -719,13 +725,22 @@ impl RenderOnce for PageHero {
                                             .px(SHADOW_ROOM)
                                             .mx(-SHADOW_ROOM)
                                     })
+                                    .child(ui::ClippedText::new("text", self.title))
                                     .when_some(drag_start, |this, drag_start: Rc<DragStart>| {
-                                        this.on_mouse_down(
-                                            MouseButton::Right,
-                                            move |event, window, cx| drag_start(event, window, cx),
-                                        )
-                                    })
-                                    .child(ui::ClippedText::new("text", self.title)),
+                                        let touch_drag_start = drag_start.clone();
+                                        this.relative()
+                                            .on_mouse_down(
+                                                MouseButton::Right,
+                                                move |event, window, cx| {
+                                                    drag_start(&event.position, window, cx)
+                                                },
+                                            )
+                                            .child(secondary_overlay(
+                                                move |position, window, cx| {
+                                                    touch_drag_start(position, window, cx)
+                                                },
+                                            ))
+                                    }),
                             )
                             .when(self.explicit, |this| {
                                 this.child(

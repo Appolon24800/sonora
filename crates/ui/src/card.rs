@@ -4,8 +4,8 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, Hsla, Interactivity, MouseButton,
-    MouseDownEvent, Pixels, SharedString, Stateful, StyleRefinement, Window, div, px, relative,
-    rems, svg,
+    MouseDownEvent, Pixels, Point, SharedString, Stateful, StyleRefinement, Window, div, px,
+    relative, rems, svg,
 };
 
 use crate::artwork::{Artwork, Avatar, cover_palette, prefetching};
@@ -20,7 +20,7 @@ use crate::skeleton::Skeleton;
 use crate::table::STACKED_LEADING;
 use crate::theme::ActiveTheme as _;
 use crate::tooltip::{ClippedText, Perch, Tipped as _};
-use crate::{Badge, Sparkle};
+use crate::{Badge, Sparkle, secondary_overlay};
 
 const BAR_TITLE: (Pixels, Pixels) = (px(140.), px(11.));
 const BAR_META: (Pixels, Pixels) = (px(90.), px(9.));
@@ -40,7 +40,7 @@ const TEXT_GAP: f32 = 0.375;
 pub const CARD_GROUP: &str = "card";
 
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
-type Summon = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
+type Summon = Rc<dyn Fn(&Point<Pixels>, &mut Window, &mut App) + 'static>;
 type DragStart = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type Warm = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 type Ahead = Box<dyn Fn(bool, &mut App) + 'static>;
@@ -372,9 +372,9 @@ impl Card {
 
     pub fn menu(
         mut self,
-        handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+        handler: impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.menu = Some(Box::new(handler));
+        self.menu = Some(Rc::new(handler));
         self
     }
 
@@ -463,6 +463,7 @@ impl RenderOnce for Card {
             drag_start,
             menu,
         } = self;
+        let touch_menu = menu.clone();
 
         let theme = *cx.theme();
         let inset = theme.metrics.pad;
@@ -749,6 +750,7 @@ impl RenderOnce for Card {
             .aria_label(name)
             .when(!about.is_empty(), |this| this.aria_description(about))
             .when(chosen, |this| this.aria_selected(true))
+            .when(menu.is_some(), |this| this.relative())
             .group(CARD_GROUP)
             .flex()
             .when_else(
@@ -794,7 +796,7 @@ impl RenderOnce for Card {
                 this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
-                    menu(event, window, cx);
+                    menu(&event.position, window, cx);
                 })
             })
             .child(match drag_start.clone() {
@@ -880,7 +882,12 @@ impl RenderOnce for Card {
                             .group_hover(CARD_GROUP, |style| style.visible()),
                     })
                     .child(action)
-            }));
+            }))
+            .when_some(touch_menu, |this, menu| {
+                this.child(secondary_overlay(move |position, window, cx| {
+                    menu(position, window, cx);
+                }))
+            });
 
         let mut card = match pressable {
             true => card.pressing(&id, PRESS_SCALE_CARD, window, cx),

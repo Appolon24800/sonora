@@ -40,7 +40,7 @@ impl ArtistLinks for InlineLinks {
         )
         .on_click(|id, cx| navigate(Destination::Artist(id), cx))
         .on_rest(|id, resting, cx| rest(Peek::Artist(routed(&id)), Spot::Link, resting, cx))
-        .on_secondary(|link, event, window, cx| {
+        .on_secondary(|link, position, window, cx| {
             let Some(id) = link.value.as_deref().map(routed) else {
                 return;
             };
@@ -56,7 +56,7 @@ impl ArtistLinks for InlineLinks {
                     ..SavedArtist::default()
                 });
             let playback = sonora.playback.clone();
-            CardMenu::opener(Item::Artist(artist), playback)(event, window, cx);
+            CardMenu::opener(Item::Artist(artist), playback)(position, window, cx);
         })
         .pin_with(|link, cx| {
             let id = routed(link.value.as_deref()?);

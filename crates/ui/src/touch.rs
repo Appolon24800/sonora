@@ -3,7 +3,10 @@
 use std::sync::OnceLock;
 
 use gpui::prelude::*;
-use gpui::{App, MouseButton, Pixels, Point, Size, Window, px, size};
+use gpui::{
+    App, DispatchPhase, HitboxBehavior, LongPressEvent, MouseButton, Pixels, Point, Size,
+    TouchPhase, Window, canvas, px, size,
+};
 
 /// Whether controls should keep their touch sizes regardless of the last input device.
 pub fn touch_layout() -> bool {
@@ -26,10 +29,36 @@ pub fn phone_size() -> Option<Size<Pixels>> {
     })
 }
 
-/// An element with a secondary action, the one a context menu hangs from.
+/// Adds a long-press listener over an element without changing its layout or tap handling.
+/// Claiming the started event keeps GPUI from synthesizing a tap after the menu opens.
+pub fn secondary_overlay(
+    handler: impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            window.on_mouse_event(move |event: &LongPressEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble
+                    || event.phase != TouchPhase::Started
+                    || window.default_prevented()
+                    || !hitbox.is_hovered_at(event.start_position, window)
+                {
+                    return;
+                }
+
+                window.prevent_default();
+                cx.stop_propagation();
+                handler(&event.start_position, window, cx);
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// An element with a pointer secondary action. Long-press listeners use `secondary_overlay`.
 pub trait Secondary: InteractiveElement + Sized {
-    /// Right-click on a pointer and long-press on touch, opening the same menu. Only right-click
-    /// is wired so far, since GPUI has no element-level long-press listener yet.
+    /// Opens the secondary action from a right-click.
     fn on_secondary(
         self,
         handler: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,

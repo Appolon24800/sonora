@@ -7,8 +7,8 @@ use gpui::prelude::*;
 
 use gpui::accesskit::{Role, Toggled};
 use gpui::{
-    App, Bounds, Context, Div, DragMoveEvent, Entity, ExternalPaths, FontWeight, MouseDownEvent,
-    Pixels, Point, Render, SharedString, UniformListScrollHandle, Window, div, px, uniform_list,
+    App, Bounds, Context, Div, DragMoveEvent, Entity, ExternalPaths, FontWeight, Pixels, Point,
+    Render, SharedString, UniformListScrollHandle, Window, div, px, uniform_list,
 };
 use i18n::t;
 use music::features::Radio;
@@ -410,12 +410,12 @@ impl QueuePanel {
                 }),
             )
         })
-        .menu(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+        .menu(cx.listener(move |this, position: &Point<Pixels>, _, cx| {
             this.track_menu.reset(cx);
             this.context_menu = Some(ContextMenuState {
                 track: menu_track.clone(),
                 revision: queue_revision,
-                position: event.position,
+                position: *position,
             });
             cx.notify();
         }))

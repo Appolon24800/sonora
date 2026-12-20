@@ -21,6 +21,7 @@ use state::{
 };
 use ui::{
     Artwork, Button, Flight, Glass as _, Pinnable, Popup, Room, Scrollbar, ScrubberState, Sprung,
+    secondary_overlay,
 };
 use ui::{FLICK, Springs, Trail};
 
@@ -518,6 +519,9 @@ impl PlayerBar {
             })
             .when_some(album, |this, album| this.aria_label(album))
             .when(track.is_some(), |this| {
+                let menu = cx.listener(move |this, position: &Point<Pixels>, _, cx| {
+                    this.open_playing_menu(*position, cx);
+                });
                 this.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -525,6 +529,11 @@ impl PlayerBar {
                         this.open_playing_menu(event.position, cx);
                     }),
                 )
+                .child(secondary_overlay(move |position, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    menu(position, window, cx);
+                }))
             })
             .child(
                 // The fullscreen player's cover flies to and from this one, which stays undrawn

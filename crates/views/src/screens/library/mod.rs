@@ -28,7 +28,7 @@ use state::{
 use ui::{
     ActiveTheme as _, Button, Card, Deck, FilterChange, LEADING, Label, Mode, Pin, Pinnable,
     Popovers, Popup, Scrollbar, Sort, SortAxis, TableDelegate, TableEvent, TableSource, TableState,
-    Text, Vacancy, runtime, scrolled, snapped,
+    Text, Vacancy, runtime, scrolled, secondary_overlay, snapped,
 };
 
 use crate::shared::album_grid::{AlbumTiles, CardGrid, TileLook};
@@ -796,10 +796,10 @@ impl LibraryView {
             .when(liked, |hero| {
                 let view = cx.entity().downgrade();
                 hero.pin(Some(Pin::liked()))
-                    .drag_start(move |event, window, cx| {
+                    .drag_start(move |position, window, cx| {
                         window.prevent_default();
                         view.update(cx, |this, cx| {
-                            this.context_menu = Some((LibraryMenu::Liked, event.position));
+                            this.context_menu = Some((LibraryMenu::Liked, *position));
                             cx.notify();
                         })
                         .ok();
@@ -1184,16 +1184,14 @@ impl LibraryView {
                 .when(track.explicit, Card::explicit)
                 .map(|card| cards::marked_local(card, local))
                 .bare_meta(artists)
-                .menu(move |event, _, cx| {
+                .menu(move |position, _, cx| {
                     let Some(view) = view.upgrade() else {
                         return;
                     };
                     view.update(cx, |this, cx| {
                         this.tracks().read(cx).delegate().source().menu().reset(cx);
-                        this.context_menu = Some((
-                            LibraryMenu::Track(Box::new(context.clone())),
-                            event.position,
-                        ));
+                        this.context_menu =
+                            Some((LibraryMenu::Track(Box::new(context.clone())), *position));
                         cx.notify();
                     });
                 })
@@ -1335,6 +1333,7 @@ impl Render for LibraryView {
             }))
         });
         let view = cx.entity().downgrade();
+        let touch_view = view.clone();
         let section = self.section;
         let note = self.note(cx);
         let mut backdrop = None;
@@ -1388,6 +1387,19 @@ impl Render for LibraryView {
                     cx.notify();
                 });
             })
+            .child(secondary_overlay(move |position, window, cx| {
+                if section != Section::Playlists {
+                    return;
+                }
+                window.prevent_default();
+                let Some(view) = touch_view.upgrade() else {
+                    return;
+                };
+                view.update(cx, |this, cx| {
+                    this.context_menu = Some((LibraryMenu::Background, *position));
+                    cx.notify();
+                });
+            }))
             .children(backdrop)
             .child(content)
             .when_some(context_menu, |this, menu| this.child(menu))

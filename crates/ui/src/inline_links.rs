@@ -3,8 +3,8 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, Div, Element, ElementId, GlobalElementId, Hsla,
-    InspectorElementId, LayoutId, MouseButton, MouseDownEvent, Pixels, SharedString, Size,
-    Stateful, Style, StyleRefinement, Window, div, px,
+    InspectorElementId, LayoutId, MouseButton, Pixels, Point, SharedString, Size, Stateful, Style,
+    StyleRefinement, Window, div, px,
 };
 
 use crate::pin::{Pin, Pinnable};
@@ -38,7 +38,7 @@ impl InlineLink {
 
 type ClickHandler = Rc<dyn Fn(SharedString, &mut App) + 'static>;
 type RestHandler = Rc<dyn Fn(SharedString, bool, &mut App) + 'static>;
-type SecondaryHandler = Rc<dyn Fn(&InlineLink, &MouseDownEvent, &mut Window, &mut App) + 'static>;
+type SecondaryHandler = Rc<dyn Fn(&InlineLink, &Point<Pixels>, &mut Window, &mut App) + 'static>;
 type PinFor = Rc<dyn Fn(&InlineLink, &App) -> Option<Pin> + 'static>;
 
 /// What a link does when it is clicked, right-clicked, dragged and rested on.
@@ -122,7 +122,7 @@ impl InlineLinks {
     /// line.
     pub fn on_secondary(
         mut self,
-        handler: impl Fn(&InlineLink, &MouseDownEvent, &mut Window, &mut App) + 'static,
+        handler: impl Fn(&InlineLink, &Point<Pixels>, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.handlers.secondary = Some(Rc::new(handler));
         self
@@ -489,7 +489,7 @@ fn link(
                 this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                     cx.stop_propagation();
                     window.prevent_default();
-                    handler(&link, event, window, cx);
+                    handler(&link, &event.position, window, cx);
                 })
             })
             .when_some(handlers.rest, |this, handler| {
