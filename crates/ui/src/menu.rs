@@ -1065,6 +1065,7 @@ impl RenderOnce for Menu {
                 .gap_3()
                 .px_3()
                 .when_else(detailed, |this| this.py_2(), |this| this.py_1())
+                .when(touch, |this| this.min_h(theme.metrics.touch_target))
                 .rounded(tucked)
                 .role(gpui::accesskit::Role::MenuItem)
                 .aria_label(label.clone())
@@ -1406,9 +1407,20 @@ impl RenderOnce for Menu {
             Some(sheet) => div()
                 .flex()
                 .flex_col()
+                .min_h_0()
                 .w_full()
                 .child(grab_strip(sheet, sheet_height, dismiss.clone(), cx))
-                .child(div().w_full().child(body))
+                .child(
+                    div()
+                        .id("menu-touch-scroll")
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .w_full()
+                        .overflow_hidden()
+                        .when(!scrolls, |this| this.overflow_y_scroll())
+                        .child(body),
+                )
                 .into_any_element(),
             None => body,
         };
