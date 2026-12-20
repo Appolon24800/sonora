@@ -639,7 +639,10 @@ fn item_shell(id: &'static str, tiles: Vec<Tile>) -> Menu {
 #[derive(Clone)]
 struct ContextHeader {
     title: SharedString,
-    subtitle: SharedString,
+    /// The line under the title, or `None` to name the kind of item instead.
+    subtitle: Option<SharedString>,
+    /// The Fluent key naming the kind of item, resolved in render.
+    kind: &'static str,
     cover: Option<SharedString>,
     circle: bool,
 }
@@ -648,10 +651,8 @@ impl ContextHeader {
     fn track(track: &Track) -> Self {
         Self {
             title: track.name.clone().into(),
-            subtitle: match track.artists.trim().is_empty() {
-                true => t!("kind-song"),
-                false => track.artists.to_string().into(),
-            },
+            subtitle: (!track.artists.trim().is_empty()).then(|| track.artists.to_string().into()),
+            kind: "kind-song",
             cover: track.cover.as_deref().map(Into::into),
             circle: false,
         }
@@ -660,10 +661,8 @@ impl ContextHeader {
     fn album(album: &Album) -> Self {
         Self {
             title: album.name.clone().into(),
-            subtitle: match album.artists.trim().is_empty() {
-                true => t!("kind-album"),
-                false => album.artists.clone().into(),
-            },
+            subtitle: (!album.artists.trim().is_empty()).then(|| album.artists.clone().into()),
+            kind: "kind-album",
             cover: album.cover.clone().map(Into::into),
             circle: false,
         }
@@ -672,7 +671,8 @@ impl ContextHeader {
     fn artist(artist: &SavedArtist) -> Self {
         Self {
             title: artist.name.clone().into(),
-            subtitle: t!("kind-artist"),
+            subtitle: None,
+            kind: "kind-artist",
             cover: artist.cover.clone().map(Into::into),
             circle: true,
         }
@@ -681,10 +681,8 @@ impl ContextHeader {
     fn playlist(playlist: &Playlist) -> Self {
         Self {
             title: playlist.name.clone().into(),
-            subtitle: match playlist.owner.trim().is_empty() {
-                true => t!("kind-playlist"),
-                false => playlist.owner.clone().into(),
-            },
+            subtitle: (!playlist.owner.trim().is_empty()).then(|| playlist.owner.clone().into()),
+            kind: "kind-playlist",
             cover: playlist.cover.clone().map(Into::into),
             circle: false,
         }
@@ -703,9 +701,11 @@ impl RenderOnce for ContextHeaderView {
         let ContextHeader {
             title,
             subtitle,
+            kind,
             cover,
             circle,
         } = self.header;
+        let subtitle = subtitle.unwrap_or_else(|| i18n::lookup(kind, None));
         div()
             .flex()
             .items_center()
