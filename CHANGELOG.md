@@ -43,6 +43,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Phone search suggestions fill the page while the keyboard is up.
 - The phone Search field fills its row, without a Search button.
 - The Android keyboard shows a Search key in Search.
 - Touch menus use full-size rows and identify the selected item.

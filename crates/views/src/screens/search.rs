@@ -4,9 +4,9 @@ use std::rc::Rc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight, MouseButton,
-    MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString, TextInputAction, WeakEntity,
-    Window, div,
+    AnyElement, App, ClickEvent, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
+    MouseButton, MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString,
+    TextInputAction, WeakEntity, Window, div,
 };
 use i18n::t;
 use input::{SEARCH_CONTEXT, SearchQueue};
@@ -112,6 +112,9 @@ pub(crate) struct SearchView {
     /// field losing the keyboard put it away, unless a context menu takes the keyboard while it
     /// is open. A click in the field or typing brings it back.
     dismissed: bool,
+    /// Whether the on-screen keyboard stood open over the field last frame. On a phone the
+    /// typing ends when the keyboard goes, and the panel goes with it.
+    keyboard: bool,
     /// The panel row the arrow keys are on.
     pick: Option<usize>,
     /// The `key` of the row `pick` is on, so the pick stays with it as the suggestions reorder.
@@ -130,6 +133,8 @@ pub(crate) struct SearchView {
     albums: Entity<Scrollbar>,
     mixed: Entity<Scrollbar>,
     browsing: Entity<Scrollbar>,
+    /// The panel's list where it takes the place of the page under the field, on a phone.
+    offering: Entity<Scrollbar>,
     track_menu: ItemMenu,
     context_menu: Option<(HitMenu, Point<Pixels>)>,
     focus: FocusHandle,
@@ -203,6 +208,9 @@ impl SearchView {
         })
         .detach();
         cx.on_blur(&field, window, |this, _, cx| {
+            // The page may not draw again before the field next takes the keyboard, so the next
+            // typing starts by waiting for its own keyboard to come up.
+            this.keyboard = false;
             // A submenu's search takes the keyboard while it is open and gives it back after.
             if this.context_menu.is_some() {
                 return;
@@ -245,6 +253,7 @@ impl SearchView {
             suggestions,
             typed: String::new(),
             dismissed: false,
+            keyboard: false,
             pick: None,
             picked: None,
             cascade: Cascade::default(),
@@ -258,6 +267,7 @@ impl SearchView {
             albums: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me)),
             mixed: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me)),
             browsing: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me)),
+            offering: cx.new(|_| Scrollbar::new(ScrollHandle::new()).watching(me)),
             track_menu: ItemMenu::new(playlist_scrollbar, cx),
             context_menu: None,
             focus: cx.focus_handle(),
@@ -447,6 +457,25 @@ impl SearchView {
         window.focus(&self.focus, cx);
     }
 
+    /// On a phone the typing ends when the on-screen keyboard goes, whichever way it was put
+    /// away, so the panel standing in for the page goes too and the field lets go, as Escape
+    /// does. Tapping the field brings both back.
+    fn follow_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !ui::touch::touch_layout() {
+            return;
+        }
+        let typing = self.typing(window, cx);
+        let up = typing && window.insets().ime.bottom > Pixels::ZERO;
+        if std::mem::replace(&mut self.keyboard, up) && !up && typing {
+            cx.defer_in(window, |this, window, cx| {
+                if this.typing(window, cx) {
+                    this.close_panel(cx);
+                    window.focus(&this.focus, cx);
+                }
+            });
+        }
+    }
+
     /// Moves the keyboard from the field to the page after a press started playback, so Space
     /// pauses what it started instead of typing into the query. A press may already have left the
     /// keyboard nowhere, so the page takes it then too. Losing the field puts the panel away.
@@ -456,11 +485,13 @@ impl SearchView {
         }
     }
 
+    /// One row of the panel. In a `popover` its corners follow the dropdown's padding.
     fn offer_row(
         &self,
         offer: &Offer,
         at: usize,
         total: usize,
+        popover: bool,
         me: &WeakEntity<Self>,
         cx: &App,
     ) -> AnyElement {
@@ -476,7 +507,7 @@ impl SearchView {
                 let taken = offer.clone();
                 let take = me.clone();
                 return Card::new(SharedString::from(offer.key()), label)
-                    .tucked()
+                    .when(popover, Card::tucked)
                     .fallback("icons/search.svg")
                     .press(move |_, _, cx| {
                         cx.stop_propagation();
@@ -516,8 +547,9 @@ impl SearchView {
 
     /// The panel's rows, with placeholder rows while the first suggestions load. The search
     /// history shows its heading above the rows, while the suggestions name theirs only for
-    /// screen readers.
-    fn panel_rows(&self, window: &Window, cx: &Context<Self>) -> AnyElement {
+    /// screen readers. In a `popover` the rows sit inside the dropdown's padding, and on the
+    /// page they line up with the results.
+    fn panel_rows(&self, popover: bool, window: &Window, cx: &Context<Self>) -> Div {
         let offers = self.offers(cx);
         let me = cx.entity().downgrade();
         let recalling = self.typed.trim().is_empty();
@@ -529,20 +561,18 @@ impl SearchView {
             Label::new(heading.clone())
                 .eyebrow()
                 .heading("search-recent-heading", 2)
-                .px(cx.theme().metrics.pad)
-                .pt_1()
+                .when(popover, |label| label.px(cx.theme().metrics.pad).pt_1())
                 .pb_2()
         });
         let waiting = offers.is_empty().then(|| {
             (0..SUGGESTED_WAITING).map(|at| {
                 Card::skeleton(("search-offer-waiting", at))
-                    .tucked()
+                    .when(popover, Card::tucked)
                     .into_any_element()
             })
         });
 
-        // New rows surface one after another and the panel stretches to fit them, the way the
-        // quick search fills.
+        // New rows surface one after another, the way the quick search fills.
         self.cascade
             .show(offers.iter().map(|offer| SharedString::from(offer.key())));
         let list = div()
@@ -551,23 +581,52 @@ impl SearchView {
             .aria_label(heading)
             .flex()
             .flex_col()
-            .gap_px()
+            .map(|list| match popover {
+                true => list.gap_px(),
+                false => list.gap(cx.theme().font_size * ROW_GAP),
+            })
             // A hit opens and files itself through its own card, so the panel only goes away
             // once a click inside it has landed.
             .on_click(cx.listener(|this, _, _, cx| this.close_panel(cx)))
             .children(waiting.into_iter().flatten())
             .children(offers.iter().enumerate().map(|(at, offer)| {
                 let level = self.cascade.level(&offer.key(), window, cx);
-                Cascade::surface(self.offer_row(offer, at, offers.len(), &me, cx), level)
+                let row = self.offer_row(offer, at, offers.len(), popover, &me, cx);
+                Cascade::surface(row, level)
             }));
-        let body = div().flex().flex_col().children(title).child(list);
-        self.unfold.wrap(body, false, window, cx).into_any_element()
+        div().flex().flex_col().children(title).child(list)
+    }
+
+    /// The panel in place of the page under the field, as a phone shows it. It is as wide as the
+    /// page and its rows match the results, where a dropdown would float narrower over the page.
+    fn panel_page(&self, gutter: Sides, window: &Window, cx: &Context<Self>) -> AnyElement {
+        let rows = self
+            .panel_rows(false, window, cx)
+            // A press on the panel keeps the keyboard in the field, which would otherwise take
+            // the panel away before the press lands.
+            .capture_any_mouse_down(|_, window, cx| ui::keep_focus(window, cx));
+
+        div()
+            .flex_1()
+            .min_h_0()
+            // The panel sits right under the field, so its fade spends the gap above it.
+            .mt(-FADE)
+            .child(
+                Scroller::new("search-offers-page", &self.offering)
+                    .bottom_inset(Chrome::track_bottom(cx))
+                    .top_inset(Chrome::sheet_corners(cx).top_right)
+                    .fade_top(FADE)
+                    .map(|this| gutter.pad(this))
+                    .pb(cx.theme().metrics.inset)
+                    .child(rows),
+            )
+            .into_any_element()
     }
 
     /// The search field with its panel and the button that runs the full search. Once the page
     /// is too narrow for two columns of categories, the panel spans the button too, so the
     /// suggestions get the whole width. A phone keyboard's action key runs the search, so on a
-    /// touch layout the field takes the button's room.
+    /// touch layout the field takes the button's room and the panel takes the page's place.
     fn field(&self, gutter: Sides, window: &Window, cx: &Context<Self>) -> AnyElement {
         let touch = ui::touch::touch_layout();
         let open = self.panel_open(window, cx);
@@ -618,13 +677,17 @@ impl SearchView {
                     })
                     .ok();
                 })
-                .when(open, |this| this.child(self.panel_rows(window, cx)))
+                // The panel stretches to fit its rows as they surface.
+                .when(open, |this| {
+                    let rows = self.panel_rows(true, window, cx);
+                    this.child(self.unfold.wrap(rows, false, window, cx))
+                })
         };
 
         let width = Page::content_width(window, cx.theme().metrics.inset * 2., cx);
         let outer = row().when(touch, |row| row.child(Chrome::menu_button(cx)));
         let field = match (touch, shelves::lanes(width) == 1) {
-            (true, _) => outer.child(dropdown(input.into_any_element())),
+            (true, _) => outer.child(input),
             (false, true) => outer.child(dropdown(
                 row().child(input).child(button).into_any_element(),
             )),
@@ -1434,6 +1497,7 @@ impl Focusable for SearchView {
 
 impl Render for SearchView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.follow_keyboard(window, cx);
         let theme = *cx.theme();
         let pad = theme.metrics.inset;
         let width = Page::content_width(window, pad * 2., cx);
@@ -1443,7 +1507,14 @@ impl Render for SearchView {
             false => Pixels::ZERO,
         };
         let asked = !self.search.read(cx).query().trim().is_empty();
+        // On a phone the panel stands in for the page under the field, and its list starts from
+        // the top each time it comes back.
+        let panel_page = ui::touch::touch_layout() && self.panel_open(window, cx);
+        if !panel_page && self.offering.read(cx).offset() > Pixels::ZERO {
+            self.offering.update(cx, |bar, _| bar.place(Pixels::ZERO));
+        }
         let offset = match (asked, stacked) {
+            _ if panel_page => self.offering.read(cx).offset(),
             (false, _) => self.browsing.read(cx).offset(),
             (true, true) => self.mixed.read(cx).offset(),
             (true, false) => (0..columns(false))
@@ -1490,6 +1561,7 @@ impl Render for SearchView {
 
         let gutter = Chrome::sides(pad + inset, window, cx);
         let results = match self.failure(asked, gutter, cx) {
+            _ if panel_page => self.panel_page(gutter, window, cx),
             Some(failure) => failure,
             None => match (asked, stacked) {
                 (false, _) => self.browse(gutter, window, cx),
@@ -1526,7 +1598,7 @@ impl Render for SearchView {
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::dismiss))
             .child(self.field(gutter, window, cx))
-            .when(!stacked, |this| {
+            .when(!stacked && !panel_page, |this| {
                 this.children(
                     self.best(cx)
                         .map(|best| div().map(|this| gutter.pad(this)).child(best)),
