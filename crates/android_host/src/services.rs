@@ -21,6 +21,7 @@ pub(crate) fn install() {
         status_bar: Some(crate::lifecycle::status_bar),
         credentials: Some(crate::keystore::credentials()),
         media: Some(crate::media::host()),
+        folder_picker: Some(crate::picker::pick_folder),
         ..host::Services::default()
     });
 }

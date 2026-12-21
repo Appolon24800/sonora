@@ -238,6 +238,10 @@ toast-scan-issues = { $count ->
 }
 toast-folder-removed = Removed { $name }
 toast-folder-missing = { $name } is no longer on disk
+toast-folder-denied = Sonora can't read your music
+toast-folder-denied-note = Allow access to music and audio in Android settings, then choose the folder again.
+toast-folder-unreachable = Sonora can't read this folder
+toast-folder-unreachable-note = Choose a folder in internal storage, not on a memory card or a cloud drive.
 toast-station-not-saved = The radio station could not be saved
 toast-station-not-removed = The radio station could not be removed
 toast-stations-imported = { $count ->

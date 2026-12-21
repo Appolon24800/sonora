@@ -2,9 +2,10 @@ use std::path::PathBuf;
 
 use gpui::prelude::*;
 use gpui::{App, ElementId, PathPromptOptions};
+use host::FolderRefusal;
 use i18n::t;
 use music::Playlist;
-use state::{Outcome, Sonora, Toasts};
+use state::{Outcome, Sonora, Toast, Toasts};
 use ui::{Button, Vacancy};
 
 use crate::chrome::Chrome;
@@ -43,11 +44,13 @@ pub(crate) fn choose_offline_folder(then: fn(&mut App), cx: &mut App) {
 /// Opens the shared folder picker. With `offline` it also switches the app to the local source
 /// and calls that function afterwards.
 fn prompt_folder(offline: Option<fn(&mut App)>, cx: &mut App) {
-    let receiver = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: true,
-        prompt: None,
+    let receiver = host::pick_folder().unwrap_or_else(|| {
+        cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: None,
+        })
     });
     let library = Sonora::global(cx).library.clone();
     cx.spawn(async move |cx| {
@@ -55,7 +58,7 @@ fn prompt_folder(offline: Option<fn(&mut App)>, cx: &mut App) {
             Ok(Ok(Some(paths))) => paths,
             Ok(Err(error)) => {
                 log::warn!("library: cannot open the folder dialog: {error:#}");
-                cx.update(|cx| Toasts::show(Outcome::Failed, "toast-file-dialog-failed", cx));
+                cx.update(|cx| show_failure(error.downcast_ref().copied(), cx));
                 return;
             }
             Ok(Ok(None)) | Err(_) => return,
@@ -94,18 +97,21 @@ pub(crate) fn pick_path(
     then: impl FnOnce(PathBuf, &mut App) + 'static,
     cx: &mut App,
 ) {
-    let receiver = cx.prompt_for_paths(PathPromptOptions {
-        files: !folder,
-        directories: folder,
-        multiple: false,
-        prompt: None,
+    let picker = folder.then(host::pick_folder).flatten();
+    let receiver = picker.unwrap_or_else(|| {
+        cx.prompt_for_paths(PathPromptOptions {
+            files: !folder,
+            directories: folder,
+            multiple: false,
+            prompt: None,
+        })
     });
     cx.spawn(async move |cx| {
         let path = match receiver.await {
             Ok(Ok(Some(paths))) => paths.into_iter().next(),
             Ok(Err(error)) => {
                 log::warn!("{subsystem}: cannot open the file dialog: {error:#}");
-                cx.update(|cx| Toasts::show(Outcome::Failed, "toast-file-dialog-failed", cx));
+                cx.update(|cx| show_failure(error.downcast_ref().copied(), cx));
                 None
             }
             _ => None,
@@ -115,6 +121,19 @@ pub(crate) fn pick_path(
         }
     })
     .detach();
+}
+
+/// Says why no path came back: the folder was refused, or the dialog did not open.
+fn show_failure(refusal: Option<FolderRefusal>, cx: &mut App) {
+    let toast = match refusal {
+        Some(FolderRefusal::Denied) => {
+            Toast::new(Outcome::Failed, "toast-folder-denied").note("toast-folder-denied-note")
+        }
+        Some(FolderRefusal::Unreachable) => Toast::new(Outcome::Failed, "toast-folder-unreachable")
+            .note("toast-folder-unreachable-note"),
+        None => Toast::new(Outcome::Failed, "toast-file-dialog-failed"),
+    };
+    Toasts::post(toast, cx);
 }
 
 /// Asks where to save a file named `name` and passes the chosen path to `then`.

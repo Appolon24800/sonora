@@ -12,6 +12,7 @@ mod input;
 mod keystore;
 mod lifecycle;
 mod media;
+mod picker;
 mod services;
 mod surface;
 

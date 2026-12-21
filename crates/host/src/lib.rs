@@ -1,10 +1,14 @@
 //! What only the operating system can do, behind one small seam. This crate knows neither GPUI
 //! nor JNI. A desktop build runs on the defaults here, and Android installs its services at start.
 
+use std::fmt;
 use std::fs::File;
 use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+
+use futures::channel::oneshot;
 
 static SERVICES: OnceLock<Services> = OnceLock::new();
 static TOP_CUTOUT: Mutex<Option<Range<i32>>> = Mutex::new(None);
@@ -128,6 +132,30 @@ pub struct LibraryRoot {
     pub name: String,
 }
 
+/// Why the local library cannot read the folder the user chose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderRefusal {
+    /// The user did not let the app read music files.
+    Denied,
+    /// The app has no path to the folder, as on a memory card or a cloud drive.
+    Unreachable,
+}
+
+impl fmt::Display for FolderRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Denied => "the app may not read music files",
+            Self::Unreachable => "the app has no path to the folder",
+        })
+    }
+}
+
+impl std::error::Error for FolderRefusal {}
+
+/// Where a folder picker sends the chosen folders, or `None` when the user backed out. The error
+/// is a [`FolderRefusal`] when the library cannot read the folder.
+pub type FolderAnswer = oneshot::Sender<anyhow::Result<Option<Vec<PathBuf>>>>;
+
 /// A request from the system's media controls, buttons or audio focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaCommand {
@@ -201,6 +229,8 @@ pub struct Services {
     pub media: Option<Arc<dyn MediaHost>>,
     pub audio: Option<Arc<dyn AudioHost>>,
     pub files: Option<Arc<dyn FilesHost>>,
+    /// Opens the system's folder picker and returns without waiting for the answer.
+    pub folder_picker: Option<fn(FolderAnswer)>,
     pub credentials: Option<Arc<dyn Credentials>>,
 }
 
@@ -256,6 +286,15 @@ pub fn audio() -> Option<Arc<dyn AudioHost>> {
 /// The installed file access, if this platform needs one.
 pub fn files() -> Option<Arc<dyn FilesHost>> {
     SERVICES.get()?.files.clone()
+}
+
+/// Opens the platform's folder picker, or returns `None` where GPUI's own file dialog chooses
+/// folders. The receiver is what `prompt_for_paths` returns, so a caller can await either.
+pub fn pick_folder() -> Option<oneshot::Receiver<anyhow::Result<Option<Vec<PathBuf>>>>> {
+    let open = SERVICES.get()?.folder_picker?;
+    let (answer, chosen) = oneshot::channel();
+    open(answer);
+    Some(chosen)
 }
 
 /// The installed secret store, if this platform has one in place of a keychain.
