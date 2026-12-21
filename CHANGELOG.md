@@ -104,6 +104,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Open phone Settings at the top after leaving and returning.
 - Keep phone Settings tabs still while category names change.
 - Make phone submenu separators span the sheet.
+- Phone Search and Settings keep the clock and battery while scrolling.
 - Long-press a card on a phone to open its menu.
 - Scroll gestures over menus no longer move the page underneath.
 - Android pull-to-refresh follows the finger through a full turn.

@@ -261,10 +261,25 @@ pub(crate) struct Chrome {
 #[derive(Default)]
 struct Status {
     allowed: bool,
+    /// Whether the page runs up under the icons, as Home does, rather than starting below them.
+    under: bool,
     last: Option<host::StatusBar>,
 }
 
 impl Global for Status {}
+
+impl Status {
+    /// What the status bar shows over the page on show once its main scroller is `offset` down.
+    /// Only a page that runs up under the icons hides them as it scrolls. The strip above any
+    /// other page stays empty, so the icons stay there.
+    fn mode(&self, offset: Pixels, dark_icons: bool) -> host::StatusBar {
+        match (self.allowed, self.under && offset > Pixels::ZERO) {
+            (false, _) => host::StatusBar::Hidden,
+            (true, true) => host::StatusBar::Scrolled,
+            (true, false) => host::StatusBar::Visible { dark_icons },
+        }
+    }
+}
 
 struct Installed(Entity<Chrome>);
 
@@ -278,6 +293,14 @@ impl Chrome {
         }
     }
 
+    /// Publishes whether the page on show reaches the strip under the status icons, as Home
+    /// does, or starts below it.
+    pub(crate) fn status_under(under: bool, cx: &mut App) {
+        if ui::touch::touch_layout() {
+            cx.default_global::<Status>().under = under;
+        }
+    }
+
     /// The main scroller owns the status bar. Nested lists and drawers leave it alone.
     pub(crate) fn status_offset(offset: Pixels, cx: &mut App) {
         if !ui::touch::touch_layout() {
@@ -285,11 +308,7 @@ impl Chrome {
         }
         let dark_icons = cx.theme().background.l >= 0.5;
         let status = cx.default_global::<Status>();
-        let mode = match (status.allowed, offset > Pixels::ZERO) {
-            (false, _) => host::StatusBar::Hidden,
-            (true, true) => host::StatusBar::Scrolled,
-            (true, false) => host::StatusBar::Visible { dark_icons },
-        };
+        let mode = status.mode(offset, dark_icons);
         if status.last != Some(mode) {
             host::status_bar(mode);
             status.last = Some(mode);
@@ -579,9 +598,31 @@ impl Chrome {
 #[cfg(test)]
 mod tests {
     use gpui::px;
+    use host::StatusBar;
     use state::PageWidth;
 
-    use super::page_fit;
+    use super::{Status, page_fit};
+
+    #[test]
+    fn a_page_below_the_status_icons_keeps_them_while_it_scrolls() {
+        let search = Status {
+            allowed: true,
+            under: false,
+            last: None,
+        };
+        assert!(search.mode(px(120.), false) == StatusBar::Visible { dark_icons: false });
+    }
+
+    #[test]
+    fn a_page_running_under_the_status_icons_hides_them_once_it_scrolls() {
+        let home = Status {
+            allowed: true,
+            under: true,
+            last: None,
+        };
+        assert!(home.mode(px(0.), true) == StatusBar::Visible { dark_icons: true });
+        assert!(home.mode(px(120.), true) == StatusBar::Scrolled);
+    }
 
     #[test]
     fn centred_pages_stop_at_the_page_width_on_a_wide_window() {
