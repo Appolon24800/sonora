@@ -80,6 +80,26 @@ impl Capabilities {
     };
 }
 
+/// What kind of device Sonora runs on, for the words and icons that name it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormFactor {
+    Computer,
+    Phone,
+    /// A device Sonora does not name more precisely, such as a tablet or a Chromebook.
+    Unknown,
+}
+
+impl FormFactor {
+    /// The name a Fluent string picks its wording for this device by.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Computer => "computer",
+            Self::Phone => "phone",
+            Self::Unknown => "device",
+        }
+    }
+}
+
 /// The track a system media surface should show.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NowPlaying {
@@ -175,6 +195,7 @@ pub fn status_bar(mode: StatusBar) {
 #[derive(Default)]
 pub struct Services {
     pub capabilities: Option<Capabilities>,
+    pub form_factor: Option<FormFactor>,
     pub status_bar: Option<fn(StatusBar)>,
     pub opener: Option<Opener>,
     pub media: Option<Arc<dyn MediaHost>>,
@@ -199,6 +220,17 @@ pub fn capabilities() -> Capabilities {
         .unwrap_or(match cfg!(target_os = "android") {
             true => Capabilities::NONE,
             false => Capabilities::DESKTOP,
+        })
+}
+
+/// What kind of device Sonora runs on. A desktop build is a computer, and Android says which.
+pub fn form_factor() -> FormFactor {
+    SERVICES
+        .get()
+        .and_then(|services| services.form_factor)
+        .unwrap_or(match cfg!(target_os = "android") {
+            true => FormFactor::Unknown,
+            false => FormFactor::Computer,
         })
 }
 

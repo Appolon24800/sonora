@@ -44,7 +44,10 @@ impl Kind {
             Self::DeleteTrackFiles(count) => t!("confirm-delete-track-files", count = count),
             Self::Widevine => t!("confirm-uninstall-widevine"),
             Self::Soloist => t!("confirm-remove-soloist"),
-            Self::Downloads => t!("confirm-remove-downloads"),
+            Self::Downloads => t!(
+                "confirm-remove-downloads",
+                device = host::form_factor().id()
+            ),
             Self::EqualizerProfile(ref name) => {
                 let name = equalizer_profile_label(name);
                 t!("confirm-delete-named", name = &name)

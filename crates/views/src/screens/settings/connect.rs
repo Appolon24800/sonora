@@ -1,5 +1,6 @@
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Context};
+use gpui::{AnyElement, App, Context, SharedString};
+use host::FormFactor;
 use i18n::t;
 use state::{ConnectName, Sonora};
 use ui::{Field, Form, MenuItem, Picker, Switch};
@@ -62,23 +63,20 @@ impl SettingsView {
 
     pub(super) fn spotify_connect_name_row(&self, cx: &mut Context<Self>) -> AnyElement {
         let chosen = self.settings.read(cx).spotify_connect_name();
+        let device = host::form_factor();
 
-        let picker = Picker::new(
-            CONNECT_NAME,
-            &self.popovers,
-            i18n::lookup(chosen.key(), None),
-        )
-        .width(Picker::NARROW)
-        .items(ConnectName::ALL.map(|name| {
-            MenuItem::new(name.id(), i18n::lookup(name.key(), None))
-                .selected(name == chosen)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.settings.update(cx, |settings, cx| {
-                        settings.set_spotify_connect_name(name, cx)
-                    });
-                    cx.notify();
-                }))
-        }));
+        let picker = Picker::new(CONNECT_NAME, &self.popovers, name_label(chosen, device))
+            .width(Picker::NARROW)
+            .items(ConnectName::ALL.map(|name| {
+                MenuItem::new(name.id(), name_label(name, device))
+                    .selected(name == chosen)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings.update(cx, |settings, cx| {
+                            settings.set_spotify_connect_name(name, cx)
+                        });
+                        cx.notify();
+                    }))
+            }));
 
         Row::picker(t!("settings-spotify-connect-name"), picker).into_any_element()
     }
@@ -92,6 +90,13 @@ impl SettingsView {
         )
         .into_any_element()
     }
+}
+
+/// What the picker calls `name` on `device`.
+fn name_label(name: ConnectName, device: FormFactor) -> SharedString {
+    let mut args = i18n::FluentArgs::new();
+    args.set("device", device.id());
+    i18n::lookup(name.key(), Some(&args))
 }
 
 /// Whether the signed-in provider is Jellyfin, whose device list is its remote control and
@@ -108,4 +113,32 @@ pub(super) fn jellyfin(cx: &App) -> bool {
 /// network that playback can be handed to.
 pub(super) fn youtube(cx: &App) -> bool {
     Sonora::global(cx).session.read(cx).provider_slug() == Some("youtube")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fluent words an unknown variant for a computer without an error, so a phone would be
+    /// called one unnoticed.
+    #[test]
+    fn names_are_worded_for_the_device() {
+        let labels = |device| {
+            [ConnectName::Both, ConnectName::Computer]
+                .map(|name| name_label(name, device).to_string())
+        };
+
+        assert_eq!(
+            labels(FormFactor::Computer),
+            ["Sonora (computer name)", "Computer name"]
+        );
+        assert_eq!(
+            labels(FormFactor::Phone),
+            ["Sonora (phone name)", "Phone name"]
+        );
+        assert_eq!(
+            labels(FormFactor::Unknown),
+            ["Sonora (device name)", "Device name"]
+        );
+    }
 }

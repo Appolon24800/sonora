@@ -209,8 +209,16 @@ settings-taskbar-progress-detail = Fill the Sonora taskbar button with how far t
 settings-spotify-connect = Show as a Spotify device
 settings-spotify-connect-name = Device name
 settings-spotify-connect-name-detail = How Sonora is named in the device list of Spotify's apps
-settings-spotify-connect-name-both = Sonora (computer name)
-settings-spotify-connect-name-computer = Computer name
+settings-spotify-connect-name-both = Sonora ({ $device ->
+        [phone] phone name
+        [device] device name
+       *[computer] computer name
+    })
+settings-spotify-connect-name-computer = { $device ->
+    [phone] Phone name
+    [device] Device name
+   *[computer] Computer name
+}
 settings-spotify-connect-name-custom = Custom
 settings-spotify-connect-custom = Custom name
 settings-spotify-connect-custom-detail = The name to show. Left empty, Sonora and the computer's name are used

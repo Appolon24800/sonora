@@ -144,6 +144,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The last queued songs scroll clear of the phone player's tabs.
 - Long titles no longer move the phone player's controls.
 - Wrapped phone titles no longer cut off the bottom of letters.
+- Android no longer calls your phone "This computer".
 - Android dialogs keep their fields reachable when the keyboard opens.
 - On Android, a quick swipe closes the sidebar instead of bringing it back, and a short one changes the song on the mini player.
 - Android opens the system document picker when you import an equalizer preset, a playlist file or playlist artwork.

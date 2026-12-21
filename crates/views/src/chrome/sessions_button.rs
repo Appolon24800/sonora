@@ -1,5 +1,6 @@
 use gpui::prelude::*;
 use gpui::{App, Context, Entity, SharedString, Window, div};
+use host::FormFactor;
 use i18n::t;
 use input::ShowMembers;
 use music::connect::{DeviceKind, Elsewhere};
@@ -57,14 +58,15 @@ impl SessionsButton {
         let theme = cx.theme();
         let connecting = state.connecting();
         let devices = self.devices.clone();
+        let (here, here_icon) = this_device();
 
         let mut items = Vec::new();
         if state.observes() {
             // Soloist plays as this computer, so it is only offered to bring playback back here
             if elsewhere.is_some() {
                 items.push(
-                    MenuItem::new("device-here", t!("devices-this-computer"))
-                        .icon(icon(DeviceKind::Computer))
+                    MenuItem::new("device-here", here)
+                        .icon(here_icon)
                         .on_click({
                             let devices = devices.clone();
                             move |_, _, cx| devices.update(cx, |devices, cx| devices.take_back(cx))
@@ -73,8 +75,8 @@ impl SessionsButton {
             }
         } else if state.can_transfer_here() {
             items.push(
-                MenuItem::new("device-here", t!("devices-this-computer"))
-                    .icon(icon(DeviceKind::Computer))
+                MenuItem::new("device-here", here)
+                    .icon(here_icon)
                     .selected(elsewhere.is_none())
                     .on_click({
                         let devices = devices.clone();
@@ -311,6 +313,15 @@ impl Render for SessionsButton {
             .width(Picker::WIDE)
             .items(items)
             .into_any_element()
+    }
+}
+
+/// The name and icon of the item for the device Sonora runs on, from what the host says it is.
+fn this_device() -> (SharedString, &'static str) {
+    match host::form_factor() {
+        FormFactor::Computer => (t!("devices-this-computer"), icon(DeviceKind::Computer)),
+        FormFactor::Phone => (t!("devices-this-phone"), icon(DeviceKind::Phone)),
+        FormFactor::Unknown => (t!("devices-this-device"), icon(DeviceKind::Tablet)),
     }
 }
 

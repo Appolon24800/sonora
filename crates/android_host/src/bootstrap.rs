@@ -88,6 +88,18 @@ pub(crate) fn with_env<T>(run: impl FnOnce(&mut Env) -> Result<T>) -> Result<T> 
     vm.attach_current_thread(run)
 }
 
+/// The screen's shorter side in dp and Android's UI mode, or `None` when they cannot be read.
+pub(crate) fn screen() -> Option<(i32, i32)> {
+    let (_, context) = CONTEXT.get()?;
+    with_env(|env| {
+        Ok(step(env, "cannot read the screen configuration", |env| {
+            jvm::screen(env, context.as_ref())
+        }))
+    })
+    .ok()
+    .flatten()
+}
+
 /// Sends a panic to logcat for as long as the app's logger is not installed. Android discards
 /// stderr, so Rust's default hook would lose it.
 fn catch_panics() {

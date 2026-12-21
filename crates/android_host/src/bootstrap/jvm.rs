@@ -32,6 +32,38 @@ pub(super) fn private_folders(env: &mut Env, context: &JObject) -> Result<(PathB
     Ok((absolute(env, &files)?, absolute(env, &cache)?))
 }
 
+/// `Configuration.smallestScreenWidthDp` and `Configuration.uiMode`, read from the application
+/// context so that no Activity has to exist yet.
+pub(super) fn screen(env: &mut Env, context: &JObject) -> Result<(i32, i32)> {
+    let resources = env
+        .call_method(
+            context,
+            jni_str!("getResources"),
+            jni_sig!(() -> android.content.res.Resources),
+            &[],
+        )?
+        .l()?;
+    let configuration = env
+        .call_method(
+            &resources,
+            jni_str!("getConfiguration"),
+            jni_sig!(() -> android.content.res.Configuration),
+            &[],
+        )?
+        .l()?;
+    let width = env
+        .get_field(
+            &configuration,
+            jni_str!("smallestScreenWidthDp"),
+            jni_sig!(jint),
+        )?
+        .i()?;
+    let mode = env
+        .get_field(&configuration, jni_str!("uiMode"), jni_sig!(jint))?
+        .i()?;
+    Ok((width, mode))
+}
+
 /// The DER of every system certificate Android currently trusts. `AndroidCAStore` already reads
 /// the updatable store on Android 14 and later, and leaves out roots the user disabled.
 pub(super) fn system_roots(env: &mut Env) -> Result<Vec<Vec<u8>>> {
