@@ -111,6 +111,7 @@ pub(crate) fn track_details<V: 'static>(
                     Some(lines) => this
                         .line_clamp(lines)
                         .text_ellipsis()
+                        .tails()
                         .when(centered, |this| this.text_center())
                         .child(name),
                     None => this
