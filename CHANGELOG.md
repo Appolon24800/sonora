@@ -96,6 +96,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The Android keyboard closes when a search runs.
 - Recents now identifies itself as listening history.
 - Playlist track menus hide removal for playlists you cannot edit.
 - Icon buttons on phones answer across a full finger-sized area.

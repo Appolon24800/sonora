@@ -393,7 +393,8 @@ impl SearchView {
     }
 
     /// Enter in the field: the panel row the arrow keys are on, or else a full search for what
-    /// is typed.
+    /// is typed. A phone's on-screen keyboard would stay up over the results, so there the page
+    /// takes the focus once a search runs, which puts the keyboard away.
     fn submit(&mut self, _: &Submit, window: &mut Window, cx: &mut Context<Self>) {
         let picked = self
             .pick
@@ -404,6 +405,9 @@ impl SearchView {
             None => {
                 let query = self.typed.clone();
                 self.run(&query, cx);
+                if ui::touch::touch_layout() && !query.trim().is_empty() {
+                    window.focus(&self.focus, cx);
+                }
             }
         }
     }
