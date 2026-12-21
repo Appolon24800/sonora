@@ -239,9 +239,11 @@ dependencies = [
  "host",
  "jni",
  "log",
+ "memmap2",
  "ndk",
  "ndk-context",
  "rustls-platform-verifier",
+ "ttf-parser",
 ]
 
 [[package]]

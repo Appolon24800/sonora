@@ -13,9 +13,12 @@ gpui-mobile.workspace = true
 host.workspace = true
 jni.workspace = true
 log.workspace = true
-ndk.workspace = true
+memmap2.workspace = true
+# API 29 is the app's minimum, so the font matcher it brings is on every supported device.
+ndk = { workspace = true, features = ["api-level-29"] }
 ndk-context.workspace = true
 rustls-platform-verifier.workspace = true
+ttf-parser.workspace = true
 
 [lints]
 workspace = true

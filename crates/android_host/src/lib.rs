@@ -7,6 +7,7 @@
 #![cfg(target_os = "android")]
 
 mod bootstrap;
+mod fonts;
 mod input;
 mod keystore;
 mod lifecycle;
@@ -21,6 +22,7 @@ use gpui::{App, AssetSource};
 use gpui_mobile::android::host;
 use jni::{EnvUnowned, objects::JObject, refs::Global};
 
+pub use fonts::fall_back_to_system_fonts;
 pub use host::on_surface_ready;
 pub use lifecycle::{apply_appearance, leave, on_back, on_open_urls};
 

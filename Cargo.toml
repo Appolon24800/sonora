@@ -139,6 +139,7 @@ lofty = "0.26"
 log = "0.4"
 md5 = { package = "md-5", version = "0.11" }
 mdns-sd = "0.22"
+memmap2 = "0.9"
 # `local_dynamic_tls` because Android loads the app's library with `dlopen`, which refuses one
 # that keeps thread storage of the initial-exec kind.
 mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }
@@ -248,6 +249,7 @@ symphonia = { version = "0.6.1", default-features = false, features = [
 tempfile = "3.27"
 toml_edit = "0.25"
 tray-icon = { version = "0.27", default-features = false }
+ttf-parser = "0.25"
 unic-langid = { version = "0.9", features = ["macros"] }
 unicode-bidi = "0.3"
 unicode-segmentation = "1.13"

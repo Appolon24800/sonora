@@ -167,6 +167,8 @@ fn start(
     if let Err(error) = assets::Assets.load_fonts(cx) {
         log::error!("sonora: cannot load bundled fonts: {error:#}");
     }
+    #[cfg(target_os = "android")]
+    android_host::fall_back_to_system_fonts(cx);
 
     let database = storage::Database::standard();
     let spotify = Arc::new(
