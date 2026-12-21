@@ -1417,7 +1417,9 @@ impl RenderOnce for Menu {
                 .child(
                     div()
                         .id("menu-touch-scroll")
+                        // a column, so the list takes the sheet's width rather than its rows'
                         .flex()
+                        .flex_col()
                         .flex_1()
                         .min_h_0()
                         .w_full()
