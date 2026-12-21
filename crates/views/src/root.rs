@@ -282,8 +282,9 @@ impl Root {
         let navigation = router::trail(cx);
 
         cx.subscribe(&navigation, |this, _, event, cx| {
-            let NavigationEvent::Moved(destination) = event;
-            this.transition_to(destination.clone(), cx);
+            if let NavigationEvent::Moved(destination) = event {
+                this.transition_to(destination.clone(), cx);
+            }
         })
         .detach();
 

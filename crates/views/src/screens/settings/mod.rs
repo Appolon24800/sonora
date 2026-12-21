@@ -700,7 +700,12 @@ impl SettingsView {
     /// closing stops what they keep running.
     pub(crate) fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         match open {
-            true => self.previews.opened(),
+            true => {
+                self.previews.opened();
+                if ui::touch::touch_layout() {
+                    self.scrollbar.update(cx, |bar, _| bar.place(Pixels::ZERO));
+                }
+            }
             false => {
                 self.previews.closed();
                 self.stop_recording(cx);

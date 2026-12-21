@@ -217,7 +217,11 @@ impl CoverViewer {
         // until the viewer renders open again.
         cx.subscribe(
             &router::trail(cx),
-            |_, _, _: &router::NavigationEvent, cx| Footing::lower(cx.entity_id(), cx),
+            |_, _, event: &router::NavigationEvent, cx| {
+                if matches!(event, router::NavigationEvent::Moved(_)) {
+                    Footing::lower(cx.entity_id(), cx);
+                }
+            },
         )
         .detach();
         let me = cx.entity_id();

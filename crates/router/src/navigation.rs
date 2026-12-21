@@ -4,6 +4,8 @@ use crate::{Destination, SettingsPage};
 
 pub enum NavigationEvent {
     Moved(Destination),
+    /// Says that navigation selected the destination already on screen.
+    Selected(Destination),
 }
 
 pub struct Navigation {
@@ -38,6 +40,7 @@ impl Navigation {
 
     pub fn go(&mut self, destination: Destination, cx: &mut Context<Self>) {
         if self.current() == destination {
+            cx.emit(NavigationEvent::Selected(destination));
             return;
         }
 

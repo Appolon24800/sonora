@@ -1015,7 +1015,11 @@ impl RenderOnce for Menu {
             }
 
             if separator {
-                return Separator::horizontal().mx_2().my_1().into_any_element();
+                return Separator::horizontal()
+                    .self_stretch()
+                    .mx_2()
+                    .my_1()
+                    .into_any_element();
             }
             let action = action.clone();
             let press_action = action.clone().filter(|_| !stays);
@@ -1659,6 +1663,11 @@ fn touch_menu(mut menu: Menu) -> Menu {
             });
         menu.items.insert(0, back);
         menu.touch_parent = Some(parent);
+    }
+    // The sheet gives every touch menu the window's width. Keep a submenu's rows and separators
+    // in that width instead of its desktop content width.
+    if menu.deferred {
+        menu.base = menu.base.w_full();
     }
     menu.touch_reset = Some(reset);
     menu

@@ -178,6 +178,11 @@ impl Render for SettingsHeader {
                                     (!named).then_some(chosen).flatten().map(|tab| {
                                         ui::Label::new(i18n::lookup(tab.key(), None))
                                             .eyebrow()
+                                            .steady(
+                                                SettingsTab::ALL
+                                                    .into_iter()
+                                                    .map(|tab| i18n::lookup(tab.key(), None)),
+                                            )
                                             .spoken("settings-current-category")
                                     }),
                                     |row, label| row.child(label),

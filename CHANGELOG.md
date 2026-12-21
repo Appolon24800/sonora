@@ -98,6 +98,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Icon buttons on phones answer across a full finger-sized area.
 - Keep the sign-in card inside narrow phone insets.
 - Track titles on phones use the room of the hidden like button.
+- Close the phone drawer when its current page is selected.
+- Open phone Settings at the top after leaving and returning.
+- Keep phone Settings tabs still while category names change.
+- Make phone submenu separators span the sheet.
 - Long-press a card on a phone to open its menu.
 - Scroll gestures over menus no longer move the page underneath.
 - Android pull-to-refresh follows the finger through a full turn.
