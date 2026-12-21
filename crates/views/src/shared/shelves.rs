@@ -721,6 +721,8 @@ impl RenderOnce for PagedHead {
         let heading = Label::new(title.clone())
             .title()
             .heading(part(tag, "heading", place), 2)
+            // a title keeps its width by default, and here it gives way to the page's edge
+            .flex_shrink(1.)
             .min_w_0()
             .truncate()
             .tails();
