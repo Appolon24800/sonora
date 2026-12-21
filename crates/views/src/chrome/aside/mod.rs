@@ -50,6 +50,9 @@ struct PanelFrame {
     titled: bool,
     /// How far above the panel's bottom its scrollbar ends, clear of the fullscreen corner.
     bar_clearance: Pixels,
+    /// How far up from its bottom a control floats over the fullscreen panel, which its last
+    /// rows and its floating button keep clear of.
+    foot_cover: Pixels,
     /// Whether the panel is drawn anywhere. A hidden one leaves what it shows alone, and draws
     /// once as it shows again to catch up with it.
     visible: bool,
@@ -68,7 +71,8 @@ struct Remeasure {
 }
 
 /// The title row of a panel, with `controls` at its end. Outside the workspace the panel has no
-/// title and the controls keep clear of the corner button.
+/// title and the controls keep clear of the corner button. On a touch layout the row is as tall
+/// as the finger-sized controls it holds, and a title too long to fit beside them is cut short.
 #[derive(IntoElement)]
 struct PanelHeader {
     /// The Fluent key of the title, resolved only when the title is drawn.
@@ -117,6 +121,12 @@ impl Aside {
     /// floating over its foot. The rows and verses keep their place.
     pub(crate) fn set_bar_clearance(&mut self, clearance: Pixels, cx: &mut Context<Self>) {
         self.reframe(cx, |frame, _| frame.set_bar_clearance(clearance));
+    }
+
+    /// Lets the panel's last rows and verses scroll `cover` clear of a control floating over its
+    /// foot, and lifts its floating button above that control.
+    pub(crate) fn set_foot_cover(&mut self, cover: Pixels, cx: &mut Context<Self>) {
+        self.reframe(cx, |frame, _| frame.set_foot_cover(cover));
     }
 
     /// Whether a track menu is open over the panel, which keeps the fullscreen chrome awake.
@@ -188,6 +198,7 @@ impl PanelFrame {
         Self {
             titled,
             bar_clearance: Pixels::ZERO,
+            foot_cover: Pixels::ZERO,
             visible,
             remeasure: Rc::default(),
         }
@@ -222,21 +233,32 @@ impl PanelFrame {
         true
     }
 
+    /// Keeps the panel's content `cover` clear of a control over its foot, and answers whether
+    /// that moved it.
+    fn set_foot_cover(&mut self, cover: Pixels) -> bool {
+        if self.foot_cover == cover {
+            return false;
+        }
+        self.foot_cover = cover;
+        true
+    }
+
     /// Places a floating control the way every sidebar does in the workspace, or above the
-    /// fullscreen transport.
+    /// fullscreen transport and whatever floats over the panel's foot there.
     fn raise_perch(&self, perch: Div, cx: &App) -> Div {
-        match self.titled {
-            true => Chrome::sidebar_perch(perch, cx),
-            false => perch.bottom_16(),
+        match (self.titled, self.foot_cover > Pixels::ZERO) {
+            (true, _) => Chrome::sidebar_perch(perch, cx),
+            (false, true) => perch.bottom(self.foot_cover + cx.theme().metrics.pad * 1.5),
+            (false, false) => perch.bottom_16(),
         }
     }
 
-    /// How far the panel's content runs under the player bar. Only workspace asides sit behind
-    /// it, while fullscreen keeps its own clearance.
+    /// How far the panel's content runs under a control over its foot: the player bar under a
+    /// workspace aside, and whatever the fullscreen player floats over its own panel.
     fn bottom(&self, cx: &App) -> Pixels {
         match self.titled {
             true => Chrome::bottom(cx),
-            false => Pixels::ZERO,
+            false => self.foot_cover,
         }
     }
 }
@@ -288,6 +310,7 @@ impl PanelHeader {
 impl RenderOnce for PanelHeader {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
+        let crowded = ui::touch::touch_layout() && self.controls.is_some();
 
         div()
             .flex()
@@ -296,11 +319,16 @@ impl RenderOnce for PanelHeader {
             .justify_between()
             .gap_2()
             .h(snapped(theme.metrics.header, window))
+            .when(crowded, |this| this.min_h(theme.metrics.touch_target))
             // The title starts where the section labels under it do.
             .pl_4()
             .pr_2()
             .when(self.titled, |this| {
-                this.child(Label::new(i18n::lookup(self.title, None)).eyebrow())
+                this.child(
+                    Label::new(i18n::lookup(self.title, None))
+                        .eyebrow()
+                        .when(crowded, |title| title.flex_shrink(1.).min_w_0().truncate()),
+                )
             })
             .when(!self.titled, |this| {
                 this.justify_end().pr(theme.metrics.control + px(8.))

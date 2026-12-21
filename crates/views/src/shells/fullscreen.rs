@@ -1949,6 +1949,14 @@ impl Render for FullscreenView {
         };
         self.aside
             .update(cx, |aside, cx| aside.set_bar_clearance(clearance, cx));
+        // Below `Room::Wide` the pill floats over the panel's foot. On a touch layout the panel's
+        // last rows and its floating button keep clear of it.
+        let cover = match narrow && ui::touch::touch_layout() {
+            true => pill + px(PILL_LIFT),
+            false => Pixels::ZERO,
+        };
+        self.aside
+            .update(cx, |aside, cx| aside.set_foot_cover(cover, cx));
         let lyrics = self.panel == Some(SideTab::Lyrics);
         let perch = match self.panel.is_some() {
             true => self.aside.update(cx, |aside, cx| aside.perch(window, cx)),

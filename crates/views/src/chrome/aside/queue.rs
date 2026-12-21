@@ -179,9 +179,11 @@ impl QueuePanel {
         cx.notify();
     }
 
-    /// The controls that change this app's own queue, at the end of the panel's title row.
+    /// The controls that change this app's own queue, at the end of the panel's title row. On a
+    /// touch layout the labelled buttons take a finger-sized area, as the radio button does.
     fn controls(&self, sections: &Sections, cx: &mut Context<Self>) -> Div {
         let theme = *cx.theme();
+        let touch = ui::touch::touch_layout();
 
         div()
             .flex()
@@ -221,6 +223,9 @@ impl QueuePanel {
                     .ghost()
                     .small()
                     .label(t!("queue-reset"))
+                    .when(touch, |button| {
+                        button.min_hit_size(theme.metrics.touch_target)
+                    })
                     .tint(theme.muted_foreground)
                     .disabled(!self.queue.read(cx).reordered())
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -232,6 +237,9 @@ impl QueuePanel {
                     .ghost()
                     .small()
                     .label(t!("queue-clear"))
+                    .when(touch, |button| {
+                        button.min_hit_size(theme.metrics.touch_target)
+                    })
                     .tint(theme.muted_foreground)
                     .disabled(sections.upcoming == 0)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -780,8 +788,10 @@ impl Render for QueuePanel {
                 }),
             )
             .child(
+                // On a touch layout the fullscreen queue keeps its title too, since a phone shows
+                // it over the whole page.
                 PanelHeader::new("queue-title")
-                    .titled(self.panel.titled)
+                    .titled(self.panel.titled || ui::touch::touch_layout())
                     .when_some(controls, PanelHeader::controls),
             )
             .child(
