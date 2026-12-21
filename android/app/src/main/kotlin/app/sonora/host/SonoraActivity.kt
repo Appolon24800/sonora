@@ -139,13 +139,23 @@ class SonoraActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean =
         nativeMotion(event) || super.dispatchTouchEvent(event)
 
-    /** GPUI handles keyboard input. Android handles back and media volume. */
+    /** GPUI handles keyboard input. Android handles back, volume and the media buttons. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         when (event.keyCode) {
             KeyEvent.KEYCODE_BACK,
             KeyEvent.KEYCODE_VOLUME_UP,
             KeyEvent.KEYCODE_VOLUME_DOWN,
-            KeyEvent.KEYCODE_VOLUME_MUTE -> return super.dispatchKeyEvent(event)
+            KeyEvent.KEYCODE_VOLUME_MUTE,
+            // Android hands these to the media session, as it does while the app is off screen.
+            KeyEvent.KEYCODE_HEADSETHOOK,
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_STOP,
+            KeyEvent.KEYCODE_MEDIA_NEXT,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> return super.dispatchKeyEvent(event)
         }
         if (::keyboard.isInitialized && keyboard.handleHardwareKey(event)) {
             return true
