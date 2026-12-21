@@ -728,8 +728,8 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// One watched folder, placed by its index and the list's length: its path with a button that
-    /// opens it in the file manager, and the button that stops watching it.
+    /// One watched folder, placed by its index and the list's length: its path, with a button that
+    /// opens it in the file manager where there is one, and the button that stops watching it.
     fn local_folder_item(
         (index, count): (usize, usize),
         path: String,
@@ -761,7 +761,7 @@ impl SettingsView {
                             .truncate()
                             .child(ClippedText::new("path", path.clone())),
                     )
-                    .child(
+                    .children(host::capabilities().reveal_in_files.then(|| {
                         Button::new(SharedString::from(format!("open-local-folder-{path}")))
                             .ghost()
                             .icon("icons/folder-open.svg")
@@ -773,8 +773,8 @@ impl SettingsView {
                             .on_click({
                                 let path = path.clone();
                                 move |_, _, _| host::open_url(&path)
-                            }),
-                    ),
+                            })
+                    })),
             )
             .child(
                 Button::new(SharedString::from(format!("remove-local-folder-{path}")))

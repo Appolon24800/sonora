@@ -493,14 +493,15 @@ impl ItemMenu {
         });
 
         let pinnable = (!many).then(|| track.pin()).flatten();
-        let edit = (!many && imported).then(|| {
+        let editable = imported && host::capabilities().edit_music_files;
+        let edit = (!many && editable).then(|| {
             let track = track.clone();
             MenuItem::new("edit-tags", t!("tags-edit-title"))
                 .icon("icons/pencil.svg")
                 .on_click(move |_, window, cx| TagEditor::open(track.clone(), window, cx))
         });
 
-        let delete_files = imported.then(|| {
+        let delete_files = editable.then(|| {
             let ids = ids.clone();
             MenuItem::new(
                 "delete-track-files",

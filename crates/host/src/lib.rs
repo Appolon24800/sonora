@@ -50,6 +50,8 @@ pub struct Capabilities {
     pub widevine: bool,
     pub output_picker: bool,
     pub reveal_in_files: bool,
+    /// Whether the app may change and delete the listener's music files, or only read them.
+    pub edit_music_files: bool,
     /// Allows scrolling content to use live blur and an offscreen fade under fixed chrome.
     pub layered_scrolling: bool,
 }
@@ -66,6 +68,7 @@ impl Capabilities {
         widevine: true,
         output_picker: true,
         reveal_in_files: true,
+        edit_music_files: true,
         layered_scrolling: true,
     };
 
@@ -80,6 +83,7 @@ impl Capabilities {
         widevine: false,
         output_picker: false,
         reveal_in_files: false,
+        edit_music_files: false,
         layered_scrolling: false,
     };
 }

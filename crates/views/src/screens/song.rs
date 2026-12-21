@@ -280,16 +280,16 @@ impl SongView {
     }
 
     /// The button that shows a local song's file in the system's file manager. `None` for a song
-    /// that is not a file on disk.
+    /// that is not a file on disk, and where the app cannot open a file manager.
     fn reveal_button(track: &Track) -> Option<Button> {
         let path = track.id.as_ref()?.local()?.to_owned();
-        Some(
+        host::capabilities().reveal_in_files.then(|| {
             Button::new("song-reveal")
                 .outline()
                 .icon("icons/folder-open.svg")
                 .label(t!("song-show-in-folder"))
-                .on_click(move |_, _, cx| cx.reveal_path(&path)),
-        )
+                .on_click(move |_, _, cx| cx.reveal_path(&path))
+        })
     }
 
     /// The heart that likes the song, filled while the listener does, with how many listeners
