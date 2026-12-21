@@ -22,13 +22,12 @@ const MINI_PLAYER_TITLE_LINES: usize = 3;
 const PLAYER_TITLE_LINES: usize = 2;
 
 /// Reserves the same height while swiping between short and long titles: the lines `layout`
-/// wraps a title to, or the finger-sized heart beside it where that is taller, over the artist.
+/// wraps a title to, over the artist.
 pub(crate) fn phone_text_height(layout: TrackLayout, cx: &App) -> Pixels {
     let theme = cx.theme();
     let line = |step| (theme.text(step) * ui::STACKED_LEADING).ceil();
     let lines = layout.title_lines().unwrap_or(1) as f32;
-    let title = (line(ui::Text::Body) * lines).max(theme.metrics.touch_target);
-    title + line(ui::Text::Small) + theme.metrics.pad
+    line(ui::Text::Body) * lines + line(ui::Text::Small) + theme.metrics.pad
 }
 
 /// Opens the track menu of the view that draws the details at the pointer's window position.
@@ -187,7 +186,12 @@ pub(crate) fn track_details<V: 'static>(
             .gap_1()
             .when(recommended, |this| this.child(Sparkle::new()))
             .child(title)
-            .child(actions),
+            // A wrapped title sets the row's height by its own lines. The heart's finger-sized
+            // area reaches past one line of it without holding the artist line away.
+            .child(actions.when(wrap.is_some(), |this| {
+                let line = theme.text(ui::Text::Body) * ui::STACKED_LEADING;
+                this.my((line - theme.metrics.touch_target) / 2.)
+            })),
     };
     div()
         .flex()
