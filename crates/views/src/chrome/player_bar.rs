@@ -798,7 +798,7 @@ impl PlayerBar {
                 let controls = metrics
                     .row
                     .max(metrics.touch_target)
-                    .max(phone_text_height(cx));
+                    .max(phone_text_height(TrackLayout::MiniPlayer, cx));
                 let height = match Self::layout(cx) {
                     PlayerBarLayout::Classic => controls + metrics.pad * 2.,
                     PlayerBarLayout::Centered => controls + metrics.pad * 2. + metrics.touch_target,
@@ -844,7 +844,8 @@ impl PlayerBar {
         let height = match (Self::touch_controls(window), Self::stacked(window, layout)) {
             (true, _) => {
                 // Track, seek bar and transport, with room above and below.
-                Self::cover_side(window, cx).max(phone_text_height(cx))
+                Self::cover_side(window, cx)
+                    .max(phone_text_height(TrackLayout::PhoneFullscreen, cx))
                     + metrics.pad * (SEEK_HIT + 2.)
                     + metrics.touch_target
             }
@@ -1085,11 +1086,14 @@ impl PlayerBar {
             // Five touch targets beside the cover leave almost no room for the title.
             // Match the cover and clocks to the icons inside the outer buttons.
             let inset = (cx.theme().metrics.touch_target - px(ICON_GLYPH)) / 2.;
+            // The track fills the room the bar keeps for its longest title, so the seek bar and
+            // the transport under it stay put from one song to the next.
             return base
                 .flex_col()
                 .child(
                     div()
                         .flex()
+                        .flex_1()
                         .items_center()
                         .pl(inset)
                         .child(parts.now_playing)

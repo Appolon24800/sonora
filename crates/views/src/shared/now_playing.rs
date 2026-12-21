@@ -16,13 +16,19 @@ use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::pins::Pinned as _;
 use crate::shared::transport::LikeButton;
 
-const PHONE_TITLE_LINES: usize = 3;
+/// How many lines a long title wraps to in the mini player, and in the phone player, whose seek
+/// bar and transport stand right under it.
+const MINI_PLAYER_TITLE_LINES: usize = 3;
+const PLAYER_TITLE_LINES: usize = 2;
 
-/// Reserves the same height while swiping between short and long titles.
-pub(crate) fn phone_text_height(cx: &App) -> Pixels {
+/// Reserves the same height while swiping between short and long titles: the lines `layout`
+/// wraps a title to, or the finger-sized heart beside it where that is taller, over the artist.
+pub(crate) fn phone_text_height(layout: TrackLayout, cx: &App) -> Pixels {
     let theme = cx.theme();
     let line = |step| (theme.text(step) * ui::STACKED_LEADING).ceil();
-    line(ui::Text::Body) * PHONE_TITLE_LINES as f32 + line(ui::Text::Small) + theme.metrics.pad
+    let lines = layout.title_lines().unwrap_or(1) as f32;
+    let title = (line(ui::Text::Body) * lines).max(theme.metrics.touch_target);
+    title + line(ui::Text::Small) + theme.metrics.pad
 }
 
 /// Opens the track menu of the view that draws the details at the pointer's window position.
@@ -35,6 +41,18 @@ pub(crate) enum TrackLayout {
     Centered,
     MiniPlayer,
     PhoneFullscreen,
+}
+
+impl TrackLayout {
+    /// How many lines the title wraps to before it ends in an ellipsis, or `None` where it keeps
+    /// to one line.
+    fn title_lines(self) -> Option<usize> {
+        match self {
+            Self::MiniPlayer => Some(MINI_PLAYER_TITLE_LINES),
+            Self::PhoneFullscreen => Some(PLAYER_TITLE_LINES),
+            Self::Leading | Self::Centered => None,
+        }
+    }
 }
 
 /// Draws the title, artist links and actions. Phone layouts wrap long titles.
@@ -54,10 +72,7 @@ pub(crate) fn track_details<V: 'static>(
         TrackLayout::Leading | TrackLayout::PhoneFullscreen => false,
     };
     let linked = layout != TrackLayout::MiniPlayer;
-    let wrap = matches!(
-        layout,
-        TrackLayout::MiniPlayer | TrackLayout::PhoneFullscreen
-    );
+    let wrap = layout.title_lines();
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let artists = theme.text(ui::Text::Small);
@@ -93,12 +108,12 @@ pub(crate) fn track_details<V: 'static>(
                 )
                 .min_w_0()
                 .map(|this| match wrap {
-                    true => this
-                        .line_clamp(PHONE_TITLE_LINES)
+                    Some(lines) => this
+                        .line_clamp(lines)
                         .text_ellipsis()
                         .when(centered, |this| this.text_center())
                         .child(name),
-                    false => this
+                    None => this
                         .truncate()
                         .tails()
                         .child(ClippedText::new("title", name).perch(Perch::Above)),
@@ -165,7 +180,7 @@ pub(crate) fn track_details<V: 'static>(
             .flex()
             .min_w_0()
             .items_center()
-            .when(!wrap, |this| {
+            .when(wrap.is_none(), |this| {
                 this.h(theme.text(ui::Text::Body) * ui::STACKED_LEADING)
             })
             .gap_1()
