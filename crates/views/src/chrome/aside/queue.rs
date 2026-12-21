@@ -20,8 +20,8 @@ use state::{
 };
 use ui::{
     ActiveTheme as _, Avatar, Button, Card, ClippedText, DraggedPin, Edge, Glowing as _, Initials,
-    Label, PREFETCH_REACH, Perch, Pinnable as _, Popup, Scrollbar, Scroller, Spot, Tails as _,
-    Text, drop_gap, drop_marker, prefetch, snapped,
+    Label, MenuItem, PREFETCH_REACH, Perch, Pinnable as _, Popup, Scrollbar, Scroller, Spot,
+    Tails as _, Text, drop_gap, drop_marker, prefetch, snapped,
 };
 
 use crate::chrome::{Chrome, PlayerBar, section_label};
@@ -61,6 +61,8 @@ struct Pinned {
 #[derive(Clone)]
 struct ContextMenuState {
     track: Track,
+    /// The queue entry the menu can remove on a touch layout, whose rows show no remove button.
+    removes: Option<String>,
     revision: u64,
     position: Point<Pixels>,
 }
@@ -317,6 +319,15 @@ impl QueuePanel {
             .update(cx, |playback, cx| playback.remove_queued(&uid, cx));
     }
 
+    /// Removes the played or upcoming entry `uid`, wherever the queue has moved it since.
+    fn remove_entry(&mut self, uid: &str, cx: &mut Context<Self>) {
+        self.queue.update(cx, |queue, cx| {
+            if let Some(position) = queue.position(uid) {
+                queue.remove(position, cx);
+            }
+        });
+    }
+
     fn row(
         track: Track,
         index: usize,
@@ -344,6 +355,9 @@ impl QueuePanel {
         let station = ListenMode::of(Some(&track)).live();
         let pin = track.pin();
         let menu_track = track.clone();
+        let menu_uid = uid
+            .clone()
+            .filter(|_| removable && ui::touch::touch_layout());
         // A queue entry keeps its uid while it moves, so its nodes stay put for screen readers.
         let key = match (uid.as_deref(), position) {
             (Some(uid), QueuePosition::Past(_)) => format!("past-{uid}"),
@@ -422,6 +436,7 @@ impl QueuePanel {
             this.track_menu.reset(cx);
             this.context_menu = Some(ContextMenuState {
                 track: menu_track.clone(),
+                removes: menu_uid.clone(),
                 revision: queue_revision,
                 position: *position,
             });
@@ -449,13 +464,9 @@ impl QueuePanel {
                     .tint(theme.muted_foreground)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
-                        this.queue.update(cx, |queue, cx| {
-                            if let Some(position) =
-                                uid.as_deref().and_then(|uid| queue.position(uid))
-                            {
-                                queue.remove(position, cx);
-                            }
-                        });
+                        if let Some(uid) = uid.as_deref() {
+                            this.remove_entry(uid, cx);
+                        }
                     })),
             )
         })
@@ -497,12 +508,23 @@ impl QueuePanel {
 
     fn menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let ContextMenuState {
-            track, position, ..
+            track,
+            removes,
+            position,
+            ..
         } = self.context_menu.clone()?;
+        let remove = removes.map(|uid| {
+            MenuItem::new("remove-from-queue", t!("menu-remove-from-queue"))
+                .icon("icons/x.svg")
+                .on_click(cx.listener(move |this, _, _, cx| this.remove_entry(&uid, cx)))
+        });
 
         Some(
-            Popup::new(position, self.track_menu.for_track(&track, cx))
-                .on_close(cx.listener(|this, _, _, cx| this.dismiss(cx))),
+            Popup::new(
+                position,
+                self.track_menu.for_queue_track(&track, remove, cx),
+            )
+            .on_close(cx.listener(|this, _, _, cx| this.dismiss(cx))),
         )
     }
 

@@ -150,6 +150,18 @@ impl ItemMenu {
         )
     }
 
+    /// The menu of a queue row, ending in `remove` when the row offers to leave the queue there.
+    pub fn for_queue_track(&self, track: &Track, remove: Option<MenuItem>, cx: &App) -> Menu {
+        self.build(
+            std::slice::from_ref(track),
+            None,
+            remove,
+            None,
+            TrackColumns::default(),
+            cx,
+        )
+    }
+
     pub fn for_table_tracks(&self, tracks: &[Track], columns: TrackColumns, cx: &App) -> Menu {
         self.build(tracks, None, None, None, columns, cx)
     }
