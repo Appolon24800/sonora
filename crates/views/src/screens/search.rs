@@ -5,7 +5,8 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, FontWeight, MouseButton,
-    MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString, WeakEntity, Window, div,
+    MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString, TextInputAction, WeakEntity,
+    Window, div,
 };
 use i18n::t;
 use input::{SEARCH_CONTEXT, SearchQueue};
@@ -170,6 +171,7 @@ impl SearchView {
             Input::new("search-placeholder", cx)
                 .icon("icons/search.svg")
                 .clearable()
+                .action_key(TextInputAction::Search)
         });
 
         cx.observe(&input, |this, input, cx| {

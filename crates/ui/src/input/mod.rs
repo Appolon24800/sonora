@@ -346,6 +346,8 @@ pub struct Input {
     trailing: Option<SharedString>,
     /// The keystroke that focuses the field, drawn as keys at its end while it is empty.
     shortcut: Option<SharedString>,
+    /// What the action key of an on-screen keyboard says Enter does in the field.
+    action_key: gpui::TextInputAction,
     content: SharedString,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -384,6 +386,7 @@ impl Input {
             suffix: None,
             trailing: None,
             shortcut: None,
+            action_key: gpui::TextInputAction::Done,
             content: SharedString::default(),
             selected_range: 0..0,
             selection_reversed: false,
@@ -481,6 +484,13 @@ impl Input {
     /// the field is empty. It is spelled as key bindings are, such as `"secondary-f"`.
     pub fn shortcut(mut self, keystroke: impl Into<SharedString>) -> Self {
         self.shortcut = Some(keystroke.into());
+        self
+    }
+
+    /// Labels the action key of an on-screen keyboard with what Enter does in the field, such as
+    /// `TextInputAction::Search` for a field that runs a search. The key says Done otherwise.
+    pub fn action_key(mut self, action: gpui::TextInputAction) -> Self {
+        self.action_key = action;
         self
     }
 
@@ -1160,7 +1170,7 @@ impl EntityInputHandler for Input {
             autocorrect: false,
             autocapitalize: gpui::Autocapitalize::None,
             suggestions: !self.masked,
-            input_action: gpui::TextInputAction::Done,
+            input_action: self.action_key,
         }
     }
 }

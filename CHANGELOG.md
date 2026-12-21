@@ -43,6 +43,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The Android keyboard shows a Search key in Search.
 - Touch menus use full-size rows and identify the selected item.
 - Phone Settings name every streaming service row in full.
 - The phone drawer marks the active account with a check.
