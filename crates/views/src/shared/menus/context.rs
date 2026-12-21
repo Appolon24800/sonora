@@ -173,11 +173,11 @@ impl ItemMenu {
     ) -> Menu {
         let ids: Vec<TrackId> = tracks.iter().filter_map(|track| track.id.clone()).collect();
         let count = tracks.len();
-        // A playlist that picks its own tracks offers no removal at all.
+        // Only a playlist the listener can edit offers track removal.
         if detail
             .read(cx)
             .playlist()
-            .is_some_and(|playlist| playlist.read_only)
+            .is_none_or(|playlist| !playlist.takes_tracks())
         {
             return self.build(tracks, None, None, None, columns, cx);
         }

@@ -95,6 +95,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Recents now identifies itself as listening history.
+- Playlist track menus hide removal for playlists you cannot edit.
 - Icon buttons on phones answer across a full finger-sized area.
 - Keep the sign-in card inside narrow phone insets.
 - Track titles on phones use the room of the hidden like button.
