@@ -60,6 +60,28 @@ See [performance measurements](PERFORMANCE.md) for profiling instructions.
   [edge insets](evidence/2026-12-09-edge-to-edge-bars/README.md) and
   [GPU measurements](evidence/2026-12-10-player-gpu-time/README.md).
 
+## Music folders
+
+"Choose folder" opens the system's folder picker through
+[PickerHost](../../android/app/src/main/kotlin/app/sonora/host/PickerHost.kt), one
+folder at a time. The host turns a folder in internal storage into its path, and
+the local provider scans and plays that path as it does on desktop. Android 13 and
+newer ask for access to music and audio, older versions for access to storage. The
+permission and the path in the settings last across restarts. The host also keeps
+the read grant of the folder, which nothing uses yet.
+
+- Folders on memory cards, on cloud drives and under the picker's Downloads
+  shortcut are refused with a message. A folder inside Download can be chosen
+  through internal storage.
+- Android lists only the files its media index holds, so a folder with a
+  `.nomedia` file looks empty.
+- From Android 13, covers saved as images beside the songs stay hidden. Covers
+  inside the songs work.
+- Android lets the app read these files and not change them, so tag editing and
+  file deletion are hidden through `host::Capabilities::edit_music_files`.
+- After the user takes the permission back in Android settings, choosing a folder
+  asks for it again. A rescan does not.
+
 ## Open work
 
 - The TalkBack bridge remains off. The platform can panic when Android disables
@@ -71,9 +93,10 @@ See [performance measurements](PERFORMANCE.md) for profiling instructions.
 - Test widget playback after process death, offline queue restore, headset buttons,
   permanent audio focus loss and denied focus. Check queue reordering and detail
   page scroll restoration.
-- Verify file selection and cancellation. Persistent music folder grants and
-  document export still need Android support. Provider credentials use private
-  account files. The vault key uses the Android Keystore.
+- Verify file selection and cancellation. Document export still needs Android
+  support. Provider credentials use private account files. The vault key uses the
+  Android Keystore.
+- Check local music folders on a device. See [music folders](#music-folders).
 - Register predictive Back only while the app can handle it. Check memory
   warnings, background transitions and display density changes after recreation.
 - Measure ARM64 cold starts and frame pacing on hardware, including the Pixel 10a.
