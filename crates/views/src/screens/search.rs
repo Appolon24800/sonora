@@ -566,8 +566,10 @@ impl SearchView {
 
     /// The search field with its panel and the button that runs the full search. Once the page
     /// is too narrow for two columns of categories, the panel spans the button too, so the
-    /// suggestions get the whole width.
+    /// suggestions get the whole width. A phone keyboard's action key runs the search, so on a
+    /// touch layout the field takes the button's room.
     fn field(&self, gutter: Sides, window: &Window, cx: &Context<Self>) -> AnyElement {
+        let touch = ui::touch::touch_layout();
         let open = self.panel_open(window, cx);
         // A closed panel forgets its rows and height, so the next one unfolds from nothing.
         if !open {
@@ -620,14 +622,13 @@ impl SearchView {
         };
 
         let width = Page::content_width(window, cx.theme().metrics.inset * 2., cx);
-        let outer = row().when(ui::touch::touch_layout(), |row| {
-            row.child(Chrome::menu_button(cx))
-        });
-        let field = match shelves::lanes(width) == 1 {
-            true => outer.child(dropdown(
+        let outer = row().when(touch, |row| row.child(Chrome::menu_button(cx)));
+        let field = match (touch, shelves::lanes(width) == 1) {
+            (true, _) => outer.child(dropdown(input.into_any_element())),
+            (false, true) => outer.child(dropdown(
                 row().child(input).child(button).into_any_element(),
             )),
-            false => outer
+            (false, false) => outer
                 .child(dropdown(input.into_any_element()))
                 .child(button),
         };
