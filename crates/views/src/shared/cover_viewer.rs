@@ -697,8 +697,15 @@ impl Render for CoverViewer {
         // The backdrop dims the whole window, title bar included. Once closing, the viewer only
         // paints: the page under it scrolls and clicks while the cover is still in the air.
         let viewport = window.viewport_size();
+        // An anchored element is moved clear of a phone's system bars, cutout and keyboard. So
+        // the anchor holds a box of exactly that clear room, and the frame reaches past it.
+        let insets = window.insets();
+        let safe = insets.safe_area;
+        let clear_bottom = safe.bottom.max(insets.ime.bottom);
         let frame = div()
-            .relative()
+            .absolute()
+            .left(Pixels::ZERO - safe.left)
+            .top(Pixels::ZERO - safe.top)
             .w(viewport.width)
             .h(viewport.height)
             .child(match closing {
@@ -759,7 +766,16 @@ impl Render for CoverViewer {
             // The fullscreen player would open under the viewer, so its key does nothing here.
             .on_action(|_: &ToggleFullscreen, _, cx| cx.stop_propagation())
             .child(
-                deferred(anchored().position(Point::default()).child(frame)).with_priority(LAYER),
+                deferred(
+                    anchored().position(point(safe.left, safe.top)).child(
+                        div()
+                            .relative()
+                            .w((viewport.width - safe.left - safe.right).max(Pixels::ZERO))
+                            .h((viewport.height - safe.top - clear_bottom).max(Pixels::ZERO))
+                            .child(frame),
+                    ),
+                )
+                .with_priority(LAYER),
             )
             .into_any_element()
     }
