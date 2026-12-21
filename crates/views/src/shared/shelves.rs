@@ -11,7 +11,8 @@ use music::{GenreItem, GenreSection, SectionLink};
 use router::{Destination, Link as _};
 use state::Playback;
 use ui::{
-    ActiveTheme as _, Button, Card, Deck, Hold, Label, Mode, RailScroll, Skeleton, Text, snapped,
+    ActiveTheme as _, Button, Card, Deck, Hold, Label, Mode, RailScroll, Skeleton, Tails as _,
+    Text, snapped,
 };
 
 use crate::shared::album_grid::CardGrid;
@@ -719,7 +720,10 @@ impl RenderOnce for PagedHead {
         let theme = *cx.theme();
         let heading = Label::new(title.clone())
             .title()
-            .heading(part(tag, "heading", place), 2);
+            .heading(part(tag, "heading", place), 2)
+            .min_w_0()
+            .truncate()
+            .tails();
         let heading = match more {
             None => heading.into_any_element(),
             Some(more) => div()
