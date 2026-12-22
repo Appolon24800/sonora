@@ -94,6 +94,11 @@ impl HomeView {
         }
     }
 
+    /// How far down the page is scrolled.
+    pub(crate) fn offset(&self, cx: &App) -> Pixels {
+        self.scrollbar.read(cx).offset()
+    }
+
     /// Tells the feed whether this page is the one on screen, so it lands changes to what is
     /// drawn only while nobody is looking.
     pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {

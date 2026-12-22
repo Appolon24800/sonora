@@ -286,18 +286,16 @@ struct Installed(Entity<Chrome>);
 impl Global for Installed {}
 
 impl Chrome {
-    pub(crate) fn status_page(allowed: bool, cx: &mut App) {
+    /// Publishes the page coming on show: whether it has room for the status icons, whether it
+    /// runs up under them, as Home does, and how far down its main scroller already stands. A page
+    /// left scrolled comes back scrolled, and its icons would flash if it were taken to be at its
+    /// top until it draws.
+    pub(crate) fn status_page(allowed: bool, under: bool, offset: Pixels, cx: &mut App) {
         if ui::touch::touch_layout() {
-            cx.default_global::<Status>().allowed = allowed;
-            Self::status_offset(Pixels::ZERO, cx);
-        }
-    }
-
-    /// Publishes whether the page on show reaches the strip under the status icons, as Home
-    /// does, or starts below it.
-    pub(crate) fn status_under(under: bool, cx: &mut App) {
-        if ui::touch::touch_layout() {
-            cx.default_global::<Status>().under = under;
+            let status = cx.default_global::<Status>();
+            status.allowed = allowed;
+            status.under = under;
+            Self::status_offset(offset, cx);
         }
     }
 

@@ -1176,7 +1176,7 @@ impl Root {
             .update(cx, |view, cx| view.set_visible(home, cx));
         self.follow_settings(&destination, cx);
         if let Destination::Fullscreen = destination {
-            Chrome::status_page(false, cx);
+            Chrome::status_page(false, false, Pixels::ZERO, cx);
             self.view = RootView::Fullscreen;
             self.announce_fullscreen(true, cx);
             self.pending = Some(Focus::Fullscreen);
@@ -1304,7 +1304,12 @@ impl Root {
         {
             toolbar.update(cx, |toolbar, cx| toolbar.rest(cx));
         }
-        Chrome::status_page(toolbar.is_none(), cx);
+        // Only Home runs up under the status icons, so only its scroll can hide them.
+        let offset = match home {
+            true => self.screens.home.read(cx).offset(cx),
+            false => Pixels::ZERO,
+        };
+        Chrome::status_page(toolbar.is_none(), home, offset, cx);
         self.toolbar = toolbar;
 
         self.shells.workspace.update(cx, |workspace, cx| {

@@ -474,8 +474,6 @@ impl Render for Workspace {
         let home =
             self.content.entity_type() == std::any::TypeId::of::<crate::screens::home::HomeView>();
         let bare = touch && tools.is_none() && !home;
-        // A bare page starts below the status icons, so they stay while it scrolls.
-        Chrome::status_under(!bare, cx);
         let tools = tools.filter(|_| {
             let page = self.content.entity_type();
             page != std::any::TypeId::of::<crate::screens::detail::DetailView>()
