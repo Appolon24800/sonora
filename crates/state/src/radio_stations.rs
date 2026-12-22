@@ -329,7 +329,8 @@ impl RadioStations {
                 true => music::stations::write_pls(&stations),
                 false => music::stations::write_list(&stations),
             };
-            std::fs::write(&path, list).with_context(|| format!("cannot write {}", path.display()))
+            host::write_file(&path, list.as_bytes())
+                .with_context(|| format!("cannot write {}", path.display()))
         });
         cx.spawn(async move |_, cx| {
             let outcome = written.await;

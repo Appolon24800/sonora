@@ -4385,6 +4385,7 @@ dependencies = [
  "dirs 7.0.0",
  "engine",
  "fastrand",
+ "host",
  "libc",
  "lofty",
  "log",

@@ -1783,7 +1783,7 @@ fn saved_track(id: &TrackId, cx: &App) -> Option<Track> {
         .cloned()
 }
 
-/// The Copy link item. The link is made while the menu is built, so an item with no link shows
+/// The Copy link item, which opens the system's share sheet where there is one. The link is made while the menu is built, so an item with no link shows
 /// up disabled and says why on hover. A server that makes share links on request, such as
 /// Navidrome with sharing on, makes one on click instead.
 fn copy_link_item(
@@ -1792,15 +1792,21 @@ fn copy_link_item(
     target: Option<Shelved>,
     cx: &App,
 ) -> MenuItem {
-    let item = MenuItem::new(id, t!("menu-copy-link")).icon("icons/link.svg");
+    let share = host::sharer();
+    let label = match share {
+        Some(_) => t!("menu-share-link"),
+        None => t!("menu-copy-link"),
+    };
+    let item = MenuItem::new(id, label).icon("icons/link.svg");
     let on_server = target
         .as_ref()
         .filter(|target| server_shares(target, cx))
         .map(|target| target.id.clone());
     match (share_link(kind, target.as_ref(), cx), on_server) {
-        (Ok(url), _) => {
-            item.on_click(move |_, _, cx| copy_text(url.clone(), "toast-link-copied", cx))
-        }
+        (Ok(url), _) => item.on_click(move |_, _, cx| match share {
+            Some(share) => share(&url),
+            None => copy_text(url.clone(), "toast-link-copied", cx),
+        }),
         (Err(_), Some(target)) => item.on_click(move |_, _, cx| {
             let links = Sonora::global(cx).links.clone();
             links.update(cx, |links, cx| links.share(kind, target.clone(), cx));

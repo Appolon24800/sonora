@@ -14,6 +14,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Open the sidebar from Home, Search and Settings on Android.
 - See the clock and battery at the top of Android pages.
 - Pull past the top to refresh Android music pages.
+- Share a link to a song, album or playlist from its Android menu.
+- Save playlists, radio stations and equalizer profiles as files on Android.
+- Open songs and music links that other Android apps share.
 - Swipe through Android carousels without buttons or scrollbars.
 - Hold an Android text field to copy or paste.
 - On Android, pull the artwork down to close the player.
@@ -54,7 +57,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Keep Android content inside the display's rounded corners.
 - Keep Android controls clear of the camera cutout.
 - Preserve Android gesture navigation and its system gesture area.
-- The Android refresh icon turns as you pull.
+- Pulling to refresh on Android brings down a disk, as in Chrome.
+- The Android mini player is lower and reaches the bottom edge.
 - Android lyrics no longer show the floating return arrow.
 - Long titles wrap in both Android players.
 - The phone player slides open and closed.
@@ -116,7 +120,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Phone Search and Settings keep the clock and battery while scrolling.
 - Long-press a card on a phone to open its menu.
 - Scroll gestures over menus no longer move the page underneath.
-- Android pull-to-refresh follows the finger through a full turn.
+- Pages no longer jump down as the Android player opens.
 - The Android mini-player reaches the bottom edge behind the gesture area.
 - Android no longer covers the first screen with the SurfaceView background.
 - Android ignores abandoned surfaces during startup instead of staying black.

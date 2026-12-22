@@ -115,7 +115,8 @@ impl Links {
         true
     }
 
-    /// Asks the signed-in provider's server for a public link to `id` and copies it. A newer
+    /// Asks the signed-in provider's server for a public link to `id`, then copies it or opens
+    /// the system's share sheet with it. A newer
     /// request replaces one still running, and a failure shows as a toast.
     pub fn share(&mut self, kind: MediaKind, id: String, cx: &mut Context<Self>) {
         let shares = self
@@ -132,10 +133,13 @@ impl Links {
             |this: &mut Self, made, cx| {
                 this.sharing = None;
                 match made {
-                    Ok(url) => {
-                        cx.write_to_clipboard(ClipboardItem::new_string(url));
-                        Toasts::show(Outcome::Done, "toast-link-copied", cx);
-                    }
+                    Ok(url) => match host::sharer() {
+                        Some(share) => share(&url),
+                        None => {
+                            cx.write_to_clipboard(ClipboardItem::new_string(url));
+                            Toasts::show(Outcome::Done, "toast-link-copied", cx);
+                        }
+                    },
                     Err(error) => {
                         log::warn!("links: cannot make a share link: {error:#}");
                         Toasts::show(Outcome::Failed, "toast-share-failed", cx);

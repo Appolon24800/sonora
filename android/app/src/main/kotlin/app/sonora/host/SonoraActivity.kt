@@ -69,14 +69,14 @@ class SonoraActivity : Activity() {
         nativeAppearance(isDark(resources.configuration))
         SurfaceHost.attach(surfaceView)
         // A recreated Activity gets its old intent again, which was already handled.
-        if (savedInstanceState == null) forwardViewIntent(intent)
+        if (savedInstanceState == null) forwardIntent(intent)
     }
 
     /** `singleTask` delivers a link here while the Activity already exists. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        forwardViewIntent(intent)
+        forwardIntent(intent)
     }
 
     override fun onStart() {
@@ -205,11 +205,10 @@ class SonoraActivity : Activity() {
      */
     internal fun systemBack() = nativeBack()
 
-    /** Passes a link or file to the app, unless Recents is only replaying the original launch. */
-    private fun forwardViewIntent(intent: Intent?) {
-        val view = intent?.takeIf { it.action == Intent.ACTION_VIEW } ?: return
-        if (view.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        nativeOpenUrl(view.dataString ?: return)
+    /** Passes a link or song to the app, unless Recents is only replaying the original launch. */
+    private fun forwardIntent(intent: Intent?) {
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        ShareHost.receive(this, intent) { nativeOpenUrl(it) }
     }
 
     /** Draws behind the system bars and the cutout. The UI keeps clear using reported insets. */

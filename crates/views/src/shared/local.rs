@@ -147,7 +147,8 @@ pub(crate) fn save_path(
         .or_else(dirs::document_dir)
         .or_else(dirs::home_dir)
         .unwrap_or_default();
-    let receiver = cx.prompt_for_new_path(&directory, Some(name));
+    let receiver =
+        host::save_file(name).unwrap_or_else(|| cx.prompt_for_new_path(&directory, Some(name)));
     cx.spawn(async move |cx| {
         let path = match receiver.await {
             Ok(Ok(path)) => path,

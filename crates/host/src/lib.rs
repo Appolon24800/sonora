@@ -4,7 +4,7 @@
 use std::fmt;
 use std::fs::File;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -160,6 +160,15 @@ impl std::error::Error for FolderRefusal {}
 /// is a [`FolderRefusal`] when the library cannot read the folder.
 pub type FolderAnswer = oneshot::Sender<anyhow::Result<Option<Vec<PathBuf>>>>;
 
+/// Where a save dialog sends the file the user made, or `None` when they backed out.
+pub type DocumentAnswer = oneshot::Sender<anyhow::Result<Option<PathBuf>>>;
+
+/// Writes the file at an address the system gave.
+type DocumentWriter = fn(&str, &[u8]) -> std::io::Result<()>;
+
+/// How the address of a file starts that only the system can write to.
+const DOCUMENT: &str = "content://";
+
 /// A request from the system's media controls, buttons or audio focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaCommand {
@@ -235,6 +244,12 @@ pub struct Services {
     pub files: Option<Arc<dyn FilesHost>>,
     /// Opens the system's folder picker and returns without waiting for the answer.
     pub folder_picker: Option<fn(FolderAnswer)>,
+    /// Opens the system's save dialog for a file of this name and returns at once.
+    pub document_picker: Option<fn(&str, DocumentAnswer)>,
+    /// Writes a file `document_picker` answered with. It blocks.
+    pub document_writer: Option<DocumentWriter>,
+    /// Offers a link to other apps on the system's share sheet.
+    pub sharer: Option<fn(&str)>,
     pub credentials: Option<Arc<dyn Credentials>>,
 }
 
@@ -299,6 +314,29 @@ pub fn pick_folder() -> Option<oneshot::Receiver<anyhow::Result<Option<Vec<PathB
     let (answer, chosen) = oneshot::channel();
     open(answer);
     Some(chosen)
+}
+
+/// Opens the platform's save dialog for a file named `name`, or returns `None` where GPUI's own
+/// dialog does it. What it answers may only be written with [`write_file`].
+pub fn save_file(name: &str) -> Option<oneshot::Receiver<anyhow::Result<Option<PathBuf>>>> {
+    let open = SERVICES.get()?.document_picker?;
+    let (answer, chosen) = oneshot::channel();
+    open(name, answer);
+    Some(chosen)
+}
+
+/// Writes a file the user chose in a save dialog, whichever dialog it was. It blocks.
+pub fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let writer = SERVICES.get().and_then(|services| services.document_writer);
+    match (writer, path.to_str()) {
+        (Some(write), Some(document)) if document.starts_with(DOCUMENT) => write(document, data),
+        _ => std::fs::write(path, data),
+    }
+}
+
+/// Offers a link to other apps, where the platform has a share sheet. A link is copied elsewhere.
+pub fn sharer() -> Option<fn(&str)> {
+    SERVICES.get()?.sharer
 }
 
 /// The installed secret store, if this platform has one in place of a keychain.

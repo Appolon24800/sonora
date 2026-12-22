@@ -127,7 +127,9 @@ impl EqualizerView {
         let directory = dirs::document_dir()
             .or_else(dirs::home_dir)
             .unwrap_or_default();
-        let receiver = cx.prompt_for_new_path(&directory, Some(&format!("{name}.txt")));
+        let name = format!("{name}.txt");
+        let receiver = host::save_file(&name)
+            .unwrap_or_else(|| cx.prompt_for_new_path(&directory, Some(&name)));
         self.file = Some(cx.spawn(async move |_, cx| {
             let path = match receiver.await {
                 Ok(Ok(path)) => path,
@@ -144,7 +146,7 @@ impl EqualizerView {
             let written = cx
                 .background_spawn({
                     let path = path.clone();
-                    async move { std::fs::write(path, text) }
+                    async move { host::write_file(&path, text.as_bytes()) }
                 })
                 .await;
             cx.update(|cx| match written {

@@ -10,6 +10,7 @@ async-trait.workspace = true
 dirs.workspace = true
 engine.workspace = true
 fastrand.workspace = true
+host.workspace = true
 lofty.workspace = true
 log.workspace = true
 lyrics.workspace = true

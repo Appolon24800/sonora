@@ -3,6 +3,8 @@
 use gpui_mobile::android::jni as gpui_jni;
 use jni::{JValue, errors::Error, jni_sig, jni_str};
 
+use crate::bootstrap::{app_class, with_env};
+
 /// `Intent.FLAG_ACTIVITY_NEW_TASK`: the opener runs with no Activity of its own.
 const NEW_TASK: i32 = 0x10000000;
 /// `Configuration.UI_MODE_TYPE_MASK` and `UI_MODE_TYPE_NORMAL`: the mode of an ordinary phone
@@ -22,6 +24,9 @@ pub(crate) fn install() {
         credentials: Some(crate::keystore::credentials()),
         media: Some(crate::media::host()),
         folder_picker: Some(crate::picker::pick_folder),
+        document_picker: Some(crate::picker::pick_document),
+        document_writer: Some(crate::picker::write_document),
+        sharer: Some(share),
         ..host::Services::default()
     });
 }
@@ -36,6 +41,24 @@ fn form_factor() -> host::FormFactor {
             host::FormFactor::Phone
         }
         _ => host::FormFactor::Unknown,
+    }
+}
+
+/// Puts a link on the system's share sheet. A failure is logged without the link.
+fn share(link: &str) {
+    let shared = with_env(|env| {
+        let class = app_class(env, jni_str!("app.sonora.host.ShareHost"))?;
+        let link = env.new_string(link)?;
+        env.call_static_method(
+            &class,
+            jni_str!("shareLink"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::from(&link)],
+        )?
+        .v()
+    });
+    if let Err(error) = shared {
+        log::warn!("host: cannot open the share sheet: {error}");
     }
 }
 

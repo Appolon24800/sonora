@@ -56,7 +56,7 @@ sonora → views → state → logic → lyrics → music → sound
          state, local → storage
          state → webview
          music → widevine
-         music, state, webview, views → host
+         music, local, state, webview, views → host
          sonora → android_host → gpui-mobile  (Android only)
          all ui-side crates → ui, router, input → ui → gpui
          every ui-side crate → i18n, icons → gpui

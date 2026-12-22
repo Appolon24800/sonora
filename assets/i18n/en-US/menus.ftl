@@ -30,6 +30,7 @@ menu-move-to-folder = Move to folder
 menu-folder-top = No folder
 menu-view-details = View details
 menu-copy-link = Copy link
+menu-share-link = Share link
 menu-select-all = Select all
 menu-remove-from-queue = Remove from queue
 menu-export-playlist = Export playlist…

@@ -14,7 +14,8 @@ import java.io.File
 
 /**
  * Lets the user choose a music folder with the system's picker, then asks for the permission to
- * read it. Everything here runs on the main thread.
+ * read it, and lets them choose where to save a file. Everything here runs on the main thread,
+ * except [writeDocument].
  *
  * The local library reads files by path, so only a folder in internal storage is accepted. A
  * cloud drive has no paths, and those of a memory card are untested.
@@ -22,6 +23,7 @@ import java.io.File
 internal object PickerHost {
     private const val FOLDER_REQUEST = 1
     private const val PERMISSION_REQUEST = 2
+    private const val DOCUMENT_REQUEST = 3
 
     /** The system's provider of storage folders, and how it names those in internal storage. */
     private const val STORAGE = "com.android.externalstorage.documents"
@@ -57,8 +59,44 @@ internal object PickerHost {
         }
     }
 
+    /** Opens the system's save dialog for a new file named `name`. */
+    @JvmStatic
+    fun pickDocument(name: String) {
+        main.post {
+            // The name keeps its ending only when Android knows no other one for the type.
+            val picker = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/octet-stream")
+                .putExtra(Intent.EXTRA_TITLE, name)
+            try {
+                val activity = checkNotNull(ActivityBridge.current?.get()) { "the app has no window" }
+                activity.startActivityForResult(picker, DOCUMENT_REQUEST)
+            } catch (error: Exception) {
+                nativeDocument("failed", error.toString())
+            }
+        }
+    }
+
+    /** Fills the file at `document` and answers what went wrong, or nothing. */
+    @JvmStatic
+    fun writeDocument(document: String, data: ByteArray): String = try {
+        val resolver = checkNotNull(ActivityBridge.current?.get()) { "the app has no window" }
+            .contentResolver
+        val output = checkNotNull(resolver.openOutputStream(Uri.parse(document), "wt")) {
+            "the file cannot be opened"
+        }
+        output.use { it.write(data) }
+        ""
+    } catch (error: Exception) {
+        error.toString()
+    }
+
     /** The picker closed, without `data` when the user backed out. */
     fun onActivityResult(activity: Activity, request: Int, data: Intent?) {
+        if (request == DOCUMENT_REQUEST) {
+            val document = data?.data ?: return nativeDocument("cancelled", "")
+            return nativeDocument("chosen", document.toString())
+        }
         if (request != FOLDER_REQUEST) return
         val folder = data?.data ?: return nativeFolder("cancelled", "")
         val path = path(folder) ?: return nativeFolder("unreachable", "")
@@ -99,4 +137,8 @@ internal object PickerHost {
     /** Answers the request with an outcome, and the chosen path or what went wrong. */
     @JvmStatic
     private external fun nativeFolder(outcome: String, detail: String)
+
+    /** Answers the save dialog with an outcome, and the file's address or what went wrong. */
+    @JvmStatic
+    private external fun nativeDocument(outcome: String, detail: String)
 }
