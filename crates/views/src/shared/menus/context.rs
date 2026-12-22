@@ -14,8 +14,8 @@ use state::{
     Shelf, Sonora,
 };
 use ui::{
-    ActiveTheme as _, ArrowRing, Artwork, Button, Menu, MenuItem, MenuPress, MenuSearch, Pin,
-    PinKind, Scrollbar, SubmenuState, Text,
+    ActiveTheme as _, ArrowRing, Button, Menu, MenuItem, MenuPress, MenuSearch, Pin, PinKind,
+    Scrollbar, SubmenuState,
 };
 
 use crate::shared::confirm::Confirm;
@@ -571,13 +571,9 @@ impl ItemMenu {
         let tiles = track_tiles(tracks, &ids, shelf, imported, pinnable, cx);
 
         sections(
-            item_shell_with_header(
-                "track-context-menu",
-                tiles,
-                (!many).then(|| ContextHeader::track(track)),
-            )
-            .relative()
-            .when(many, |menu| menu.min_w(SELECTION_MENU_WIDTH)),
+            item_shell("track-context-menu", tiles)
+                .relative()
+                .when(many, |menu| menu.min_w(SELECTION_MENU_WIDTH)),
             vec![
                 add_to_playlist
                     .into_iter()
@@ -645,138 +641,10 @@ pub(crate) fn pin_shell(id: &'static str, pin: Option<Pin>, cx: &App) -> Menu {
 /// Starts the menu of one song, album, artist or playlist at the shared width, with `tiles` on
 /// top when there are any.
 fn item_shell(id: &'static str, tiles: Vec<Tile>) -> Menu {
-    item_shell_with_header(id, tiles, None)
-}
-
-/// The compact item identity shown above a touch context menu.
-#[derive(Clone)]
-struct ContextHeader {
-    title: SharedString,
-    /// The line under the title, or `None` to name the kind of item instead.
-    subtitle: Option<SharedString>,
-    /// The Fluent key naming the kind of item, resolved in render.
-    kind: &'static str,
-    cover: Option<SharedString>,
-    circle: bool,
-}
-
-impl ContextHeader {
-    fn track(track: &Track) -> Self {
-        Self {
-            title: track.name.clone().into(),
-            subtitle: (!track.artists.trim().is_empty()).then(|| track.artists.to_string().into()),
-            kind: "kind-song",
-            cover: track.cover.as_deref().map(Into::into),
-            circle: false,
-        }
-    }
-
-    fn album(album: &Album) -> Self {
-        Self {
-            title: album.name.clone().into(),
-            subtitle: (!album.artists.trim().is_empty()).then(|| album.artists.clone().into()),
-            kind: "kind-album",
-            cover: album.cover.clone().map(Into::into),
-            circle: false,
-        }
-    }
-
-    fn artist(artist: &SavedArtist) -> Self {
-        Self {
-            title: artist.name.clone().into(),
-            subtitle: None,
-            kind: "kind-artist",
-            cover: artist.cover.clone().map(Into::into),
-            circle: true,
-        }
-    }
-
-    fn playlist(playlist: &Playlist) -> Self {
-        Self {
-            title: playlist.name.clone().into(),
-            subtitle: (!playlist.owner.trim().is_empty()).then(|| playlist.owner.clone().into()),
-            kind: "kind-playlist",
-            cover: playlist.cover.clone().map(Into::into),
-            circle: false,
-        }
-    }
-}
-
-/// Draws the title and one line of context for an item menu on a touch sheet.
-#[derive(IntoElement)]
-struct ContextHeaderView {
-    header: ContextHeader,
-}
-
-impl RenderOnce for ContextHeaderView {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = *cx.theme();
-        let ContextHeader {
-            title,
-            subtitle,
-            kind,
-            cover,
-            circle,
-        } = self.header;
-        let subtitle = subtitle.unwrap_or_else(|| i18n::lookup(kind, None));
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .w_full()
-            .min_w_0()
-            .px_3()
-            .py_2()
-            .child(
-                Artwork::new(cover)
-                    .size(theme.metrics.thumb)
-                    .when(circle, Artwork::circle)
-                    .flex_none(),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_1()
-                    .min_w_0()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(theme.text(Text::Label))
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(theme.text(Text::Small))
-                            .text_color(theme.muted_foreground)
-                            .child(subtitle),
-                    ),
-            )
-    }
-}
-
-/// Starts a menu with its action tiles and, on touch layouts, an item identity header.
-fn item_shell_with_header(
-    id: &'static str,
-    tiles: Vec<Tile>,
-    header: Option<ContextHeader>,
-) -> Menu {
     let menu = Menu::new(id).min_w(ITEM_MENU_WIDTH);
-    match (ui::touch::touch_layout(), header) {
-        (true, Some(header)) => menu.header_with_press(move |press| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(ContextHeaderView { header })
-                .when(!tiles.is_empty(), |this| this.child(Tiles(tiles, press)))
-        }),
-        _ => match tiles.is_empty() {
-            true => menu,
-            false => menu.header_with_press(move |press| Tiles(tiles, press)),
-        },
+    match tiles.is_empty() {
+        true => menu,
+        false => menu.header_with_press(move |press| Tiles(tiles, press)),
     }
 }
 
@@ -1247,11 +1115,7 @@ pub(crate) fn album_menu(
     );
 
     sections(
-        item_shell_with_header(
-            "album-context-menu",
-            album_tiles(&album, cx),
-            Some(ContextHeader::album(&album)),
-        ),
+        item_shell("album-context-menu", album_tiles(&album, cx)),
         vec![
             vec![play_item(
                 "play-album",
@@ -1328,11 +1192,7 @@ pub(crate) fn artist_menu(
     };
 
     sections(
-        item_shell_with_header(
-            "artist-context-menu",
-            artist_tiles(&artist, cx),
-            Some(ContextHeader::artist(&artist)),
-        ),
+        item_shell("artist-context-menu", artist_tiles(&artist, cx)),
         vec![
             open,
             vec![play_item(
@@ -1413,7 +1273,6 @@ fn playlist_menu(
     let public = playlist.public;
     let imported = playlist.id.is_local();
     let tiles = playlist_tiles(&playlist, cx);
-    let context_header = ContextHeader::playlist(&playlist);
     let filing = Sonora::global(cx)
         .library
         .read(cx)
@@ -1505,7 +1364,7 @@ fn playlist_menu(
     };
 
     sections(
-        item_shell_with_header("playlist-context-menu", tiles, Some(context_header)),
+        item_shell("playlist-context-menu", tiles),
         vec![
             vec![play_item(
                 "play-playlist",

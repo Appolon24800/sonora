@@ -1,14 +1,14 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
     AbsoluteLength, Anchor, AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, DefiniteLength,
-    Div, ElementId, Entity, FocusHandle, Focusable as _, GestureTuning, Global, HitboxBehavior,
-    Interactivity, Length, MouseButton, MouseClickEvent, MouseDownEvent, MouseUpEvent, Pixels,
-    Point, ScrollEvent, SharedString, Size, Stateful, StyleRefinement, TouchDragEvent, TouchPhase,
-    Window, anchored, canvas, deferred, div, phi, point, px, svg,
+    Div, ElementId, Entity, FocusHandle, Focusable as _, Global, Interactivity, Length,
+    MouseButton, MouseClickEvent, MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollEvent,
+    SharedString, Size, Stateful, StyleRefinement, Window, anchored, deferred, div, phi, point, px,
+    svg,
 };
 
 use crate::Artwork;
@@ -18,9 +18,7 @@ use crate::input::{FocusAfterFrame as _, FocusFallback, Input};
 use crate::label::Tails as _;
 use crate::linger::Linger;
 use crate::metrics::snapped;
-use crate::motion::{
-    FLICK, Glow, PRESS_SCALE, Pressing as _, Rising as _, Springs, Sprung, Trail, glow_fill,
-};
+use crate::motion::{Glow, PRESS_SCALE, Pressing as _, Rising as _, glow_fill};
 use crate::scrollbar::Scrollbar;
 use crate::scroller::MiddleScrolling as _;
 use crate::separator::Separator;
@@ -48,10 +46,6 @@ const NEAR: usize = Near::InnerBar as usize + 1;
 /// Paints a menu over a `Dropdown` panel, so a context menu opened from a field or from a row in
 /// the panel is never drawn under it.
 const PRIORITY: usize = 2;
-/// How much of the room a slow pull on a phone menu must cross before letting go closes it.
-const SHEET_REACH: f32 = 0.12;
-/// A flick must travel at least twice as far as a tap can stray.
-const SHEET_FLICK_SLOP: f32 = 2.;
 
 type Close = Rc<dyn Fn(&(), &mut Window, &mut App) + 'static>;
 type Action = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -430,31 +424,10 @@ struct Submenu {
     state: SubmenuState,
 }
 
-/// Where a phone menu's sheet stands: the spring that slides it up and back, and the pull on its
-/// grab strip while a finger holds it.
-struct TouchSheet {
-    position: Sprung,
-    target: f32,
-    trail: Trail,
-    /// Where the pull went down, while it lasts.
-    pull: Option<Point<Pixels>>,
-}
-
 /// The item a phone menu's shown submenu opened from, named on the back row that returns to it.
 struct TouchParent {
     label: SharedString,
     state: SubmenuState,
-}
-
-impl TouchSheet {
-    fn new(height: Pixels) -> Self {
-        Self {
-            position: Sprung::at(height.as_f32()),
-            target: 0.,
-            trail: Trail::default(),
-            pull: None,
-        }
-    }
 }
 
 pub struct MenuItem {
@@ -647,7 +620,6 @@ impl MenuPress {
 #[derive(IntoElement)]
 pub struct Menu {
     base: Stateful<Div>,
-    id: ElementId,
     items: Vec<MenuItem>,
     /// What a screen reader calls the menu, read as focus enters it.
     name: Option<SharedString>,
@@ -668,17 +640,15 @@ pub struct Menu {
     beside: Option<Pixels>,
     /// On a phone, the item this submenu replaced its parent menu from.
     touch_parent: Option<TouchParent>,
-    /// On a phone, closes every submenu of the sheet, so it opens on its first list next time.
+    /// On a phone, closes every open submenu, so the menu opens on its first list next time.
     touch_reset: Option<Rc<dyn Fn()>>,
 }
 
 impl Menu {
     #[track_caller]
     pub fn new(id: impl Into<ElementId>) -> Self {
-        let id = id.into();
         Self {
-            base: div().id(id.clone()),
-            id,
+            base: div().id(id),
             items: Vec::new(),
             name: None,
             dismiss: None,
@@ -863,7 +833,6 @@ impl RenderOnce for Menu {
         };
         let Self {
             mut base,
-            id,
             items,
             name,
             dismiss,
@@ -1015,11 +984,7 @@ impl RenderOnce for Menu {
             }
 
             if separator {
-                return Separator::horizontal()
-                    .self_stretch()
-                    .mx_2()
-                    .my_1()
-                    .into_any_element();
+                return Separator::horizontal().mx_2().my_1().into_any_element();
             }
             let action = action.clone();
             let press_action = action.clone().filter(|_| !stays);
@@ -1330,34 +1295,7 @@ impl RenderOnce for Menu {
             None => body,
         };
         let shielded = should_defer && !nested;
-        let touch_sheet = touch && shielded;
-        let chrome = match touch {
-            true => Pixels::ZERO,
-            false => snapped(theme.metrics.title_bar, window),
-        };
-        let viewport = window.viewport_size();
-        // the room anchored elements keep to, clear of the system bars and the keyboard
-        let insets = window.insets();
-        let clear_top = insets.safe_area.top;
-        let clear_bottom = insets.safe_area.bottom.max(insets.ime.bottom);
-        let sheet_height = (viewport.height - clear_top - clear_bottom).max(Pixels::ZERO);
-        let sheet_width = viewport.width.min(theme.metrics.page);
-        let sheet = touch_sheet.then(|| {
-            window.use_keyed_state((id.clone(), "touch-sheet"), cx, |window, _| {
-                TouchSheet::new(window.viewport_size().height)
-            })
-        });
-        let sheet_offset = sheet.as_ref().map_or(Pixels::ZERO, |sheet| {
-            sheet.update(cx, |state, cx| {
-                Pixels::from(state.position.follow(
-                    state.target,
-                    Springs::RESPONSIVE,
-                    0.5,
-                    window,
-                    cx,
-                ))
-            })
-        });
+        let chrome = snapped(theme.metrics.title_bar, window);
         let mut overrides = overrides;
         let width = overrides.size.width.take();
         let floor = overrides.min_size.width.take();
@@ -1407,29 +1345,6 @@ impl RenderOnce for Menu {
                 });
         let frosting = blurring(cx);
         let fill = popover_fill(cx);
-        let panel_body = match sheet {
-            Some(sheet) => div()
-                .flex()
-                .flex_col()
-                .min_h_0()
-                .w_full()
-                .child(grab_strip(sheet, sheet_height, dismiss.clone(), cx))
-                .child(
-                    div()
-                        .id("menu-touch-scroll")
-                        // a column, so the list takes the sheet's width rather than its rows'
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .overflow_hidden()
-                        .when(!scrolls, |this| this.overflow_y_scroll())
-                        .child(body),
-                )
-                .into_any_element(),
-            None => body,
-        };
         let panel_looks = div()
             .on_children_prepainted({
                 let guard = hover_guard.clone();
@@ -1456,7 +1371,6 @@ impl RenderOnce for Menu {
             // rows than everywhere else
             .text_size(theme.text(crate::Text::Body))
             .line_height(phi())
-            .relative()
             .p_1()
             .rounded(theme.radius)
             .border_1()
@@ -1467,23 +1381,9 @@ impl RenderOnce for Menu {
             .text_color(theme.popover_foreground)
             .key_context(MENU_CONTEXT)
             .when_some(keys, |this, keys| keys.bind(this))
-            .when_some(width.filter(|_| !touch_sheet), |this, width| this.w(width))
-            .when_some(floor.filter(|_| !touch_sheet), |this, floor| {
-                this.min_w(floor)
-            })
+            .when_some(width, |this, width| this.w(width))
+            .when_some(floor, |this, floor| this.min_w(floor))
             .when_some(ceiling, |this, ceiling| this.max_h(ceiling))
-            .when(touch_sheet, |this| {
-                this.w(sheet_width)
-                    .max_w_full()
-                    .max_h(sheet_height)
-                    .bottom(Pixels::ZERO - sheet_offset)
-                    .mb(Pixels::ZERO - clear_bottom)
-                    .pb(clear_bottom + theme.metrics.pad / 2.)
-                    .rounded_tl(theme.radius)
-                    .rounded_tr(theme.radius)
-                    .rounded_bl(Pixels::ZERO)
-                    .rounded_br(Pixels::ZERO)
-            })
             .when_some(hover_guard, |this, guard| {
                 this.on_hover(move |hovered, window, cx| {
                     guard.reach(&outer, Near::Panel, *hovered, window.window_handle(), cx)
@@ -1493,7 +1393,7 @@ impl RenderOnce for Menu {
             // A press on the panel leaves the keyboard in the field it was in, so a context menu
             // opened from a row in a field's dropdown does not put the dropdown away.
             .capture_any_mouse_down(|_, window, cx| crate::input::keep_focus(window, cx))
-            .child(panel_body);
+            .child(body);
         if let Some(dismiss) = dismiss.clone().filter(|_| shielded) {
             arm(dismiss, cx);
         }
@@ -1521,22 +1421,8 @@ impl RenderOnce for Menu {
                 .child(rising),
         )
         .turn(turn);
-        let surface = match (should_defer, touch_sheet) {
-            // sized to exactly the room anchored keeps to, so it is not moved, while the sheet
-            // reaches past its bottom under the gesture bar
-            (true, true) => anchored()
-                .position(point(Pixels::ZERO, clear_top))
-                .child(
-                    div()
-                        .w(viewport.width)
-                        .h(sheet_height)
-                        .flex()
-                        .items_end()
-                        .justify_center()
-                        .child(frosted),
-                )
-                .into_any_element(),
-            (true, false) => {
+        let surface = match should_defer {
+            true => {
                 let anchored = anchored().anchor(corner);
                 match perch {
                     Some((position, Some(offset))) => anchored.position(position).offset(offset),
@@ -1550,7 +1436,7 @@ impl RenderOnce for Menu {
                 .child(frosted)
                 .into_any_element()
             }
-            (false, _) => frosted.into_any_element(),
+            false => frosted.into_any_element(),
         };
 
         let mut menu = base
@@ -1574,30 +1460,14 @@ impl RenderOnce for Menu {
                 })
             })
             .when(shielded, |this| {
-                this.child(match touch_sheet {
-                    // the dim reaches under the system bars, past the room anchored keeps to
-                    true => anchored().position(point(Pixels::ZERO, clear_top)).child(
-                        div()
-                            .relative()
-                            .w(viewport.width)
-                            .h(sheet_height)
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .right_0()
-                                    .top(Pixels::ZERO - clear_top)
-                                    .bottom(Pixels::ZERO - clear_bottom)
-                                    .bg(theme.overlay),
-                            )
-                            .child(Shield::new("menu-shield").size_full()),
-                    ),
-                    false => anchored().position(point(Pixels::ZERO, chrome)).child(
+                let viewport = window.viewport_size();
+                this.child(
+                    anchored().position(point(Pixels::ZERO, chrome)).child(
                         Shield::new("menu-shield")
                             .w(viewport.width)
                             .h(viewport.height - chrome),
                     ),
-                })
+                )
             })
             .child(surface);
 
@@ -1666,11 +1536,6 @@ fn touch_menu(mut menu: Menu) -> Menu {
         menu.items.insert(0, back);
         menu.touch_parent = Some(parent);
     }
-    // The sheet gives every touch menu the window's width. Keep a submenu's rows and separators
-    // in that width instead of its desktop content width.
-    if menu.deferred {
-        menu.base = menu.base.w_full();
-    }
     menu.touch_reset = Some(reset);
     menu
 }
@@ -1718,96 +1583,6 @@ fn flips(menu: Bounds<Pixels>, width: Pixels, viewport_width: Pixels) -> bool {
         (false, true) => true,
         (false, false) => left > right,
     }
-}
-
-/// The handle along a phone menu's top edge. Pulling it down drags the sheet along, and letting
-/// go far enough down or with a downward flick closes the menu; otherwise the sheet springs back.
-fn grab_strip(
-    sheet: Entity<TouchSheet>,
-    room: Pixels,
-    dismiss: Option<Close>,
-    cx: &App,
-) -> impl IntoElement {
-    let theme = cx.theme();
-    div()
-        .relative()
-        .w_full()
-        .flex()
-        .justify_center()
-        .py(theme.metrics.pad)
-        .child(
-            div()
-                .w(theme.metrics.control_small)
-                .h(theme.metrics.pad / 2.)
-                .rounded_full()
-                .bg(theme.muted_foreground),
-        )
-        .child(
-            canvas(
-                |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-                move |_, hitbox, window, _| {
-                    let sheet = sheet.clone();
-                    let dismiss = dismiss.clone();
-                    window.on_mouse_event(move |event: &TouchDragEvent, phase, window, cx| {
-                        if !phase.bubble()
-                            || (event.phase == TouchPhase::Started
-                                && !hitbox.is_hovered_at(event.start_position, window))
-                        {
-                            return;
-                        }
-                        let now = Instant::now();
-                        let slop = GestureTuning::default().touch_slop;
-                        let mut close = false;
-                        let held = sheet.update(cx, |state, cx| {
-                            if event.phase == TouchPhase::Started {
-                                state.pull = Some(event.start_position);
-                                state.trail = Trail::default();
-                                state.trail.push(now, 0.);
-                            }
-                            if state.pull != Some(event.start_position) {
-                                return false;
-                            }
-                            let travel = f32::from(event.position.y - event.start_position.y);
-                            let travel = travel.max(0.);
-                            match event.phase {
-                                TouchPhase::Started => {}
-                                TouchPhase::Moved => {
-                                    state.trail.push(now, travel);
-                                    state.target = travel;
-                                    state.position.jump(travel);
-                                }
-                                TouchPhase::Ended | TouchPhase::Cancelled => {
-                                    state.trail.push(now, travel);
-                                    let speed = state.trail.speed(now);
-                                    let flick = speed >= FLICK
-                                        && travel >= f32::from(slop) * SHEET_FLICK_SLOP;
-                                    close = event.phase == TouchPhase::Ended
-                                        && (flick || travel >= f32::from(room) * SHEET_REACH);
-                                    state.pull = None;
-                                    if !close {
-                                        state.target = 0.;
-                                        state.position.fling(speed, 0., Springs::RESPONSIVE);
-                                    }
-                                }
-                            }
-                            cx.notify();
-                            true
-                        });
-                        if !held {
-                            return;
-                        }
-                        window.prevent_default();
-                        cx.stop_propagation();
-                        window.refresh();
-                        if close && let Some(dismiss) = dismiss.as_ref() {
-                            dismiss(&(), window, cx);
-                        }
-                    });
-                },
-            )
-            .absolute()
-            .inset_0(),
-        )
 }
 
 /// The states of every submenu reachable from `items`, nested ones included, so a click in any

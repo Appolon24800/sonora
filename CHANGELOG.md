@@ -45,13 +45,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Phone search suggestions fill the page while the keyboard is up.
 - The phone Search field fills its row, without a Search button.
 - The Android keyboard shows a Search key in Search.
-- Touch menus use full-size rows and identify the selected item.
+- Touch menus use full-size rows.
 - Phone Settings name every streaming service row in full.
 - The phone drawer marks the active account with a check.
-- Menus on phones open as a sheet from the bottom edge.
+- Menus on phones open submenus with a tap.
 - Keep Android content inside the display's rounded corners.
 - Keep Android controls clear of the camera cutout.
 - Preserve Android gesture navigation and its system gesture area.
@@ -114,7 +113,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Close the phone drawer when its current page is selected.
 - Open phone Settings at the top after leaving and returning.
 - Keep phone Settings tabs still while category names change.
-- Make phone submenu separators span the sheet.
 - Phone Search and Settings keep the clock and battery while scrolling.
 - Long-press a card on a phone to open its menu.
 - Scroll gestures over menus no longer move the page underneath.
@@ -146,7 +144,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Android lists scroll immediately after you close the sidebar.
 - Swiping through albums on Android no longer opens the sidebar.
 - The Android player's controls have even side margins.
-- The phone queue has a title and finger-sized controls.
+- The phone queue has finger-sized controls.
 - The last queued songs scroll clear of the phone player's tabs.
 - Long titles no longer move the phone player's controls.
 - Wrapped phone titles no longer cut off the bottom of letters.

@@ -810,10 +810,8 @@ impl Render for QueuePanel {
                 }),
             )
             .child(
-                // On a touch layout the fullscreen queue keeps its title too, since a phone shows
-                // it over the whole page.
                 PanelHeader::new("queue-title")
-                    .titled(self.panel.titled || ui::touch::touch_layout())
+                    .titled(self.panel.titled)
                     .when_some(controls, PanelHeader::controls),
             )
             .child(
