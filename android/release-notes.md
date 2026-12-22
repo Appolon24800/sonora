@@ -1,7 +1,7 @@
-Sonora 0.53.0, Android build 18. This stable ARM64 release makes the player run at the full speed of the screen.
+Sonora 0.53.0, Android build 19. This stable ARM64 release goes back to Sonora's own menus.
 
-- The player shows about 120 images a second on a Galaxy S21, on the artwork and on the lyrics. Build 17 showed about 63 and 94.
-- Animations follow the refresh rate of the display, and the app asks Android for the fastest one.
-- Playback wakes the processor less often, also with the screen off.
+- Menus open beside your finger, as in Sonora, instead of a sheet from the bottom. Submenus still open with a tap.
+- Search suggestions open under the search field again.
+- The queue in the player no longer has its own title.
 
-The picture is unchanged. Bluetooth audio and battery life were not measured.
+The faster player of build 18 is included.
