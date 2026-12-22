@@ -1,4 +1,4 @@
-Sonora 0.53.0, Android build 21. This stable ARM64 release keeps the buttons at the top in place.
+Sonora 0.53.0, Android build 22. This stable ARM64 release stops the status bar from flashing.
 
-- The buttons at the top of a page no longer jump after you switch pages.
-- Playlists shows its buttons at the same height as Songs, Albums and Artists.
+- The clock and battery no longer appear for a moment when you close the player over a scrolled Home page.
+- Buttons at the top of a page keep their place when you switch pages, as in build 21.
