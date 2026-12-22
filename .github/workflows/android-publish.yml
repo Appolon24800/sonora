@@ -1,0 +1,128 @@
+name: Android publish
+
+# Publishes a signed ARM64 release when versionCode rises on the android branch.
+# Notes come from android/release-notes.md.
+on:
+  push:
+    branches: [android]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-publish
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+      fresh: ${{ steps.version.outputs.fresh }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' android/app/build.gradle.kts)
+          name=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' android/app/build.gradle.kts)
+          test -n "$code" && test -n "$name"
+          tag="android-$name-$code"
+          fresh=true
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then fresh=false; fi
+          printf '%s\n' "tag=$tag" "name=$name" "code=$code" "fresh=$fresh" | tee -a "$GITHUB_OUTPUT"
+
+  test:
+    needs: version
+    if: needs.version.outputs.fresh == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config cmake libasound2-dev libfontconfig1-dev \
+            libfreetype-dev libx11-dev libxcb1-dev libxcursor-dev libxi-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libdbus-1-dev
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - name: Test workspace
+        run: >-
+          cargo test --workspace --locked --no-fail-fast
+          --config 'profile.dev.debug=0'
+          --config 'profile.dev.package.ui.opt-level=0'
+          --config 'profile.dev.package.views.opt-level=0'
+          --config 'profile.dev.package.engine.opt-level=0'
+          --config 'profile.dev.package.sound.opt-level=0'
+
+  apk:
+    needs: version
+    if: needs.version.outputs.fresh == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Android toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+          ndk=$(sed -n 's/^sonoraNdkVersion=//p' android/gradle.properties)
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "platforms;android-36" "cmake;3.22.1" "build-tools;34.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          key: android-arm64
+          cache-on-failure: true
+      - name: Build unsigned ARM64 release
+        run: python3 scripts/android.py build --release --target aarch64-linux-android
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sonora-arm64-unsigned
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [version, test, apk]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: sonora-arm64-unsigned
+      - name: Sign and check the APK
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CERTIFICATE: 7b615da852ced74fe31c41e80ff04c66f878ded3ad739842878046dd62d99087
+          APK: sonora-android-arm64-${{ needs.version.outputs.name }}-${{ needs.version.outputs.code }}.apk
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0" > /dev/null
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          key="$RUNNER_TEMP/key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          "$tools/zipalign" -P 16 4 app-release-unsigned.apk aligned.apk
+          "$tools/apksigner" sign --ks "$key" --ks-pass env:PASSWORD --key-pass env:PASSWORD --out "$APK" aligned.apk
+          "$tools/apksigner" verify --print-certs "$APK" | grep -q "SHA-256 digest: $CERTIFICATE"
+          "$tools/zipalign" -c -P 16 4 "$APK"
+          sha256sum "$APK" | tee "$APK.sha256"
+          { cat android/release-notes.md; printf '\nSHA-256\n\n```text\n%s\n```\n' "$(cut -d' ' -f1 "$APK.sha256")"; } > notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          TITLE: Sonora ${{ needs.version.outputs.name }} for Android, build ${{ needs.version.outputs.code }}
+        run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --latest --title "$TITLE" --notes-file notes.md \
+            sonora-android-arm64-*.apk sonora-android-arm64-*.apk.sha256
