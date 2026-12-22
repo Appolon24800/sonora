@@ -1,16 +1,15 @@
-use std::f32::consts::TAU;
-
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Axis, Context, Div, ElementId, Entity, HitboxBehavior, Interactivity,
-    MouseButton, MouseMoveEvent, Pixels, ScrollEvent, ScrollHandle, ScrollSource, StyleRefinement,
-    TouchPhase, Transformation, Window, canvas, div, px, radians, svg,
+    AnyElement, App, Axis, Div, ElementId, Entity, HitboxBehavior, Interactivity, MouseButton,
+    MouseMoveEvent, Pixels, ScrollEvent, ScrollHandle, ScrollSource, StyleRefinement, Window,
+    canvas, div, px,
 };
 
 use crate::button::Button;
 use crate::glass::{Glass as _, blurring};
 use crate::glide::mark_scrolling;
 use crate::hold::{Hold, held};
+use crate::pull_refresh::{PullRefresh, RefreshBusy};
 use crate::scrollbar::{MiddleScroll, Scrollbar};
 use crate::theme::ActiveTheme as _;
 use crate::veil::effects;
@@ -20,173 +19,7 @@ const REACH: f32 = 3.;
 /// How far a perched control floats off the bottom of its region.
 const PERCH: Pixels = px(12.);
 
-/// Drag distance for one revolution, measured in multiples of the refresh threshold.
-/// Chrome and Vanadium complete the pull indicator's turn as the release threshold arrives.
-const THRESHOLDS_PER_TURN: f32 = 1.;
-
-type RefreshBusy = Box<dyn Fn(&App) -> bool>;
 type TopSwipeAction = Box<dyn Fn(&mut Window, &mut App) -> Option<RefreshBusy>>;
-
-/// Keep the rotation in its own view so each frame only redraws the icon.
-#[derive(Default)]
-struct PullRefresh {
-    swipe: TopSwipe,
-    busy: Option<RefreshBusy>,
-    spin: crate::Spin,
-    /// Start the loading animation at the last angle drawn under the finger.
-    pull_turn: f32,
-}
-
-impl Render for PullRefresh {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.busy.as_ref().is_some_and(|busy| !busy(cx)) {
-            self.busy = None;
-        }
-        let theme = *cx.theme();
-        let metrics = theme.metrics;
-        let distance = match self.busy {
-            Some(_) => metrics.touch_target,
-            None => self.swipe.distance(),
-        };
-        let (opacity, turn) = match self.busy {
-            Some(_) => {
-                self.spin.start();
-                (1., self.pull_turn + self.spin.turn(window, cx))
-            }
-            None => {
-                self.spin = crate::Spin::default();
-                let pull = self.swipe.progress(metrics.touch_target);
-                self.pull_turn = match crate::motion::animates(cx) {
-                    true => pull / THRESHOLDS_PER_TURN,
-                    false => 0.,
-                };
-                (pull.min(1.), self.pull_turn)
-            }
-        };
-        div()
-            .absolute()
-            .top(
-                window.insets().effective().top
-                    + metrics.inset
-                    + metrics.pad / 2.
-                    + self.swipe.reveal(distance, metrics.touch_target),
-            )
-            .w_full()
-            .flex()
-            .justify_center()
-            .when(opacity > 0., |layer| {
-                layer.child(
-                    div()
-                        .id("pull-refresh")
-                        .role(gpui::accesskit::Role::Status)
-                        .aria_label(i18n::t!("app-refresh"))
-                        .opacity(opacity)
-                        .child(
-                            svg()
-                                .path(icons::path("icons/refresh-cw.svg"))
-                                .size(theme.text(crate::Text::Large))
-                                .text_color(theme.foreground)
-                                .with_transformation(Transformation::rotate(radians(turn * TAU))),
-                        ),
-                )
-            })
-    }
-}
-
-/// A touch held at the top of a scroller, including any momentum after release.
-#[derive(Clone, Copy, Default)]
-enum TopSwipe {
-    #[default]
-    Idle,
-    /// Wait for a direction when the finger stops a fling, or for the top of the list.
-    Tracking,
-    Pull {
-        distance: Pixels,
-        direction: f32,
-    },
-    Released,
-}
-
-impl TopSwipe {
-    /// One triggers a refresh. Keep counting beyond it so rotation follows the finger.
-    fn progress(self, threshold: Pixels) -> f32 {
-        match self {
-            Self::Pull { distance, .. } => (distance / threshold).max(0.),
-            Self::Idle | Self::Tracking | Self::Released => 0.,
-        }
-    }
-
-    /// The unscaled distance of the active pull.
-    fn distance(self) -> Pixels {
-        match self {
-            Self::Pull { distance, .. } => distance.max(Pixels::ZERO),
-            Self::Idle | Self::Tracking | Self::Released => Pixels::ZERO,
-        }
-    }
-
-    /// Moves with the finger until the trigger, then uses the resistance of a browser refresh
-    /// control so the icon settles instead of leaving the top of the page.
-    fn reveal(self, distance: Pixels, threshold: Pixels) -> Pixels {
-        let distance = f32::from(distance.max(Pixels::ZERO));
-        let threshold = f32::from(threshold).max(1.);
-        px(distance.min(threshold) + (distance - threshold).max(0.) * 0.35)
-    }
-
-    /// Count only movement past the top. A fling after release cannot start a second pull.
-    fn step(
-        &mut self,
-        phase: TouchPhase,
-        delta: gpui::Point<Pixels>,
-        offset: Pixels,
-        gutter: bool,
-        threshold: Pixels,
-    ) -> (bool, bool) {
-        if phase == TouchPhase::Started {
-            *self = Self::Tracking;
-        }
-        if phase == TouchPhase::Cancelled {
-            *self = Self::Idle;
-            return (false, false);
-        }
-        if matches!(self, Self::Tracking) {
-            if delta.x.abs() > delta.y.abs()
-                || (delta.y < Pixels::ZERO && (!gutter || offset > Pixels::ZERO))
-            {
-                *self = Self::Idle;
-            } else if delta.y != Pixels::ZERO && delta.y.abs() >= offset {
-                *self = Self::Pull {
-                    distance: -offset,
-                    direction: f32::from(delta.y).signum(),
-                };
-            }
-        }
-        let ended = phase == TouchPhase::Ended;
-        match self {
-            Self::Pull {
-                distance,
-                direction,
-            } => {
-                *distance += delta.y * *direction;
-                let fire = ended && *distance >= threshold;
-                if ended {
-                    *self = Self::Released;
-                } else if *distance < Pixels::ZERO {
-                    *self = Self::Idle;
-                    return (false, false);
-                }
-                // Let the step that crosses the top finish scrolling the list.
-                (offset <= Pixels::ZERO, fire)
-            }
-            Self::Released => (true, false),
-            Self::Idle | Self::Tracking => {
-                if ended {
-                    *self = Self::Idle;
-                }
-                (false, false)
-            }
-        }
-    }
-}
 
 #[derive(IntoElement)]
 pub struct Scroller {
@@ -304,7 +137,8 @@ impl Scroller {
         self
     }
 
-    /// Runs an action after a pull down at the top or a swipe up from the top gutter.
+    /// Runs an action after a pull down at the top or a swipe up from the top gutter. The shell
+    /// draws the [`PullRefresh`] disk that goes with it.
     /// Return a predicate that stays true while the refreshed page is loading.
     pub fn on_top_swipe(
         mut self,
@@ -439,20 +273,8 @@ impl RenderOnce for Scroller {
         });
         let scroll = bar.read(cx).scroll().clone();
         let swipe = top_swipe.map(|action| {
-            let state = window
-                .use_keyed_state((id.clone(), "top-swipe"), cx, |_, _| PullRefresh::default());
-            let metrics = cx.theme().metrics;
-            div()
-                .absolute()
-                .inset_0()
-                .child(top_swipe_listener(
-                    scroll.clone(),
-                    state.clone(),
-                    metrics.inset,
-                    metrics.touch_target,
-                    action,
-                ))
-                .child(state)
+            let gutter = cx.theme().metrics.inset;
+            top_swipe_listener(scroll.clone(), PullRefresh::entity(cx), gutter, action)
         });
         // Read from the bar, which follows a self-scrolling `list` as well as a scrolled area.
         // Half a pixel of slack keeps a rounded offset from fading an end.
@@ -558,7 +380,6 @@ fn top_swipe_listener(
     scroll: ScrollHandle,
     state: Entity<PullRefresh>,
     gutter: Pixels,
-    threshold: Pixels,
     action: TopSwipeAction,
 ) -> impl IntoElement {
     canvas(
@@ -573,25 +394,17 @@ fn top_swipe_listener(
                 }
 
                 let (consume, refresh) = state.update(cx, |state, cx| {
-                    let before = state.swipe.progress(threshold);
-                    let step = state.swipe.step(
+                    state.step(
                         event.touch_phase,
                         event.delta.pixel_delta(px(1.)),
                         crate::scrolled(&scroll),
                         event.position.y <= hitbox.bounds.top() + gutter,
-                        threshold,
-                    );
-                    if before != state.swipe.progress(threshold) {
-                        cx.notify();
-                    }
-                    step
+                        cx,
+                    )
                 });
-                if refresh && state.read(cx).busy.is_none() {
+                if refresh {
                     let busy = action(window, cx);
-                    state.update(cx, |state, cx| {
-                        state.busy = busy;
-                        cx.notify();
-                    });
+                    state.update(cx, |state, cx| state.load(busy, cx));
                 }
                 if consume {
                     cx.stop_propagation();
@@ -724,84 +537,4 @@ pub fn return_to(
 /// The key a held region anchors its direct child at `place` by.
 fn child_key(place: usize) -> ElementId {
     ElementId::NamedInteger("scroller-child".into(), place as u64)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use gpui::TouchPhase::{Cancelled, Ended, Moved, Started};
-
-    fn drag(swipe: &mut TopSwipe, phase: TouchPhase, y: f32, offset: f32) -> (bool, bool) {
-        swipe.step(
-            phase,
-            gpui::point(px(0.), px(y)),
-            px(offset),
-            false,
-            crate::metrics::TOUCH_TARGET,
-        )
-    }
-
-    #[test]
-    fn only_the_pull_past_the_top_counts_and_momentum_cannot_refresh_again() {
-        let mut swipe = TopSwipe::Idle;
-        assert_eq!(drag(&mut swipe, Started, 60., 100.), (false, false));
-        assert_eq!(drag(&mut swipe, Moved, 50., 40.), (false, false));
-        assert_eq!(
-            swipe.progress(crate::metrics::TOUCH_TARGET),
-            px(10.) / crate::metrics::TOUCH_TARGET
-        );
-        assert_eq!(drag(&mut swipe, Moved, 50., 0.), (true, false));
-        assert_eq!(drag(&mut swipe, Ended, 0., 0.), (true, true));
-        assert_eq!(swipe.progress(crate::metrics::TOUCH_TARGET), 0.);
-        assert_eq!(drag(&mut swipe, Moved, 100., 0.), (true, false));
-        assert_eq!(drag(&mut swipe, Ended, 0., 0.), (true, false));
-    }
-
-    #[test]
-    fn pulling_past_the_trigger_still_tracks_a_pause_and_reversal() {
-        let mut swipe = TopSwipe::Idle;
-        let threshold = crate::metrics::TOUCH_TARGET;
-        let step = f32::from(threshold);
-        drag(&mut swipe, Started, step, 0.);
-        drag(&mut swipe, Moved, step, 0.);
-        assert_eq!(swipe.progress(threshold), 2.);
-        drag(&mut swipe, Moved, 0., 0.);
-        assert_eq!(swipe.progress(threshold), 2.);
-        drag(&mut swipe, Moved, -step / 2., 0.);
-        assert_eq!(swipe.progress(threshold), 1.5);
-        assert!(drag(&mut swipe, Ended, 0., 0.).1);
-    }
-
-    #[test]
-    fn a_reversed_or_cancelled_pull_does_not_reload() {
-        let mut swipe = TopSwipe::Idle;
-        drag(&mut swipe, Started, 0., 0.);
-        drag(&mut swipe, Moved, 80., 0.);
-        assert!(swipe.progress(crate::metrics::TOUCH_TARGET) > 1.);
-        drag(&mut swipe, Moved, -70., 0.);
-        assert!(!drag(&mut swipe, Ended, 0., 0.).1);
-        drag(&mut swipe, Started, 80., 0.);
-        drag(&mut swipe, Cancelled, 0., 0.);
-        assert_eq!(swipe.progress(crate::metrics::TOUCH_TARGET), 0.);
-        assert_eq!(drag(&mut swipe, Ended, 0., 0.), (false, false));
-    }
-
-    #[test]
-    fn horizontal_swipes_and_ordinary_upward_scrolls_belong_to_the_page() {
-        let mut swipe = TopSwipe::Idle;
-        let horizontal = gpui::point(px(20.), px(0.));
-        assert_eq!(
-            swipe.step(
-                Started,
-                horizontal,
-                px(0.),
-                true,
-                crate::metrics::TOUCH_TARGET
-            ),
-            (false, false)
-        );
-        assert_eq!(drag(&mut swipe, Moved, 80., 0.), (false, false));
-        assert_eq!(drag(&mut swipe, Started, -80., 0.), (false, false));
-        assert_eq!(drag(&mut swipe, Ended, 0., 0.), (false, false));
-    }
 }

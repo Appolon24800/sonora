@@ -295,6 +295,11 @@ pub fn css_ease_out(progress: f32) -> f32 {
     cubic_bezier(progress.clamp(0., 1.), 0., 0., 0.58, 1.)
 }
 
+/// Android's standard easing for something that moves from one place on screen to another.
+pub(crate) fn fast_out_slow_in(progress: f32) -> f32 {
+    cubic_bezier(progress.clamp(0., 1.), 0.4, 0., 0.2, 1.)
+}
+
 pub fn ease_out_expo(progress: f32) -> f32 {
     cubic_bezier(progress.clamp(0., 1.), 0.16, 1., 0.3, 1.)
 }

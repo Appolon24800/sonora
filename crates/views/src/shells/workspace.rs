@@ -10,7 +10,7 @@ use gpui::{Window, deferred, div};
 use input::WORKSPACE_CONTEXT;
 use state::{AppSettings, Playback, Queue, SideTab, Sonora};
 use ui::{
-    Activate, ActiveTheme as _, Deselect, Entrance, Listing, PageDown, PageUp, Remove,
+    Activate, ActiveTheme as _, Deselect, Entrance, Listing, PageDown, PageUp, PullRefresh, Remove,
     SelectAllRows, SelectFirst, SelectLast, SelectNext, SelectPrevious, Sprung, Veiled as _,
     shown_listing,
 };
@@ -522,6 +522,20 @@ impl Render for Workspace {
                 .into_any_element(),
         };
 
+        // The disk a pull brings down draws alone, over a page that may swap its content for a
+        // loading state under it. A page under a tool row or the status icons starts below the
+        // cutout already.
+        let pull = touch.then(|| {
+            let lead = match bare || tools.is_some() {
+                true => Pixels::ZERO,
+                false => sides.top,
+            };
+            let pull = PullRefresh::entity(cx);
+            pull.update(cx, |pull, _| pull.set_lead(lead));
+            pull.cached(StyleRefinement::default().absolute().inset_0())
+                .island()
+        });
+
         // The full height matters only where the root lays the workspace out cached, on its own,
         // and leaves it no flex line to grow in.
         div()
@@ -697,6 +711,7 @@ impl Render for Workspace {
                                                 .opacity(scrim),
                                         )
                                     })
+                                    .when_some(pull, |this, pull| this.child(pull))
                                     // The header comes last, so it paints over the page and
                                     // the scrim, and spans the same width the page does
                                     // beneath an overlaid sidebar.
