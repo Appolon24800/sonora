@@ -47,6 +47,8 @@ const DRIFT_TICKS: u32 = 4;
 const FADE_TICKS: u32 = 2;
 /// How far the glow's strength and colour move toward their targets each frame.
 const EASE: f32 = 0.3;
+/// Time constant matching the original hover fade at 60 Hz.
+const GLOW_TIME: f32 = 0.04673;
 /// How close the glow has to come to its target before it counts as settled.
 const SETTLED: f32 = 0.01;
 /// The pools that light the lattice: indigo, violet and a cool teal, so no provider's brand
@@ -76,6 +78,7 @@ pub struct LoginView {
     glow: f32,
     lamp: Hsla,
     started: Instant,
+    glow_updated: Instant,
     pacing: Option<Task<()>>,
     scrollbar: Entity<Scrollbar>,
 }
@@ -99,6 +102,7 @@ impl LoginView {
             glow: 0.,
             lamp: cx.theme().foreground,
             started: Instant::now(),
+            glow_updated: Instant::now(),
             pacing: None,
             scrollbar: cx.new(|_| Scrollbar::inset()),
         }
@@ -254,9 +258,21 @@ impl LoginView {
             Some(_) => 1.,
             None => 0.,
         };
-        self.glow += (target - self.glow) * EASE;
+        let ease = match ui::touch::touch_layout() {
+            true => {
+                let elapsed = self.glow_updated.elapsed().as_secs_f32();
+                self.glow_updated = Instant::now();
+                1. - (-elapsed / GLOW_TIME).exp()
+            }
+            false => EASE,
+        };
+        self.glow += (target - self.glow) * ease;
         if self.hovered.is_some() {
-            self.lamp = mix(self.lamp, lamp, EASE);
+            self.lamp = mix(self.lamp, lamp, ease);
+        }
+        if ui::touch::touch_layout() {
+            window.request_animation_frame();
+            return;
         }
         let fading = (target - self.glow).abs() > SETTLED;
         if self.pacing.is_some() {

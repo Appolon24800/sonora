@@ -24,7 +24,7 @@ fn cubic_at(a: vec2<f32>, b: vec2<f32>, c: vec2<f32>, d: vec2<f32>, t: f32) -> v
 /// The distance from `p` to the span from `head` to `tail` of the spline whose neighbouring
 /// points are `previous` and `following`, flattened into `PIECES` straight pieces.
 fn span_distance(p: vec2<f32>, previous: vec2<f32>, head: vec2<f32>, tail: vec2<f32>,
-    following: vec2<f32>) -> f32 {
+    following: vec2<f32>, half_width: f32, scale: f32) -> f32 {
     // A span that starts and ends at one point is the missing one past an end of the wave.
     if all(head == tail) {
         return 1e9;
@@ -34,6 +34,14 @@ fn span_distance(p: vec2<f32>, previous: vec2<f32>, head: vec2<f32>, tail: vec2<
     let ends = all(following == tail);
     let first = head + (tail - previous) / 6.0;
     let second = tail - (following - head) / 6.0;
+    // The cubic and all its straight pieces stay inside the control points' bounds.
+    // Leave a full device pixel for the half-pixel antialias fringe and rounding.
+    let low = min(min(head, tail), min(first, second));
+    let high = max(max(head, tail), max(first, second));
+    let outside = max(low - p, p - high);
+    if (max(outside.x, outside.y) - half_width) * scale > 1.0 {
+        return 1e9;
+    }
     var nearest = 1e9;
     var start = head;
     for (var piece = 1u; piece <= PIECES; piece++) {
@@ -66,10 +74,10 @@ fn shade(input: ShaderInput) -> vec4<f32> {
 
     let p = input.position;
     let nearest = min(
-        span_distance(p, p1, p2, p3, p4),
+        span_distance(p, p1, p2, p3, p4, half_width, input.scale_factor),
         min(
-            span_distance(p, p0, p1, p2, p3),
-            span_distance(p, p2, p3, p4, p5),
+            span_distance(p, p0, p1, p2, p3, half_width, input.scale_factor),
+            span_distance(p, p2, p3, p4, p5, half_width, input.scale_factor),
         ),
     );
     let covered = saturate((half_width - nearest) * input.scale_factor + 0.5);

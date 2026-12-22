@@ -602,7 +602,7 @@ impl EqualizerSpectrum {
 /// in, a gain that climbs from below the plot's floor to none, so it rises from the bottom rather
 /// than appearing at once.
 impl Render for EqualizerSpectrum {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rise = match self.levels.is_empty() {
             true => {
                 self.since = None;
@@ -621,7 +621,10 @@ impl Render for EqualizerSpectrum {
         let (floor, ceiling) = SPECTRUM_SCALE;
         let fade = (floor - ceiling) * (1. - rise);
         if !self.levels.is_empty() && (rise < 1. || self.glided(cx) < 1.) {
-            self.redraw(cx);
+            match ui::touch::touch_layout() {
+                true => window.request_animation_frame(),
+                false => self.redraw(cx),
+            }
         }
         let points: Vec<_> = self
             .levels

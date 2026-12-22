@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use gpui::prelude::*;
 use gpui::{
     Animation, AnimationExt as _, App, ElementId, Pixels, SpringState, StyleRefinement, Svg,
-    Transformation, Window, percentage, px, svg,
+    TimedTransformation, Transformation, Window, percentage, px, svg,
 };
 
 use crate::motion::{self, Springs};
@@ -59,6 +59,13 @@ impl RenderOnce for Spinner {
             .text_color(cx.theme().muted_foreground);
         icon.style().refine(&overrides);
         match motion::animates(cx) {
+            true if crate::touch::touch_layout() => icon
+                .with_timed_transformation(TimedTransformation::rotation(
+                    TURN,
+                    Transformation::default(),
+                ))
+                .id(id)
+                .into_any_element(),
             true => icon
                 .with_animation(
                     id,

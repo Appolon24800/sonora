@@ -63,8 +63,7 @@ struct State {
     presence: SpringState,
 }
 
-/// Eases the analyzer levels at most 120 times a second and redraws only when they move.
-/// Its timer keeps the update rate independent of frames that GPUI chooses not to draw.
+/// Eases the levels on display frames on phones and on shared ticks elsewhere.
 #[derive(Clone, Default)]
 pub struct VisualizerDrive {
     state: Rc<RefCell<State>>,
@@ -96,9 +95,15 @@ impl VisualizerDrive {
         state.playing = playing;
         state.seen = Some(Instant::now());
         state.visibility.get_or_insert_with(|| {
+            let weak = Rc::downgrade(&self.state);
             window.observe_window_visibility(move |visibility, _, cx| {
                 if visibility.is_visible() {
                     cx.notify(watch);
+                } else if ui::touch::touch_layout()
+                    && let Some(state) = weak.upgrade()
+                {
+                    // Hidden windows receive no frame in which to release the analyzer.
+                    state.borrow_mut().listening = None;
                 }
             })
         });
@@ -253,10 +258,19 @@ impl VisualizerDrive {
             if let Some(second) = second {
                 cx.notify(second);
             }
-            // Arm the platform frame source as well as dirtying the view.
-            window.on_next_frame(|_, _| {});
+            if !ui::touch::touch_layout() {
+                window.on_next_frame(|_, _| {});
+            }
         }
         let weak = Rc::downgrade(&self.state);
+        if ui::touch::touch_layout() {
+            window.on_next_frame(move |window, cx| {
+                if let Some(state) = weak.upgrade() {
+                    Self { state }.step(watch, window, cx);
+                }
+            });
+            return;
+        }
         let handle = window.window_handle();
         let timer = super::animation::next(1, cx);
         self.state.borrow_mut().pacing = Some(cx.spawn(async move |cx| {

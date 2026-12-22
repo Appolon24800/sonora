@@ -1,5 +1,6 @@
 package app.sonora.host
 
+import android.os.Build
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -46,9 +47,24 @@ internal object SurfaceHost {
     /** Forwards one view's surface callbacks. A repeat of a surface is a resize to GPUI. */
     private class Callback(private val view: SurfaceView) : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
+            requestFastestMode(holder.surface)
             currentSurface = holder.surface
             currentScale = view.resources.displayMetrics.density
             reportCurrentSurface()
+        }
+
+        /**
+         * Asks for the fastest mode at the current resolution. Android still controls the actual
+         * refresh rate and can lower it under power or thermal limits.
+         */
+        private fun requestFastestMode(surface: Surface) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !surface.isValid) return
+            val display = view.display ?: return
+            val current = display.mode
+            val fastest = display.supportedModes
+                .filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+                .maxOfOrNull { it.refreshRate } ?: return
+            surface.setFrameRate(fastest, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
         }
 
         override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {

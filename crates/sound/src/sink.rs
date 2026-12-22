@@ -200,6 +200,59 @@ impl Spares {
     }
 }
 
+/// Sonora already tracks position and applies gain. Keep only the pause and stop
+/// controls on the audio thread, without a completion channel for each packet.
+pub(crate) struct Player {
+    queue: Arc<rodio::queue::SourcesQueueInput>,
+    state: Arc<AtomicU8>,
+}
+
+impl Player {
+    const PLAYING: u8 = 0;
+    const PAUSED: u8 = 1;
+    const STOPPED: u8 = 2;
+    /// Match rodio's control interval. Each packet also checks before its first sample.
+    const INTERVAL: Duration = Duration::from_millis(5);
+
+    pub(crate) fn new() -> (Self, rodio::queue::SourcesQueueOutput) {
+        let (queue, source) = rodio::queue::queue(true);
+        (
+            Self {
+                queue,
+                state: Arc::default(),
+            },
+            source,
+        )
+    }
+
+    fn append(&self, chunk: Chunk) {
+        let state = self.state.clone();
+        self.queue
+            .append(chunk.pausable(false).stoppable().periodic_access(
+                Self::INTERVAL,
+                move |source| match state.load(Ordering::Relaxed) {
+                    Self::STOPPED => source.stop(),
+                    status => source.inner_mut().set_paused(status == Self::PAUSED),
+                },
+            ));
+    }
+
+    pub(crate) fn play(&self) {
+        self.state.store(Self::PLAYING, Ordering::Relaxed);
+    }
+
+    pub(crate) fn pause(&self) {
+        self.state.store(Self::PAUSED, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.state.store(Self::STOPPED, Ordering::Relaxed);
+        self.queue.set_keep_alive_if_empty(false);
+    }
+}
+
 /// One packet in the output queue, which ends once the cue moves on a generation and counts
 /// itself out of `live` as it ends or drops. The last one out clears the published format, and
 /// its buffer goes back to the spares when it drops.
@@ -343,7 +396,7 @@ pub struct Paced {
 /// once. A packet at another rate goes through the resampler, and one at the device's rate goes in
 /// as it is.
 struct Queue {
-    player: Arc<rodio::Player>,
+    player: Arc<Player>,
     /// Where every chunk appended to `player` publishes its format.
     format: PublishedFormat,
     /// The rate the device runs at.
@@ -475,7 +528,7 @@ impl Paced {
 
 impl Queue {
     /// A queue for `player`, whose chunks publish into `format`, on a device that runs at `rate`.
-    fn new(player: Arc<rodio::Player>, format: PublishedFormat, rate: u32, cue: Cue) -> Self {
+    fn new(player: Arc<Player>, format: PublishedFormat, rate: u32, cue: Cue) -> Self {
         // the input format is a placeholder: each packet starts a span in its own
         let config = ardftsrc::PRESET_GOOD
             .with_input_rate(rate as usize)
@@ -672,18 +725,17 @@ mod tests {
     fn a_new_track_starts_on_a_fresh_frame() {
         let (cue, _) = Cue::new();
         let (live, spares) = (Arc::default(), Spares::new());
-        let append =
-            |player: &rodio::Player, format: &PublishedFormat, samples: &[f32], channels| {
-                let packet = packet(samples.to_vec(), channels, 48_000).unwrap();
-                player.append(Chunk::new(
-                    packet,
-                    cue.generation(),
-                    format,
-                    &cue,
-                    &live,
-                    &spares,
-                ));
-            };
+        let append = |player: &Player, format: &PublishedFormat, samples: &[f32], channels| {
+            let packet = packet(samples.to_vec(), channels, 48_000).unwrap();
+            player.append(Chunk::new(
+                packet,
+                cue.generation(),
+                format,
+                &cue,
+                &live,
+                &spares,
+            ));
+        };
         let tone = |i: usize| (i as f32 * 0.05).sin();
         let mono: Vec<f32> = (0..256).map(tone).collect();
         let stereo: Vec<f32> = (1..1_025).flat_map(|i| [tone(i), 0.]).collect();
@@ -743,9 +795,26 @@ mod tests {
         assert!(chain.take(256).any(|sample| sample != 0.));
     }
 
+    /// A paused source must leave the shared mixer when its engine goes away,
+    /// even if another packet is waiting behind it.
+    #[test]
+    fn dropping_a_paused_player_releases_its_queue() {
+        let (cue, _) = Cue::new();
+        let (player, mut chain, format) = open();
+        let mut queue = Queue::new(Arc::new(player), format, 48_000, cue.clone());
+        queue.player.pause();
+        for _ in 0..2 {
+            queue.write(packet(vec![0.5; 2048], 2, 48_000).unwrap());
+        }
+        assert_eq!(chain.next(), Some(0.));
+        drop(queue);
+        assert!(chain.by_ref().take(512).count() < 512);
+        assert_eq!(cue.played(), 0);
+    }
+
     /// A player and the chain its queue plays through, as an output opens them.
-    fn open() -> (rodio::Player, impl Iterator<Item = f32>, PublishedFormat) {
-        let (player, queue) = rodio::Player::new();
+    fn open() -> (Player, impl Iterator<Item = f32>, PublishedFormat) {
+        let (player, queue) = Player::new();
         let format = PublishedFormat::default();
         let writer = EqualizerWriter::new(true, Curve::bands(&[12.; 10]));
         let chain = Chain {

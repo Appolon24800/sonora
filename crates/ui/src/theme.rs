@@ -20,10 +20,10 @@ pub const MIN_LYRICS_SCALE: f32 = 0.6;
 pub const MAX_LYRICS_SCALE: f32 = 2.;
 
 const FADE: Duration = Duration::from_millis(320);
-/// How often a theme fade steps, at most 60 times a second. Every step redraws each window
-/// without its view caches, since views read the theme in render, so stepping faster than a
-/// common display only costs frames on a fast one.
-const FRAME: Duration = Duration::from_micros(16_667);
+/// How often a theme fade steps on the desktop, and on a phone until the platform reports its
+/// refresh interval. Every step redraws each window without its view caches, since views read
+/// the theme in render, so stepping faster than a common display only costs frames there.
+const FALLBACK_FRAME: Duration = Duration::from_micros(16_667);
 
 const SURFACE_TINT: f32 = 0.5;
 const BORDER_TINT: f32 = 0.4;
@@ -931,11 +931,19 @@ impl Theme {
         cx.set_global(from.mixed(&to, 0.));
         cx.refresh_windows();
 
+        let interval = match crate::touch::touch_layout() {
+            true => cx
+                .active_display()
+                .or_else(|| cx.primary_display())
+                .and_then(|display| display.refresh_interval())
+                .filter(|interval| !interval.is_zero())
+                .unwrap_or(FALLBACK_FRAME),
+            false => FALLBACK_FRAME,
+        };
         let task = cx.spawn(async move |cx| {
             let start = Instant::now();
             loop {
-                cx.background_executor().timer(FRAME).await;
-
+                cx.background_executor().timer(interval).await;
                 let delta = start.elapsed().as_secs_f32() / span;
                 let step = match delta >= 1. {
                     true => to,

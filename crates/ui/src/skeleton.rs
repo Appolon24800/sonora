@@ -70,18 +70,20 @@ impl RenderOnce for Skeleton {
 
         // With motion reduced the skeleton stands still where the pulse starts, and asks for no
         // frames at all.
+        let pulse_animation = Animation::new(PULSE)
+            .repeat_synced()
+            .with_easing(ease_in_out);
+        let pulse_animation = match crate::touch::touch_layout() {
+            true => pulse_animation,
+            false => {
+                pulse_animation.with_steps((PULSE.as_secs_f32() * PULSE_RATE).round() as usize)
+            }
+        };
         match motion::animates(cx) {
             true => skeleton
-                .with_animation(
-                    "skeleton",
-                    // Synced steps keep every skeleton on one clock, so a page full of them wakes
-                    // once per step rather than once for each.
-                    Animation::new(PULSE)
-                        .repeat_synced()
-                        .with_steps((PULSE.as_secs_f32() * PULSE_RATE).round() as usize)
-                        .with_easing(ease_in_out),
-                    |this, delta| this.opacity(pulse(delta)),
-                )
+                .with_animation("skeleton", pulse_animation, |this, delta| {
+                    this.opacity(pulse(delta))
+                })
                 .into_any_element(),
             false => skeleton.opacity(pulse(0.)).into_any_element(),
         }

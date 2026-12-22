@@ -100,6 +100,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Android animations follow the display refresh rate.
 - Enlarged covers on phones dim the whole screen and show their buttons.
 - Long shelf titles end in an ellipsis instead of running off the page.
 - Wired headset and keyboard media keys work while Sonora is on screen.

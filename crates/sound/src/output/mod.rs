@@ -50,6 +50,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::watch;
 
 use crate::audio::{self, Chain};
+use crate::sink::Player;
 use output_hog::Hog;
 #[cfg(target_os = "linux")]
 use output_host::host;
@@ -59,7 +60,7 @@ use output_host::host;
 /// Desktop keeps about 43 ms so the audio thread rides out a busy system.
 /// `rate_scale` stretches it for faster devices so it lasts as long.
 #[cfg(target_os = "android")]
-const BUFFER_FRAMES: u32 = 256;
+const BUFFER_FRAMES: u32 = 512;
 #[cfg(not(target_os = "android"))]
 const BUFFER_FRAMES: u32 = 2048;
 
@@ -963,7 +964,9 @@ impl Stream {
 /// mixer, and the stream closes once no output is left on it.
 pub(crate) struct Output {
     chain: Chain,
-    sink: Arc<rodio::Player>,
+    sink: Arc<Player>,
+    /// An unused engine would otherwise make the mixer poll an empty queue every frame.
+    pending: Option<audio::Chained<rodio::queue::SourcesQueueOutput>>,
     /// What every chunk appended to `sink` publishes its format into.
     format: audio::PublishedFormat,
     device: Arc<Device>,
@@ -978,25 +981,29 @@ impl Output {
     pub fn open(chain: Chain, changed: UnboundedSender<()>) -> Result<Self> {
         let device = Device::acquire()?;
         device.listen(changed);
-        let (sink, source) = rodio::Player::new();
+        let (sink, source) = Player::new();
         let format = audio::PublishedFormat::default();
         let integer = matches!(device.info.format.sample, Sample::Integer(_));
-        device.add(chain.apply(source, format.clone(), device.info.format.rate, integer));
+        let source = chain.apply(source, format.clone(), device.info.format.rate, integer);
         Ok(Self {
             chain,
             sink: Arc::new(sink),
+            pending: Some(source),
             format,
             device,
             playing: AtomicBool::new(false),
         })
     }
 
-    pub fn sink(&self) -> &Arc<rodio::Player> {
+    pub fn sink(&self) -> &Arc<Player> {
         &self.sink
     }
 
     /// Plays the sink, starting the shared stream if it was resting.
-    pub fn play(&self) {
+    pub fn play(&mut self) {
+        if let Some(source) = self.pending.take() {
+            self.device.add(source);
+        }
         if !self.playing.swap(true, Ordering::Relaxed) {
             self.device.wake();
         }

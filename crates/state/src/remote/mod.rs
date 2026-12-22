@@ -124,8 +124,7 @@ pub struct Remote {
     /// with every song it plays, under the same id.
     named: Option<(String, Arc<str>, Arc<str>)>,
     reported: Option<PlaybackState>,
-    /// The position last handed to the widget. macOS runs its own clock from it, so it is not
-    /// moved by the ticks that are not sent there.
+    /// The position last handed to the widget, unchanged on ticks we skip.
     at: Duration,
     /// When `at` was published, so the next position can be checked against steady playback.
     stamp: Instant,
@@ -352,6 +351,16 @@ impl Remote {
         }
         let steady = !moved && !jumped && self.reported.as_ref() == Some(&state);
         self.reported = Some(state.clone());
+
+        // Android advances the media card from its timestamp and playback speed. Refresh it
+        // periodically to correct small drift and let the service renew its timed wake lock.
+        #[cfg(target_os = "android")]
+        if steady
+            && state == PlaybackState::Playing
+            && self.stamp.elapsed() < Duration::from_secs(30)
+        {
+            return;
+        }
 
         // macos runs the clock from what it was last told
         if cfg!(target_os = "macos") && steady {
