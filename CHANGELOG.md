@@ -121,6 +121,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Long-press a card on a phone to open its menu.
 - Scroll gestures over menus no longer move the page underneath.
 - Pages no longer jump down as the Android player opens.
+- Android page buttons keep their place from one page to the next.
 - The Android mini-player reaches the bottom edge behind the gesture area.
 - Android no longer covers the first screen with the SurfaceView background.
 - Android ignores abandoned surfaces during startup instead of staying black.

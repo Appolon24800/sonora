@@ -1,8 +1,8 @@
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable as _, Pixels, Render, SharedString,
-    Window, deferred, div, px, rems,
+    AnyElement, App, Context, Entity, FocusHandle, Focusable as _, Pixels, Rems, Render,
+    SharedString, Window, deferred, div, px, rems,
 };
 use input::FILTER_CONTEXT;
 use ui::{Activate, Dismiss, Input, Listing, PageDown, PageUp, SelectNext, SelectPrevious};
@@ -116,7 +116,7 @@ impl Toolbar {
             open: false,
             restore: None,
             keyboard: false,
-            slots: Slots::new(rems(GAP)),
+            slots: Slots::new(gap()),
         }
     }
 
@@ -254,12 +254,12 @@ impl Render for Toolbar {
                     let start = px(cutout.start as f32 / scale);
                     let end = px(cutout.end as f32 / scale);
                     beside_camera(
-                        start - safe.left - side - metrics.pad,
-                        width - end - safe.right - side - metrics.pad,
+                        start - safe.left - side,
+                        width - end - safe.right - side,
                         width - safe.left - safe.right - metrics.inset * 2.,
                         tools.iter().filter(|tool| tool.shown).count(),
                         searchable,
-                        rems(GAP).to_pixels(window.rem_size()),
+                        gap().to_pixels(window.rem_size()),
                         metrics.touch_target,
                     )
                 });
@@ -320,7 +320,7 @@ impl Render for Toolbar {
             .flex()
             .min_w_0()
             .items_center()
-            .gap(rems(GAP))
+            .gap(gap())
             .map(|row| match split {
                 true => row
                     .w_full()
@@ -331,7 +331,7 @@ impl Render for Toolbar {
                             .w(fit.left)
                             .items_center()
                             .justify_end()
-                            .gap(rems(GAP))
+                            .gap(gap())
                             .children(leading),
                     )
                     .child(div().flex_1()),
@@ -351,7 +351,7 @@ impl Render for Toolbar {
             })
             .flex()
             .min_w_0()
-            .gap(rems(GAP))
+            .gap(gap())
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.close(window, cx)))
             // The field answers the keys it has no use for by walking the page's list, and
             // keeps them from reaching the page, which would take the focus off the query.
@@ -438,6 +438,15 @@ impl Fit {
     };
 }
 
+/// The room between two tools. On a phone their finger-sized areas hold it already, as they do
+/// the room beside the camera.
+fn gap() -> Rems {
+    rems(match ui::touch::touch_layout() {
+        true => 0.,
+        false => GAP,
+    })
+}
+
 /// Fits the toolbar beside the camera, with `left` and `right` the room on either side of it,
 /// out of a `row` that wide. The tools fill the right first and the rest stand left of the
 /// camera. It decides from the space the open field needs even while the field is closed, so
@@ -510,6 +519,12 @@ mod tests {
         assert_eq!(fit(144., 144., 2), at(0, SearchPosition::Below(px(328.))));
         // Five buttons: four fit right of the camera, the first tool stands left of it.
         assert_eq!(fit(144., 144., 4), at(1, SearchPosition::Below(px(328.))));
+        // Finger-sized buttons on a Galaxy S21: three on the right and Playlists' other two left.
+        let phone = |tools| {
+            let room = px(Button::small_icon_width() / px(1.) * 3. + 9.);
+            beside_camera(room, room, px(312.), tools, true, px(0.), px(48.)).unwrap()
+        };
+        assert_eq!((phone(2).leading, phone(4).leading), (0, 2));
         assert_eq!(fit(20., 144., 4), None);
         assert_eq!(fit(144., 20., 2), None);
     }

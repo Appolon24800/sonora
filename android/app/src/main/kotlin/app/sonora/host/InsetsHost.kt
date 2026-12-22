@@ -65,10 +65,9 @@ internal object InsetsHost {
             maxOf(safe.top, insets.getInsetsIgnoringVisibility(status).top)
         } else safe.top
         val ime: Insets = insets.getInsets(WindowInsetsCompat.Type.ime())
-        // With the status bar hidden the toolbar can use either side of the camera.
-        val cutouts = if (!reserveStatus && insets.getInsets(status).top == 0) {
-            insets.displayCutout?.boundingRects.orEmpty().filter { it.top < safe.top }
-        } else emptyList()
+        // Toolbars stand on either side of the camera. Report it under the status bar too, or a
+        // page's toolbar moves once the bar has gone.
+        val cutouts = insets.displayCutout?.boundingRects.orEmpty().filter { it.top < safe.top }
         val cornerRadius = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
             insets.toWindowInsets()?.let { windowInsets ->
                 listOf(
