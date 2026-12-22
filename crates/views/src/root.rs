@@ -258,6 +258,7 @@ impl Root {
     ) -> Self {
         cx.observe(&session, |this, session, cx| {
             if matches!(session.read(cx).state(), SessionState::SignedOut) {
+                ui::PullRefresh::dismiss(cx);
                 this.navigation_transition = None;
                 this.shell_entrance = None;
                 this.shell_zoom = None;
@@ -976,6 +977,8 @@ impl Root {
     /// workspace plays the entrance over the whole window, a move within the workspace plays it
     /// over the page, and reduced motion skips them all.
     fn transition_to(&mut self, destination: Destination, cx: &mut Context<Self>) {
+        // The reload a pull asked for belongs to the page it was made on.
+        ui::PullRefresh::dismiss(cx);
         if self.screens.song_detail.read(cx).lyrics_loading() {
             self.screens
                 .song_detail
@@ -1679,6 +1682,10 @@ impl Render for Root {
             true => (fade / PHONE_FADE_DISTANCE).clamp(0., 1.),
             false => fade,
         };
+        let ground = match bar > Pixels::ZERO {
+            true => edges,
+            false => Edges::default(),
+        };
         let leaving = (opening && background_alpha < 1.).then(|| {
             div()
                 .absolute()
@@ -1688,10 +1695,11 @@ impl Render for Root {
                 })
                 // The title bar turns clear for the player from the first frame, so the
                 // departing workspace covers its whole ground, cutout band included, and its
-                // copy starts under that box and keeps the page's width.
+                // copy starts under that box and keeps the page's width. With no title bar the
+                // workspace keeps itself clear of the edges, here as at rest.
                 .child(parting(
                     &parted,
-                    bar + edges.top,
+                    bar + ground.top,
                     radius,
                     match (parted.transparent, bar > Pixels::ZERO) {
                         (true, true) => Some(Ground::Bar),
@@ -1704,8 +1712,8 @@ impl Render for Root {
                         .flex_col()
                         .flex_1()
                         .min_h_0()
-                        .pl(edges.left)
-                        .pr(edges.right)
+                        .pl(ground.left)
+                        .pr(ground.right)
                         .child(self.shells.workspace.clone()),
                 ))
         });
