@@ -793,19 +793,7 @@ impl PlayerBar {
     /// foot.
     pub(crate) fn height(window: &Window, cx: &gpui::App) -> Pixels {
         let own = match Self::touch_controls(window) {
-            true => {
-                let metrics = cx.theme().metrics;
-                let controls = metrics
-                    .row
-                    .max(metrics.touch_target)
-                    .max(phone_text_height(TrackLayout::MiniPlayer, cx));
-                let height = match Self::layout(cx) {
-                    PlayerBarLayout::Classic => controls + metrics.pad * 2.,
-                    PlayerBarLayout::Centered => controls + metrics.pad * 2. + metrics.touch_target,
-                    PlayerBarLayout::Compact | PlayerBarLayout::Minimal => controls + metrics.pad,
-                };
-                ui::snapped(height, window)
-            }
+            true => return Self::mini_height(window, cx),
             false => match Self::floating(window, cx) {
                 true => ui::snapped(Self::slim_height(cx) + Self::clear(cx) * 2., window),
                 false => Self::strip_height(window, cx),
@@ -815,6 +803,31 @@ impl PlayerBar {
             true => own,
             false => own + Chrome::foot(window),
         }
+    }
+
+    /// The mini player's height on a phone, down to the window's edge. The room the foot keeps for
+    /// the gesture bar stands in for the padding under the controls rather than adding to it.
+    fn mini_height(window: &Window, cx: &App) -> Pixels {
+        let metrics = cx.theme().metrics;
+        let controls = metrics
+            .row
+            .max(metrics.touch_target)
+            .max(phone_text_height(TrackLayout::MiniPlayer, cx));
+        let controls = match Self::layout(cx) {
+            PlayerBarLayout::Centered => controls + metrics.touch_target,
+            _ => controls,
+        };
+        let (above, below) = Self::mini_pads(window, cx);
+        ui::snapped(above + controls + below, window)
+    }
+
+    /// The mini player's padding over and under its controls.
+    fn mini_pads(window: &Window, cx: &App) -> (Pixels, Pixels) {
+        let pad = match Self::layout(cx) {
+            PlayerBarLayout::Classic | PlayerBarLayout::Centered => cx.theme().metrics.pad,
+            PlayerBarLayout::Compact | PlayerBarLayout::Minimal => cx.theme().metrics.pad / 2.,
+        };
+        (pad, pad.max(Chrome::foot(window)))
     }
 
     /// The bar's height without the room its ground takes along the window's foot. Its controls
@@ -975,9 +988,11 @@ impl PlayerBar {
             .read(cx)
             .player_bar_translucent();
         let island = Self::floating(window, cx);
-        #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
+        // A phone's display cuts its own corners, and a bar rounded along with them would let the
+        // page show between the two.
+        #[cfg(any(target_os = "linux", target_os = "freebsd"))]
         let radius = crate::chrome::window_radius(Sonora::global(cx).settings.read(cx), cx, window);
-        #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "android")))]
+        #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let radius: Option<Pixels> = {
             let _ = window;
             None
@@ -1441,6 +1456,7 @@ impl Render for PlayerBar {
             // The ground runs on over the foot's room and under a cutout at a side, with the
             // controls clear of both.
             let sides = window.insets().effective();
+            let (above, below) = Self::mini_pads(window, cx);
             let stage = self.stage.clone();
             let me = cx.entity().downgrade();
             if let Some(cover) = self.swipe.as_mut().and_then(|swipe| swipe.preview.take()) {
@@ -1472,7 +1488,8 @@ impl Render for PlayerBar {
                 .flex_none()
                 .w_full()
                 .h(Self::height(window, cx))
-                .pb(Chrome::foot(window))
+                .pt(above)
+                .pb(below)
                 .pl(theme.metrics.pad * 2. + sides.left)
                 .pr(theme.metrics.pad * 2. + sides.right)
                 .items_center()

@@ -16,10 +16,10 @@ use crate::shared::artist_links::ArtistLinks as _;
 use crate::shared::pins::Pinned as _;
 use crate::shared::transport::LikeButton;
 
-/// How many lines a long title wraps to in the mini player, and in the phone player, whose seek
-/// bar and transport stand right under it.
-const MINI_PLAYER_TITLE_LINES: usize = 3;
-const PLAYER_TITLE_LINES: usize = 2;
+/// How many lines a long title wraps to on a phone. Two and the artist stand as tall as a finger's
+/// target, which is all the mini player holds, and the phone player's seek bar and transport stand
+/// right under them.
+const TITLE_LINES: usize = 2;
 
 /// Reserves the same height while swiping between short and long titles: the lines `layout`
 /// wraps a title to, over the artist.
@@ -47,8 +47,7 @@ impl TrackLayout {
     /// to one line.
     fn title_lines(self) -> Option<usize> {
         match self {
-            Self::MiniPlayer => Some(MINI_PLAYER_TITLE_LINES),
-            Self::PhoneFullscreen => Some(PLAYER_TITLE_LINES),
+            Self::MiniPlayer | Self::PhoneFullscreen => Some(TITLE_LINES),
             Self::Leading | Self::Centered => None,
         }
     }
