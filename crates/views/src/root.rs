@@ -1,4 +1,5 @@
 mod back;
+mod turn;
 
 use gpui::{AnyView, Context, Entity, MouseButton, NavigationDirection, Render, Task};
 use gpui::{App, Edges, Font, FontFallbacks, SharedString, StyleRefinement, font, prelude::*};
@@ -238,6 +239,8 @@ pub struct Root {
     screens: Screens,
     /// What the system's back gesture previews.
     backing: back::Backing,
+    /// How the phone is held.
+    turn: turn::Turn,
     adaptive: Entity<Adaptive>,
     background: Option<gpui::WindowBackgroundAppearance>,
     /// The image laid behind the window, when the settings name one.
@@ -516,6 +519,7 @@ impl Root {
                 settings_open: false,
             },
             backing: back::Backing::default(),
+            turn: turn::Turn::default(),
             adaptive,
             ambient,
             jam_invite: cx.new(JamInvite::new),
@@ -1531,6 +1535,7 @@ impl Render for Root {
         self.tell_back(window, cx);
         self.turn_after(window, cx);
         self.settle_page(window, cx);
+        self.follow_turn(window, cx);
 
         match self.pending.take() {
             Some(Focus::Search) => self
