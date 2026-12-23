@@ -131,23 +131,24 @@ impl SettingsView {
             }),
             _ => None,
         });
-        // A phone has enough room for the label and a few marks. Keep active and stored
-        // services first, then state how many marks are hidden instead of cutting the label.
-        let mut order: Vec<_> = (0..cards.len()).collect();
-        order.sort_by_key(|&index| match &cards[index] {
-            Card::Account(account) => (!account.stored, !account.active),
-            Card::Offline { active } => (false, !active),
-        });
-        let limit = match Layout::of(window, cx).room() {
-            Room::Tight => 3,
-            Room::Snug => 6,
-            Room::Roomy | Room::Wide | Room::Vast | Room::Grand => cards.len(),
+        // A phone has room for the label and a few marks, so it keeps the active and stored
+        // services first and counts the rest instead of cutting the label.
+        let mut order: Vec<_> = cards.iter().collect();
+        let limit = match (ui::touch::touch_layout(), Layout::of(window, cx).room()) {
+            (true, Room::Tight) => 3,
+            (true, Room::Snug) => 6,
+            _ => cards.len(),
         };
+        if limit < cards.len() {
+            order.sort_by_key(|card| match card {
+                Card::Account(account) => (!account.stored, !account.active),
+                Card::Offline { active } => (false, !active),
+            });
+        }
         let hidden = cards.len().saturating_sub(limit);
         let marks = order
             .into_iter()
             .take(limit)
-            .map(|index| &cards[index])
             .map(|card| match card {
                 Card::Account(account) => {
                     let color = match (account.active, account.stored) {

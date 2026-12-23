@@ -453,13 +453,10 @@ impl SettingsView {
         })
         .detach();
         let search = cx.new(|cx| {
-            let search = Input::new("settings-search", cx)
+            Input::new("settings-search", cx)
                 .icon("icons/search.svg")
-                .clearable();
-            match host::capabilities().layered_scrolling {
-                true => search.blurred(),
-                false => search,
-            }
+                .blurred()
+                .clearable()
         });
         let filter =
             input::shown(OPEN_FILTER, settings.read(cx).keybinds()).map(SharedString::from);
@@ -700,12 +697,7 @@ impl SettingsView {
     /// closing stops what they keep running.
     pub(crate) fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         match open {
-            true => {
-                self.previews.opened();
-                if ui::touch::touch_layout() {
-                    self.scrollbar.update(cx, |bar, _| bar.place(Pixels::ZERO));
-                }
-            }
+            true => self.previews.opened(),
             false => {
                 self.previews.closed();
                 self.stop_recording(cx);

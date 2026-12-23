@@ -70,8 +70,6 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 - Keep the sign-in card inside narrow phone insets.
 - Track titles on phones use the room of the hidden like button.
 - Close the phone drawer when its current page is selected.
-- Open phone Settings at the top after leaving and returning.
-- Keep phone Settings tabs still while category names change.
 - Phone Search and Settings keep the clock and battery while scrolling.
 - Long-press a card on a phone to open its menu.
 - Scroll gestures over menus no longer move the page underneath.
@@ -84,7 +82,6 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 - Android cancels interrupted touches when the app loses focus.
 - Android keeps keyboard edits in sync with text fields.
 - Backspace works in Android session codes.
-- Android Settings scroll below the fixed header.
 - The Android keyboard leaves more room for search results.
 - Play and pause respond faster on Android.
 - Android toolbar icons and search keep even side margins.
