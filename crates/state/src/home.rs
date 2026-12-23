@@ -20,8 +20,8 @@ use crate::{
 mod leads;
 mod shelves;
 
-use leads::{composed, played_shelf};
-use shelves::{Listening, Own, missing, shelves};
+use leads::composed;
+use shelves::{Heard, Listening, Own, missing, rediscover_place, shelves};
 
 const GROUP_SIZE: usize = 10;
 const LIMIT: usize = GROUP_SIZE * 3;
@@ -72,11 +72,11 @@ pub struct Home {
     /// the page draws.
     page: Rc<Vec<GenreSection>>,
     history: Entity<History>,
-    /// What the history lists as played lately.
-    played: Option<GenreSection>,
+    /// What the history lists as played lately, and what it says was left alone since.
+    heard: Heard,
     /// The shelves made from the library and the history.
     own: Vec<Own>,
-    /// Whether `played` still is what an earlier run stored.
+    /// Whether `heard` still is what an earlier run stored.
     recalled: bool,
     /// When `own` was made in this run.
     made: Option<Made>,
@@ -141,7 +141,7 @@ struct Made {
 struct StoredOwn {
     saved: u64,
     account: String,
-    played: Option<GenreSection>,
+    heard: Heard,
     own: Vec<Own>,
 }
 
@@ -209,7 +209,7 @@ impl Home {
         })
         .detach();
 
-        let played = played_shelf(history.read(cx).tracks());
+        let heard = Heard::of(history.read(cx).tracks(), now() as i64, today());
         let mut home = Self {
             library,
             session,
@@ -221,7 +221,7 @@ impl Home {
             sections: Rc::new(Vec::new()),
             page: Rc::new(Vec::new()),
             history,
-            played,
+            heard,
             own: Vec::new(),
             recalled: false,
             made: None,
@@ -333,7 +333,7 @@ impl Home {
         self.made = None;
         self.making = None;
         if std::mem::take(&mut self.recalled) {
-            self.played = None;
+            self.heard = Heard::default();
         }
         self.feeding = false;
         self.error = None;
@@ -354,6 +354,11 @@ impl Home {
     /// are rescanned first, so files added outside Sonora appear too.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.seed = fastrand::u64(..);
+        let history = self.history.read(cx);
+        if *history.state() != HistoryState::Loading {
+            self.heard = self.listen(history);
+            self.recalled = false;
+        }
         let shelf = self.shelf(cx);
         self.library.update(cx, |library, cx| match shelf.local() {
             true => library.reload(shelf, cx),
@@ -402,8 +407,10 @@ impl Home {
                     let kept = this.update(cx, |this, cx| {
                         if let Some(stored) = own {
                             this.own = stored.own;
-                            this.recalled = this.played.is_none() && stored.played.is_some();
-                            this.played = this.played.take().or(stored.played);
+                            if this.heard == Heard::default() {
+                                this.heard = stored.heard;
+                                this.recalled = true;
+                            }
                         }
                         this.take(feed, cx);
                         this.snapshot = Some(Snapshot {
@@ -601,8 +608,8 @@ impl Home {
         }));
     }
 
-    /// Rebuilds what the page draws: what was played lately, the new releases and the editors'
-    /// picks, then the provider's shelves of anything else, then those made from the library and
+    /// Rebuilds what the page draws: what was played lately, the albums to rediscover, the new
+    /// releases and the editors' picks, then the provider's shelves of anything else, then those made from the library and
     /// the history. With the page in view a shelf already drawn stays where it is with the cards
     /// it has, and one that only arrives now goes to the end, so nothing moves under the
     /// listener's eyes, and one whose cards are gone stays as it was drawn. Out of sight, and while
@@ -618,17 +625,38 @@ impl Home {
         let held = self.visible && self.snapshot.is_none() && !self.page.is_empty();
         let mut sections = self.sections.as_ref().clone();
         sections.extend(missing(&self.own, &self.sections));
-        self.page = Rc::new(composed(
+
+        // Albums to rediscover follow what was played lately, or stay where they are drawn.
+        let mut drawn = self.page.as_ref().clone();
+        let place = rediscover_place(&drawn);
+        let shown = place.map(|at| (at, drawn.remove(at))).filter(|_| held);
+        let mut page = composed(
             &sections,
-            self.played.as_ref(),
+            self.heard.played.as_ref(),
             &self.released,
             self.editors.as_ref(),
-            held.then_some(self.page.as_slice()),
-        ));
+            held.then_some(drawn.as_slice()),
+        );
+        let last = page.len();
+        let (at, shelf) = match (shown, &self.heard.rediscover) {
+            (Some((at, shelf)), _) => (at, Some(shelf)),
+            (None, shelf) if held => (last, shelf.clone()),
+            (None, shelf) => (usize::from(self.heard.played.is_some()), shelf.clone()),
+        };
+        if let Some(shelf) = shelf {
+            page.insert(at.min(last), shelf);
+        }
+        self.page = Rc::new(page);
     }
 
-    /// Takes in what the history lists as played lately. The shelf an earlier run stored gives way
-    /// to it in place.
+    /// The shelves `history` fills today.
+    fn listen(&self, history: &History) -> Heard {
+        let seed = self.seed.wrapping_add(today());
+        Heard::of(history.tracks(), now() as i64, seed)
+    }
+
+    /// Takes in what the history lists as played lately and what it says was left alone since. The
+    /// shelves an earlier run stored give way to them in place.
     fn hear(&mut self, cx: &mut Context<Self>) {
         let history = self.history.read(cx);
         let waiting = *history.state() == HistoryState::Loading
@@ -636,17 +664,22 @@ impl Home {
         if waiting {
             return;
         }
-        let played = played_shelf(history.tracks());
+        let heard = self.listen(history);
         let recalled = std::mem::take(&mut self.recalled);
-        if played == self.played {
+        if heard == self.heard {
             return;
         }
-        let before = std::mem::replace(&mut self.played, played);
+        let before = std::mem::replace(&mut self.heard, heard);
         let drawn = self.page.clone();
-        if let (true, Some(before), Some(played)) = (recalled, before, &self.played) {
+        if recalled {
             for section in Rc::make_mut(&mut self.page) {
-                if *section == before {
-                    *section = played.clone();
+                let stood = before.shelves().any(|before| before == section);
+                let live = self
+                    .heard
+                    .shelves()
+                    .find(|live| live.title == section.title);
+                if let Some(live) = live.filter(|_| stood) {
+                    *section = live.clone();
                 }
             }
         }
@@ -675,17 +708,17 @@ impl Home {
             return;
         };
         let now = now();
-        let day = now / (24 * 60 * 60);
+        let day = today();
         let favorites = !stock.favorites.is_empty();
         let current = |made: &Made| made.day == day && (made.favorites || !favorites);
         if self.made.as_ref().is_some_and(current) {
             return;
         }
 
-        let listening = Listening::of(history.tracks(), now as i64);
+        let listening = Listening::of(history.tracks(), &self.heard, now as i64);
         let seed = self.seed.wrapping_add(day);
         let place = self.feed_key(cx).zip(account(self.session.read(cx)));
-        let played = self.played.clone();
+        let heard = self.heard.clone();
         let cache = self.cache.clone();
         let io = self.io.clone();
         self.making = Some(cx.spawn(async move |this, cx| {
@@ -696,7 +729,7 @@ impl Home {
                         let stored = StoredOwn {
                             saved: now,
                             account,
-                            played,
+                            heard,
                             own: own.clone(),
                         };
                         remember_own(&cache, &own_key(&key), &stored);
@@ -1030,6 +1063,11 @@ fn feed_key(slug: &str) -> String {
 /// country, so another account on the same provider never reads them.
 fn editors_key(slug: &str, account: &str) -> String {
     format!("home-editors-v2/{slug}/{account}")
+}
+
+/// The number of the day, which what Home picks at random changes with.
+fn today() -> u64 {
+    now() / (24 * 60 * 60)
 }
 
 fn now() -> u64 {
