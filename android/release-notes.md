@@ -1,6 +1,4 @@
-Sonora 0.55.1, Android build 25. This stable ARM64 release gives a phone held sideways the computer layout.
+Sonora 0.55.1, Android build 26. This stable ARM64 release tidies the player of a phone held sideways.
 
-- Pages, the player and menus look as they do on a computer, with the title bar and the sidebar in place.
-- The player shows the cover beside the lyrics or the queue.
-- Menus open their submenus at the side, with a tap.
-- A tap on the volume button brings up its slider.
+- The cover is larger, without the empty space under it.
+- The cover and the controls stand in the middle of the screen, whichever side the camera is on.
