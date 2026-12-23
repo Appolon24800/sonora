@@ -68,6 +68,8 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 - On Android, views whose frames ran a little past one refresh, such as lyrics while lines move, draw faster instead of waiting for every other refresh.
 - On Android, the player opens and closes more smoothly, without drawing the page behind it and its blurred lyrics again on every frame of the move.
 - On Android, Home and the lists under a finger keep up with the display more often, and the player opens again after a pause without a hesitation.
+- The Android app shows its first page in under half the time after a cold start.
+- On Android, menus, pages and the player move at a higher frame rate, and the player opens without a freeze.
 
 ## Fixed
 
