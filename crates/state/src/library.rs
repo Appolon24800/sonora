@@ -1845,6 +1845,10 @@ impl Library {
                     this.pin_targets_task = None;
                     this.pin_targets = None;
                     this.held_mut(Shelf::Streaming).clear(Shape::Saved);
+                    // A guest signs in at once, and rows of the last run read after that would
+                    // wait for a provider that sends none.
+                    this.priming[Shelf::Streaming.slot()] = None;
+                    this.primed[Shelf::Streaming.slot()] = true;
                     cx.notify();
                     return;
                 }
