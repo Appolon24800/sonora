@@ -102,13 +102,16 @@ impl Aside {
         let sheet = cx.new(|cx| LyricsSheet::new(&queue, playback.clone(), sheet_frame, cx));
         cx.subscribe(&sheet, |_, _, _: &PerchMoved, cx| cx.emit(PerchMoved))
             .detach();
+        let queue = cx.new(|cx| QueuePanel::new(queue, playback, queue_frame, cx));
+        cx.subscribe(&queue, |_, _, _: &PerchMoved, cx| cx.emit(PerchMoved))
+            .detach();
 
         Self {
             tab,
             titled,
             shown: true,
             sheet,
-            queue: cx.new(|cx| QueuePanel::new(queue, playback, queue_frame, cx)),
+            queue,
         }
     }
 

@@ -1,7 +1,7 @@
 //! The queue tab of the panel: its rows, what dropping onto it does and the pin that keeps the
 //! playing song in view.
 
-use std::{collections::HashSet, ops::Range, path::PathBuf, rc::Rc};
+use std::{cell::Cell, collections::HashSet, ops::Range, path::PathBuf, rc::Rc};
 
 use gpui::prelude::*;
 
@@ -32,7 +32,7 @@ use crate::shared::effects;
 use crate::shared::menus::ItemMenu;
 use crate::shared::pins::Pinned as _;
 
-use super::sheet::FADE;
+use super::sheet::{FADE, PerchMoved};
 use super::{PanelFrame, PanelHeader};
 
 const QUEUE: &str = "queue";
@@ -196,6 +196,10 @@ pub(crate) struct QueuePanel {
     scrollbar: Entity<Scrollbar>,
     /// Which of the rows just past the list's edges has its cover loaded ahead next.
     ahead: usize,
+    /// Whether the return button showed when a view outside the panel last drew it, `None` until
+    /// one has. The panel scrolls alone in the fullscreen player, so it tells that view with
+    /// [`PerchMoved`] when the button comes or goes.
+    perch_drawn: Cell<Option<bool>>,
     past_len: usize,
     /// The id of the steered device's track the list was last pinned for, or `None` over this
     /// app's own queue. A change pins the now-playing row again.
@@ -262,6 +266,7 @@ impl QueuePanel {
             scroll,
             scrollbar,
             ahead: 0,
+            perch_drawn: Cell::new(None),
             past_len: 0,
             queue_track: None,
             anchor: true,
@@ -840,6 +845,12 @@ impl QueuePanel {
     /// The trip back to the now-playing row, or to the top while nothing is playing, once the
     /// queue has drifted far enough from it to want one.
     pub(super) fn recall(&self, window: &Window, cx: &App) -> Option<Div> {
+        let perch = self.returning(window, cx);
+        self.perch_drawn.set(Some(perch.is_some()));
+        perch
+    }
+
+    fn returning(&self, window: &Window, cx: &App) -> Option<Div> {
         let sections = self.playback.read(cx).shown_queue(cx).sections;
         let goal = self.resting_offset(&sections, window, cx)?;
         let tooltip = match sections.current {
@@ -1091,6 +1102,8 @@ impl QueuePanel {
     }
 }
 
+impl gpui::EventEmitter<PerchMoved> for QueuePanel {}
+
 impl Render for QueuePanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.panel.remeasure.wanted.set(false);
@@ -1119,6 +1132,14 @@ impl Render for QueuePanel {
         self.settle_pin(&sections, cx);
         if self.anchor {
             self.pin(&sections, window, cx);
+        }
+
+        if !self.panel.titled
+            && let Some(drawn) = self.perch_drawn.get()
+            && drawn != self.returning(window, cx).is_some()
+        {
+            self.perch_drawn.set(None);
+            cx.emit(PerchMoved);
         }
 
         let controls = (!remote).then(|| self.controls(&sections, cx));

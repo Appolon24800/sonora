@@ -1995,7 +1995,6 @@ impl Render for FullscreenView {
         };
         self.aside
             .update(cx, |aside, cx| aside.set_foot_cover(cover, cx));
-        let lyrics = self.panel == Some(SideTab::Lyrics);
         let perch = match self.panel.is_some() {
             true => self.aside.update(cx, |aside, cx| aside.perch(window, cx)),
             false => None,
@@ -2188,13 +2187,14 @@ impl Render for FullscreenView {
                                 .min_h_0()
                                 .child(match switching > 0. {
                                     true => self.aside.clone().into_any_element(),
-                                    // The lyrics sheet redraws on its own while a
-                                    // song plays, which leaves the player around it be.
+                                    // The lyrics sheet redraws on its own while a song plays,
+                                    // and the queue as it scrolls, which leaves the player
+                                    // around them be.
                                     false => self
                                         .aside
                                         .clone()
                                         .cached(StyleRefinement::default().size_full())
-                                        .when(lyrics, |this| this.island())
+                                        .island()
                                         .into_any_element(),
                                 })
                                 .entering(switching),

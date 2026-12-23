@@ -319,7 +319,8 @@ pub(crate) struct LyricsSheet {
     perch_drawn: Cell<Option<bool>>,
 }
 
-/// Says that the follow button a view outside the sheet draws for it has come or gone.
+/// Says that the floating button a view outside the sheet or the queue draws for it has come or
+/// gone.
 pub(crate) struct PerchMoved;
 
 impl gpui::EventEmitter<PerchMoved> for LyricsSheet {}
