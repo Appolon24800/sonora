@@ -66,6 +66,8 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Fixed
 
+- Android pages follow your finger evenly instead of in uneven steps.
+- Android lists no longer jump when you start to scroll.
 - Android animations follow the display refresh rate.
 - Enlarged covers on phones dim the whole screen and show their buttons.
 - Long shelf titles end in an ellipsis instead of running off the page.
