@@ -21,6 +21,10 @@ use music::{
 use tokio::sync::{Semaphore, oneshot};
 use tokio::task::AbortHandle;
 
+mod refresh;
+
+pub use refresh::Refreshed;
+
 use crate::outline::{Filed, Outline, OutlineChange};
 use crate::session::folder_name;
 use crate::snapshot::{Kind, Remembered, Snapshots};
@@ -2267,7 +2271,9 @@ impl Library {
     /// Whether the folders of `shelf` or its playlists are still on their way, so a folder not
     /// found yet may still turn up.
     pub fn outlining(&self, shelf: Shelf, cx: &App) -> bool {
-        self.held(shelf).outlining.is_some() || self.waiting(shelf, LibraryPart::Playlists, cx)
+        self.held(shelf).outlining.is_some()
+            || (!shelf.local() && self.relisting.is_some())
+            || self.waiting(shelf, LibraryPart::Playlists, cx)
     }
 
     /// The picture a folder shows: the cover of the first playlist inside it that has one,
@@ -5196,6 +5202,7 @@ impl Library {
                     }
                     Err(error) => {
                         log::warn!("library: cannot read the changed playlists: {error:#}");
+                        crate::noted(&error, cx);
                         this.held_mut(Shelf::Streaming)
                             .stale
                             .remove(&LibraryPart::Playlists);
