@@ -554,6 +554,7 @@ async fn engine_loop<F: Fetch>(
     let (cue, mut written) = Cue::new();
     let (changed, mut gone) = unbounded_channel();
     let heard = Heard::default();
+    let heard_audio = heard.clone();
     let chain = Chain {
         volume: Volume::new(config.gain),
         equalizer: config.equalizer.clone(),
@@ -564,14 +565,8 @@ async fn engine_loop<F: Fetch>(
     let (jobs, job_rx) = channel::<Job<F>>();
     let (joins, mut joined) = unbounded_channel::<Joined>();
 
-    let audio = AudioChannels {
-        jobs: job_rx,
-        changed,
-        joins,
-        events: events.clone(),
-        cue: cue.clone(),
-        heard: heard.clone(),
-    };
+    let audio_cue = cue.clone();
+    let audio_events = events.clone();
     let audio_fetch = fetch.clone();
     let interval = config.position_interval;
     let normalisation = config.tuning.normalisation;
@@ -579,7 +574,18 @@ async fn engine_loop<F: Fetch>(
         .name(format!("{}-audio", fetch.name()))
         .spawn(move || {
             sound::output::raise_decoder_priority();
-            audio_loop(audio_fetch, audio, chain, interval, normalisation)
+            audio_loop(
+                audio_fetch,
+                job_rx,
+                audio_cue,
+                chain,
+                changed,
+                joins,
+                audio_events,
+                interval,
+                normalisation,
+                heard_audio,
+            )
         });
     if let Err(error) = spawned {
         log::error!("playback: cannot spawn the audio thread: {error}");
@@ -1274,33 +1280,21 @@ struct Join<F: Fetch> {
     at: u64,
 }
 
-/// The audio thread receives jobs and reports output changes, track joins and playback progress.
-struct AudioChannels<F: Fetch> {
+/// Decodes and writes until told otherwise. Every wait here is on the queue draining or on a
+/// command, never on the network: the bytes are already arriving in the background.
+#[allow(clippy::too_many_arguments)]
+fn audio_loop<F: Fetch>(
+    fetch: Arc<F>,
     jobs: Receiver<Job<F>>,
+    cue: Cue,
+    chain: Chain,
     changed: UnboundedSender<()>,
     joins: UnboundedSender<Joined>,
     events: UnboundedSender<PlaybackEvent>,
-    cue: Cue,
-    heard: Heard,
-}
-
-/// Decodes and writes until a command arrives or the output queue fills.
-/// Network reads run on the engine thread.
-fn audio_loop<F: Fetch>(
-    fetch: Arc<F>,
-    audio: AudioChannels<F>,
-    chain: Chain,
     interval: Duration,
     mut normalise: bool,
+    heard: Heard,
 ) {
-    let AudioChannels {
-        jobs,
-        changed,
-        joins,
-        events,
-        cue,
-        heard,
-    } = audio;
     let mut paced = match Paced::open(cue.clone(), chain, changed.clone()) {
         Ok(paced) => paced,
         Err(error) => {
