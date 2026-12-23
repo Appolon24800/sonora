@@ -243,6 +243,10 @@ impl Root {
     /// Lets go of the preview as the user goes back. Answers whether that was all there was to
     /// do, as it is for a page the gesture had turned back already.
     pub(crate) fn commit_back(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        // A flick can end before the page it turns has drawn again.
+        if let Some(Preview::Turning(peel)) = &self.backing.preview {
+            self.backing.preview = self.turn_back(peel.clone(), cx);
+        }
         let turned = match self.backing.preview.as_mut() {
             Some(Preview::Page { peel, .. }) if peel.held() => {
                 peel.commit();
