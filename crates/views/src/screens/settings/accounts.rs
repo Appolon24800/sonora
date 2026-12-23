@@ -63,6 +63,11 @@ pub(super) struct Account {
     /// The empty slot the card's plus button signs another server in to, for a provider that
     /// keeps an account per server and already has one.
     spare: Option<&'static str>,
+    /// The accounts or channels the stored sign-in can act as, which the card's switch menu
+    /// lists once there are two.
+    identities: Vec<music::Identity>,
+    /// The stored sign-in the card's pencil button edits, for a server of the user's own.
+    connection: Option<Box<music::Connection>>,
     options: Vec<SignIn>,
     web_sign_in: bool,
     stored: bool,
@@ -75,7 +80,7 @@ pub(super) struct Account {
 
 /// One card of the streaming services page, in the order `Session::sources` lists them.
 pub(super) enum Card {
-    Account(Account),
+    Account(Box<Account>),
     /// The offline card, with whether it is in use or the one just picked while it loads.
     Offline {
         active: bool,
@@ -874,20 +879,22 @@ impl SettingsView {
                     .or_else(|| group.iter().position(|info| info.stored))
                     .unwrap_or(0);
                 let info = group.into_iter().nth(shown)?;
-                Some(Card::Account(Account {
+                Some(Card::Account(Box::new(Account {
                     slug: info.slug,
                     name: info.name,
                     label: crate::shared::account_label(&info),
                     kept,
                     spare,
                     active: active(&info),
+                    identities: info.identities,
+                    connection: info.connection,
                     options: info.options,
                     web_sign_in: info.web_sign_in,
                     stored: info.stored,
                     guest: info.guest,
                     cancel,
                     error,
-                }))
+                })))
             })
             .chain(local)
             .collect()
@@ -918,7 +925,7 @@ impl SettingsView {
             .into_iter()
             .enumerate()
             .map(|(place, card)| match card {
-                Card::Account(account) => self.account_card(account, pending, (place, count), cx),
+                Card::Account(account) => self.account_card(*account, pending, (place, count), cx),
                 Card::Offline { active } => self.offline_card(active, pending, (place, count), cx),
             })
             .collect();
@@ -939,7 +946,7 @@ impl SettingsView {
     /// that is signed in but not in use switches to it, clicking one signed out starts its
     /// sign-in, and one being signed in offers to stop. A provider that keeps an account per
     /// server adds a plus button for another server and, once it has two, a menu to switch
-    /// between them.
+    /// between them. A sign-in that reaches several accounts or channels gets the same menu.
     pub(super) fn account_card(
         &self,
         account: Account,
@@ -953,6 +960,8 @@ impl SettingsView {
             label,
             kept,
             spare,
+            identities,
+            connection,
             options,
             web_sign_in,
             stored,
@@ -972,8 +981,18 @@ impl SettingsView {
             (false, true, false) => Some(t!("settings-provider-signed-in")),
             (false, false, _) => None,
         };
-        // the card of a provider with several accounts says which of them it stands for
-        let status = match (status, label.filter(|_| several)) {
+        // the card of a provider with several accounts or channels says which of them it
+        // stands for
+        let channels = identities.len() > 1;
+        let identity = identities
+            .iter()
+            .find(|identity| identity.active)
+            .map(|identity| SharedString::from(identity.account.name.clone()));
+        let label = match channels {
+            true => identity,
+            false => label.filter(|_| several),
+        };
+        let status = match (status, label) {
             (Some(status), Some(label)) => Some(t!(
                 "settings-provider-status-account",
                 status = &status,
@@ -984,11 +1003,28 @@ impl SettingsView {
         let offer = match (cancel, stored) {
             (true, _) => Offer::Cancel(self.cancel_button(slug, cx)),
             (false, true) => {
-                let accounts = spare
-                    .is_some()
-                    .then(|| self.accounts_picker(kind, kept, spare, pending, cx));
+                let accounts = (spare.is_some() || channels).then(|| {
+                    let kept = match spare {
+                        Some(_) => kept,
+                        None => Vec::new(),
+                    };
+                    // only the account in use ticks the channel it acts as
+                    let identities = match channels {
+                        true => identities
+                            .into_iter()
+                            .map(|identity| music::Identity {
+                                active: active && identity.active,
+                                ..identity
+                            })
+                            .collect(),
+                        false => Vec::new(),
+                    };
+                    self.accounts_picker(slug, kept, identities, spare, pending, cx)
+                });
+                let edit =
+                    connection.map(|connection| self.edit_button(slug, connection, pending, cx));
                 Offer::Choice {
-                    tools: accounts.into_iter().collect(),
+                    tools: edit.into_iter().chain(accounts).collect(),
                     leave: Some(self.sign_out_button(slug, slug, pending, cx)),
                 }
             }
@@ -1076,17 +1112,40 @@ impl SettingsView {
         .into_any_element()
     }
 
-    /// The chevron that opens the menu of provider `kind`'s kept accounts, to switch to another
-    /// of them or sign another server in to the empty slot `spare`.
+    /// The chevron that opens the menu of the kept accounts of the provider `slug` belongs to, to
+    /// switch to another of them or sign another server in to the empty slot `spare`. The
+    /// `identities` of the account `slug` follow, to switch the one sign-in to another of its
+    /// accounts or channels.
     fn accounts_picker(
         &self,
-        kind: &'static str,
+        slug: &'static str,
         kept: Vec<Kept>,
+        identities: Vec<music::Identity>,
         spare: Option<&'static str>,
         pending: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = *cx.theme();
+        let kind = music::credentials::kind(slug);
+        let identities = identities.into_iter().map(|identity| {
+            let id = identity.account.id;
+            MenuItem::new(
+                SharedString::from(format!("identity-{slug}-{id}")),
+                identity.account.name,
+            )
+            .selected(identity.active)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.popovers.close();
+                this.chosen = Some(slug);
+                let switched = this
+                    .session
+                    .update(cx, |session, cx| session.switch_identity(slug, &id, cx));
+                if let Err(error) = switched {
+                    log::warn!("settings: cannot switch the {slug} account: {error:#}");
+                }
+                cx.notify();
+            }))
+        });
         let accounts = kept.into_iter().map(|account| {
             let slug = account.slug;
             MenuItem::new(SharedString::from(format!("switch-{slug}")), account.label)
@@ -1118,6 +1177,7 @@ impl SettingsView {
             .tint(theme.muted_foreground)
             .disabled(pending)
             .items(accounts)
+            .items(identities)
             .when(add.is_some(), |picker| {
                 picker.item(MenuItem::separator(SharedString::from(format!(
                     "add-account-{kind}-rule"
@@ -1148,6 +1208,35 @@ impl SettingsView {
             .small()
             .outline()
             .on_click(cx.listener(|this, _, _, cx| this.abandon(cx)))
+            .into_any_element()
+    }
+
+    /// The pencil that opens the stored sign-in of `slug` for editing, prefilled from
+    /// `connection`.
+    fn edit_button(
+        &self,
+        slug: &'static str,
+        connection: Box<music::Connection>,
+        pending: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = *cx.theme();
+
+        Button::new(SharedString::from(format!("edit-{slug}")))
+            .ghost()
+            .icon("icons/pencil.svg")
+            .tooltip("settings-provider-edit")
+            .tint(theme.muted_foreground)
+            .size(theme.metrics.control_small)
+            .px_0()
+            .disabled(pending)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.chosen = None;
+                this.credentials.fill(&connection, cx);
+                this.editing_credentials = true;
+                this.credentials_for = Some(slug);
+                cx.notify();
+            }))
             .into_any_element()
     }
 
@@ -1303,12 +1392,14 @@ impl SettingsView {
     }
 
     pub(super) fn open_credentials(&mut self, slug: &'static str, cx: &mut Context<Self>) {
+        self.editing_credentials = false;
         self.credentials_for = Some(slug);
         cx.notify();
     }
 
     pub(super) fn clear_credentials(&mut self, cx: &mut Context<Self>) {
         self.credentials_for = None;
+        self.editing_credentials = false;
         self.credentials.clear(cx);
     }
 
@@ -1321,26 +1412,19 @@ impl SettingsView {
         let Some(slug) = self.credentials_for else {
             return;
         };
-        let Some((server, username, password)) = self.credentials.filled(slug, cx) else {
+        let editing = self.editing_credentials;
+        let Some(method) = self.credentials.filled(slug, editing, cx) else {
             return;
         };
         self.clear_credentials(cx);
-        self.session.update(cx, |session, cx| {
-            session.sign_in(
-                slug,
-                SignIn::Credentials {
-                    server,
-                    username,
-                    password,
-                },
-                cx,
-            )
-        });
+        self.session
+            .update(cx, |session, cx| session.sign_in(slug, method, cx));
     }
 
     pub(super) fn credentials_prompt(&self, cx: &mut Context<Self>) -> impl IntoElement {
         CredentialsPrompt::new(&self.credentials)
             .provider(self.credentials_for.unwrap_or("subsonic"))
+            .editing(self.editing_credentials)
             .on_submit(cx.listener(|this, _, _, cx| this.submit_credentials(cx)))
             .on_cancel(cx.listener(|this, _, _, cx| this.abandon_credentials(cx)))
     }
@@ -1561,8 +1645,8 @@ fn line(theme: &Theme, step: Text) -> Pixels {
 
 /// What a service card ends with.
 pub(super) enum Offer {
-    /// The card is a choice between accounts. The sign out button shows on hover when there is
-    /// an account to leave, and the `tools` after it always show, at the card's very end.
+    /// The card is a choice between accounts. The `tools` always show, and the sign out button
+    /// after them, at the card's very end, shows on hover when there is an account to leave.
     Choice {
         tools: Vec<AnyElement>,
         leave: Option<AnyElement>,
@@ -1581,8 +1665,8 @@ pub(super) enum Offer {
 /// (`active`) has its mark in its `brand` colour, and its status and border in the theme's
 /// primary colour. One with an account (`stored`) shares its secondary fill with a muted mark,
 /// and one without has only a dashed outline and a faint mark. Under the pointer the mark warms to its colour and the fill
-/// lightens. The sign out button keeps a slot of its own, shown on hover and always on the
-/// active card, so nothing moves as it comes and goes. A sign-in error wraps under the name on a
+/// lightens. The sign out button keeps a slot of its own at the very end, shown on hover and
+/// always on the active card, so nothing moves as it comes and goes. A sign-in error wraps under the name on a
 /// line of its own, and a status that reports trouble (`alert`) is red. Screen readers hear the
 /// card as one node named after the service, a radio button for an account to switch to, a
 /// button for one to sign in to and a group around controls of its own, with the status, hint
@@ -1663,6 +1747,7 @@ impl RenderOnce for ProviderCard {
             Offer::Choice { tools, leave } => div()
                 .flex()
                 .items_center()
+                .children(tools)
                 .child(
                     div()
                         .flex()
@@ -1674,7 +1759,6 @@ impl RenderOnce for ProviderCard {
                         })
                         .children(leave.filter(|_| active || hover > 0.)),
                 )
-                .children(tools)
                 .into_any_element(),
             Offer::SignIn(hint) => div()
                 .text_size(theme.text(Text::Label))

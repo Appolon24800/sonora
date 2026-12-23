@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use gpui::{App, Context, Entity, Task};
-use music::{ArtistRef, ItemId, Plays, Track, TrackId};
+use music::{ArtistRef, ItemId, PlayedFrom, Plays, Track, TrackId};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension as _, TransactionBehavior, params, params_from_iter};
 use storage::Database;
@@ -402,6 +402,18 @@ impl History {
 
     pub fn tracks(&self) -> &[Track] {
         &self.tracks
+    }
+
+    /// How often the listener played the song `id` as far as the kept history goes, and when
+    /// last, as a Unix time. `None` for a song the history does not hold.
+    pub fn plays_of(&self, id: &TrackId) -> Option<(usize, i64)> {
+        let mut plays = self
+            .tracks
+            .iter()
+            .filter(|track| track.id.as_ref() == Some(id))
+            .filter_map(|track| track.added_at);
+        let first = plays.next()?;
+        Some(plays.fold((1, first), |(count, last), at| (count + 1, last.max(at))))
     }
 
     /// Whether the provider holds older plays than the list shows.
@@ -809,14 +821,18 @@ impl History {
         let Some(client) = self.session.read(cx).client() else {
             return;
         };
-        let playlist_id = self
+        let from = self
             .playback
             .read(cx)
             .origin(cx)
-            .filter(|origin| origin.whence == Whence::Playlist)
-            .map(|origin| origin.id.to_string());
+            .filter(|origin| matches!(origin.whence, Whence::Playlist | Whence::Station))
+            .map(|origin| (origin.whence, origin.id.to_string()));
         self.io.spawn(async move {
-            if let Err(error) = client.report_play(&track_id, playlist_id.as_deref()).await {
+            let from = from.as_ref().map(|(whence, id)| match whence {
+                Whence::Station => PlayedFrom::Station(id),
+                _ => PlayedFrom::Playlist(id),
+            });
+            if let Err(error) = client.report_play(&track_id, from).await {
                 log::warn!("history: cannot report the play to the provider: {error:#}");
             }
         });

@@ -49,7 +49,7 @@ android {
         minSdk = providers.gradleProperty("sonoraMinSdk").get().toInt()
         targetSdk = 36
         versionCode = 22
-        versionName = "0.53.0"
+        versionName = "0.55.1"
         ndk {
             abiFilters += packagedAbis.get().split(',')
         }

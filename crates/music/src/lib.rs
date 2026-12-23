@@ -30,6 +30,7 @@ pub use item_id::ItemId;
 mod track_id;
 pub use track_id::TrackId;
 pub mod trouble;
+pub mod universal;
 pub mod vault;
 
 use std::collections::{HashMap, HashSet};
@@ -51,8 +52,8 @@ pub use models::{
     ImportedPlaylist, Lyrics, LyricsAttribution, LyricsHit, LyricsLane, LyricsLine, LyricsQuery,
     LyricsSubmitter, LyricsWord, Meta, Mixed, OutlineEntry, PinOutcome, PinTarget, PinTargetKind,
     Playlist, PlaylistDetail, PlaylistFolder, Plays, RadioStation, ReleaseType, RomanizedText,
-    SavedArtist, ScanDepth, ScanReport, SectionLink, SkipSegment, StationDraft, Track, TrackKey,
-    TrackMeta, TrackNotes, TrackTags, UpcomingRelease, UserDetail, UserProfile, Voice,
+    SavedArtist, ScanDepth, ScanReport, SectionLink, SkipSegment, Station, StationDraft, Track,
+    TrackKey, TrackMeta, TrackNotes, TrackTags, UpcomingRelease, UserDetail, UserProfile, Voice,
     WritingSystem, share_text,
 };
 pub use redact::redact;
@@ -125,6 +126,14 @@ pub enum MediaKind {
     Album,
     Artist,
     Playlist,
+}
+
+/// The collection a play is reported from, for a provider that counts plays per collection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayedFrom<'a> {
+    Playlist(&'a str),
+    /// A station of the provider's own, which [`features::Stations`] plays.
+    Station(&'a str),
 }
 
 /// What `MusicApi::report` tells the provider's server about the current track.
@@ -350,9 +359,9 @@ pub trait MusicApi: Send + Sync {
     }
 
     /// Tells the provider a track has started playing, so the play counts on the provider's
-    /// own side. `playlist_id` names the playlist it came from, when there is one. A provider
-    /// that keeps no history keeps the default and makes no request.
-    async fn report_play(&self, _track_id: &str, _playlist_id: Option<&str>) -> Result<()> {
+    /// own side. `from` names the playlist or station it came from, when there is one. A
+    /// provider that keeps no history keeps the default and makes no request.
+    async fn report_play(&self, _track_id: &str, _from: Option<PlayedFrom<'_>>) -> Result<()> {
         Ok(())
     }
 
@@ -969,10 +978,8 @@ pub trait Player: Send + Sync {
     /// to the account's other devices plays the track there so they see what comes next.
     fn within(&self, _collection: Option<&connect::Collection>) {}
 
-    /// Names the provider's songs the queue plays after the current track, in its own order, for
-    /// an engine whose service shows them to the account's other apps. It comes ahead of every
-    /// load and again whenever the queue changes, often with the same songs.
-    fn lineup(&self, _upcoming: Vec<connect::QueuedTrack>) {}
+    /// Shares the current queue ahead of a load and on later edits.
+    fn lineup(&self, _queue: connect::QueueWindow) {}
 
     /// Tells the engine how the queue repeats, for an engine whose service shows that to the
     /// account's other apps. The queue still decides what plays.
@@ -1160,11 +1167,24 @@ pub enum SignIn {
     Anonymous,
     Secret,
     Path(Vec<PathBuf>),
+    /// A server of the user's own. An empty password on an account that is already stored keeps
+    /// the stored one, so an edit can change the address or the name alone. `name` is what the
+    /// user calls the connection, `None` to go by the username.
     Credentials {
         server: String,
         username: String,
         password: String,
+        name: Option<String>,
     },
+}
+
+/// What a stored sign-in to a server of the user's own was made with, for the form that edits
+/// it. The password stays out, so the form leaves it empty to keep the stored one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connection {
+    pub server: String,
+    pub username: String,
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1242,6 +1262,14 @@ pub struct AccountChoice {
     pub id: String,
     pub name: String,
     pub detail: Option<String>,
+}
+
+/// One account or channel a stored sign-in can act as without signing in again, and whether it
+/// is the one in use.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Identity {
+    pub account: AccountChoice,
+    pub active: bool,
 }
 
 /// What the choices in a `SignInPrompt::Accounts` are, which decides how the picker asks.
@@ -1420,6 +1448,19 @@ pub trait MusicProvider: Send + Sync {
         anyhow::bail!("this provider has no libraries")
     }
 
+    /// Every account or channel the stored sign-in can act as without signing in again, such as
+    /// the channels of the Google accounts one browser session holds, with the one in use marked.
+    /// It reads what is stored and asks the service nothing. Empty for a sign-in that is one
+    /// identity.
+    fn identities(&self) -> Vec<Identity> {
+        Vec::new()
+    }
+    /// Keeps `id`, one of [`MusicProvider::identities`], as the identity the stored sign-in acts
+    /// as. It only stores the choice, so a live session applies it once it is rebuilt.
+    fn choose_identity(&self, _id: &str) -> Result<()> {
+        anyhow::bail!("this provider has no identities to choose from")
+    }
+
     /// A factory for the provider's playback engine that can work without sign-in and scan,
     /// so playback can start before the library has loaded. Only for a provider whose tracks
     /// are files.
@@ -1455,6 +1496,11 @@ pub trait MusicProvider: Send + Sync {
         None
     }
     fn location(&self) -> Option<String> {
+        None
+    }
+    /// The stored sign-in to a server of the user's own, for a form that changes its address,
+    /// username, password or name. `None` where the sign-in cannot be edited this way.
+    fn connection(&self) -> Option<Connection> {
         None
     }
     /// The host to open a connection to when checking whether the network is back. `None`
