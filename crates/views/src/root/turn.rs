@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Pixels, Window};
+use input::{CHECKLIST_CONTEXT, COVER_VIEWER_CONTEXT, POWERBAR_CONTEXT};
 use router::{Destination, back, navigate};
 
 use super::Root;
@@ -76,12 +77,23 @@ impl Root {
     /// halfway through, such as a setting, a menu or a dialog.
     fn free_to_turn(&self, window: &Window, cx: &Context<Self>) -> bool {
         let page = router::trail(cx).read(cx).current();
+        // A search field keeps the focus once its keyboard has gone, and does not count.
+        let busy = window.context_stack().iter().any(|context| {
+            [
+                ui::FORM_CONTEXT,
+                COVER_VIEWER_CONTEXT,
+                POWERBAR_CONTEXT,
+                CHECKLIST_CONTEXT,
+            ]
+            .iter()
+            .any(|open| context.contains(open))
+        });
         !self.signing_in
             && self.playback.read(cx).has_shown_track(cx)
             && !page.in_settings()
             && page != Destination::Customize
             && !ui::menu_open(cx)
-            && !crate::holds_escape(window)
+            && !busy
     }
 }
 
