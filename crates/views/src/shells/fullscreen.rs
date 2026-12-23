@@ -209,6 +209,14 @@ impl VolumeHost for FullscreenView {
 }
 
 impl FullscreenView {
+    /// How much room the title bar takes above the player. A phone gives it to the cover.
+    pub(crate) fn crown(window: &Window, cx: &App) -> Pixels {
+        match ui::touch::touch_layout() {
+            true => Pixels::ZERO,
+            false => Chrome::crown(window, cx),
+        }
+    }
+
     /// How far above the window's bottom edge the page ends from `Room::Wide` up, which puts the
     /// row along the bottom level with the corner.
     fn deck_foot(window: &Window, cx: &App) -> Pixels {
@@ -1734,7 +1742,6 @@ impl Render for FullscreenView {
         let viewport = Chrome::viewport(window);
         let room = Chrome::window_room(window);
         let narrow = !room.fits(Room::Wide);
-        let phone = ui::touch::phone_layout(window);
         let split = !narrow && self.panel.is_some();
         let edges = window.insets().effective();
         self.watch(window, cx);
@@ -1807,7 +1814,7 @@ impl Render for FullscreenView {
         // The player runs down to the screen's edge, over the system bar or cutout at the foot,
         // and keeps everything that answers the pointer clear of that room.
         let ground = Chrome::foot(window);
-        let stack = Chrome::crown(window, cx) + rem * (COLUMN_GAP * 2.) + foot + meta;
+        let stack = Self::crown(window, cx) + rem * (COLUMN_GAP * 2.) + foot + meta;
         // The dock reserves the cap it clamps itself to while fading, and nothing at all once
         // it is hidden, which is the whole difference between the awake and the resting fit.
         let dock = match (narrow, split) {
@@ -1829,7 +1836,7 @@ impl Render for FullscreenView {
         // that overhangs the top edge loses a strip off the cover itself, which is the whole
         // reason the resting size can never reach further up than the room above the cover.
         let slack = (viewport.height - stack - dock - near).max(Pixels::ZERO);
-        let above = Chrome::crown(window, cx) + slack / 2. - px(COVER_LAYER_PAD);
+        let above = Self::crown(window, cx) + slack / 2. - px(COVER_LAYER_PAD);
         // Below `Room::Wide` the bar keeps its footprint while the controls sleep, so the cover
         // has nothing to grow into.
         let far = match narrow {
@@ -2003,7 +2010,7 @@ impl Render for FullscreenView {
             .update(cx, |aside, cx| aside.set_bar_clearance(clearance, cx));
         // Below `Room::Wide` the pill floats over the panel's foot. On a touch layout the panel's
         // last rows and its floating button keep clear of it.
-        let cover = match narrow && phone {
+        let cover = match narrow && ui::touch::touch_layout() {
             true => pill + px(PILL_LIFT),
             false => Pixels::ZERO,
         };
@@ -2039,7 +2046,7 @@ impl Render for FullscreenView {
                 };
                 // A touch layout has no title bar over the player, so the cutout's room at the
                 // top is the player's own to keep clear.
-                this.when(phone, |this| this.pt(edges.top))
+                this.when(ui::touch::touch_layout(), |this| this.pt(edges.top))
                     .pl(page + edges.left)
                     .pr(page + edges.right)
             })
@@ -2115,9 +2122,10 @@ impl Render for FullscreenView {
                 )
             })
             .children(behind)
-            .when(phone && staged && self.on_show, |this| {
-                this.child(self.dismiss_zone(narrow, foot + ground, cx))
-            })
+            .when(
+                ui::touch::touch_layout() && staged && self.on_show,
+                |this| this.child(self.dismiss_zone(narrow, foot + ground, cx)),
+            )
             .child({
                 let column = staged.then(|| {
                     div()

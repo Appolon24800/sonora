@@ -312,6 +312,10 @@ struct Status {
     under: bool,
     /// Whether a back gesture shows a page that may not stay, so the icons wait for its end.
     held: bool,
+    /// Whether the title bar stands where the icons would, on a phone on its side.
+    titled: bool,
+    /// How far down the main scroller stood when it last said so.
+    offset: Pixels,
     /// What the page on show asks for, and what the system was last told.
     asked: Option<host::StatusBar>,
     last: Option<host::StatusBar>,
@@ -340,7 +344,10 @@ impl Status {
     /// Only a page that runs up under the icons hides them as it scrolls. The strip above any
     /// other page stays empty, so the icons stay there.
     fn mode(&self, offset: Pixels, dark_icons: bool) -> host::StatusBar {
-        match (self.allowed, self.under && offset > Pixels::ZERO) {
+        match (
+            self.allowed && !self.titled,
+            self.under && offset > Pixels::ZERO,
+        ) {
             (false, _) => host::StatusBar::Hidden,
             (true, true) => host::StatusBar::Scrolled,
             (true, false) => host::StatusBar::Visible { dark_icons },
@@ -374,8 +381,21 @@ impl Chrome {
         let dark_icons = cx.theme().background.l >= 0.5;
         let status = cx.default_global::<Status>();
         let mode = status.mode(offset, dark_icons);
+        status.offset = offset;
         status.asked = Some(mode);
         status.tell();
+    }
+
+    /// Hides the status icons for as long as the title bar stands in their place.
+    pub(crate) fn status_titled(titled: bool, cx: &mut App) {
+        if !ui::touch::touch_layout() {
+            return;
+        }
+        let status = cx.default_global::<Status>();
+        if std::mem::replace(&mut status.titled, titled) != titled && status.asked.is_some() {
+            let offset = status.offset;
+            Self::status_offset(offset, cx);
+        }
     }
 
     /// Keeps the status icons as they are while a back gesture shows the page before, and lets
@@ -555,10 +575,10 @@ impl Chrome {
         });
     }
 
-    /// How much room the title bar takes above the page. A touch layout has none, and the page
+    /// How much room the title bar takes above the page. An upright phone has none, and the page
     /// keeps only the cutout's room there, which the workspace and the player pad themselves.
     pub fn crown(window: &Window, cx: &App) -> Pixels {
-        match ui::touch::touch_layout() {
+        match ui::touch::phone_layout(window) {
             true => Pixels::ZERO,
             false => ui::snapped(cx.theme().metrics.title_bar, window),
         }

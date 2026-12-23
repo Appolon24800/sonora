@@ -842,7 +842,7 @@ impl StatefulInteractiveElement for Menu {}
 
 impl RenderOnce for Menu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let menu = match crate::touch::touch_menu_layout(window) {
+        let menu = match crate::touch::phone_layout(window) {
             true => touch_menu(self),
             false => self,
         };
@@ -867,7 +867,7 @@ impl RenderOnce for Menu {
             touch_reset,
             shown,
         } = menu;
-        let compact = crate::touch::touch_menu_layout(window);
+        let compact = crate::touch::phone_layout(window);
         let tap = crate::touch::touch_layout();
         // Long-press menus are opened by the touch gesture itself. The pointer must be free to
         // lift without the desktop drag-to-pick behavior selecting a row.

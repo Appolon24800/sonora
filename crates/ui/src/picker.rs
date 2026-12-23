@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, App, Hsla, Pixels, SharedString, StyleRefinement, Window, px};
+use gpui::{AnyElement, App, Hsla, Pixels, SharedString, StyleRefinement, Window, px, size};
 
 use crate::button::Button;
 use crate::menu::{Menu, MenuItem, TRIGGER_GAP};
@@ -269,15 +269,15 @@ impl RenderOnce for Picker {
         let theme = *cx.theme();
         // an icon trigger draws no box, so on touch it takes a finger-sized area unseen, while
         // a labelled one keeps its drawn size
-        let min_hit_size = min_hit_size.or_else(|| {
-            (crate::touch::touch_layout() && matches!(face, Face::Icon(_)))
-                .then_some(theme.metrics.touch_target)
-        });
+        let least = match min_hit_size {
+            Some(side) => Some(size(side, side)),
+            None => crate::touch::icon_size(window, cx).filter(|_| matches!(face, Face::Icon(_))),
+        };
         let height = match small {
             true => theme.metrics.control_small,
             false => theme.metrics.control,
         };
-        let drop = height.max(min_hit_size.unwrap_or_default()) + TRIGGER_GAP;
+        let drop = height.max(least.unwrap_or_default().height) + TRIGGER_GAP;
 
         let button = match face {
             Face::Label(current) => Button::new(SharedString::from(format!("{key}-picker")))
@@ -293,7 +293,9 @@ impl RenderOnce for Picker {
         };
         let button = button
             .when(small, Button::small)
-            .when_some(min_hit_size, Button::min_hit_size)
+            .when_some(least, |this, least| {
+                this.min_w(least.width).min_h(least.height)
+            })
             .when(ghost, Button::ghost)
             .when_some(name.clone(), Button::name)
             .when_some(leading, Button::leading)

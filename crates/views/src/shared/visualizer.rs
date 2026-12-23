@@ -94,13 +94,14 @@ impl VisualizerDrive {
         state.visible = true;
         state.playing = playing;
         state.seen = Some(Instant::now());
-        let phone = ui::touch::phone_layout(window);
         state.visibility.get_or_insert_with(|| {
             let weak = Rc::downgrade(&self.state);
             window.observe_window_visibility(move |visibility, _, cx| {
                 if visibility.is_visible() {
                     cx.notify(watch);
-                } else if phone && let Some(state) = weak.upgrade() {
+                } else if ui::touch::touch_layout()
+                    && let Some(state) = weak.upgrade()
+                {
                     // Hidden windows receive no frame in which to release the analyzer.
                     state.borrow_mut().listening = None;
                 }
@@ -257,12 +258,12 @@ impl VisualizerDrive {
             if let Some(second) = second {
                 cx.notify(second);
             }
-            if !ui::touch::phone_layout(window) {
+            if !ui::touch::touch_layout() {
                 window.on_next_frame(|_, _| {});
             }
         }
         let weak = Rc::downgrade(&self.state);
-        if ui::touch::phone_layout(window) {
+        if ui::touch::touch_layout() {
             window.on_next_frame(move |window, cx| {
                 if let Some(state) = weak.upgrade() {
                     Self { state }.step(watch, window, cx);

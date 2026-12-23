@@ -596,7 +596,7 @@ impl RenderOnce for Button {
             && sized_by_content(base.style());
 
         let theme = cx.theme();
-        let touch = crate::touch::touch_layout();
+        let touch = crate::touch::icon_size(window, cx);
         let ghost = matches!(variant, Variant::Ghost);
         let icon_only = label.is_none()
             && leading.is_none()
@@ -879,10 +879,10 @@ impl RenderOnce for Button {
             .h(height)
             .px(padding)
             // a ghost icon draws no box, so on touch it takes a finger-sized area unseen
-            .when(touch && small && icon_only && ghost, |this| {
-                this.min_h(theme.metrics.touch_target)
-                    .min_w(theme.metrics.touch_target)
-            })
+            .when_some(
+                touch.filter(|_| small && icon_only && ghost),
+                |this, least| this.min_h(least.height).min_w(least.width),
+            )
             .rounded(radius)
             // Mid-resize the box is narrower or wider than what it holds, so the content keeps
             // its own width from the leading edge and the box clips it as it grows, all but a

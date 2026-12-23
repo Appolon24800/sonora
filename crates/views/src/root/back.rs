@@ -501,7 +501,7 @@ impl Root {
                 Pixels::ZERO,
                 radius,
                 Some(Ground::Page),
-                workspace,
+                self.workspace_under(workspace, window, cx),
             )))
             .child(pose.shade(1., cx))
             .child(Peeled::live(player, pose, window, cx))

@@ -568,6 +568,7 @@ impl Render for TitleBar {
         let radius = crate::chrome::window_radius(settings, cx, window);
         #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
         let radius: Option<Pixels> = None;
+        let sides = window.insets().effective();
 
         div()
             .id("title-bar")
@@ -575,6 +576,9 @@ impl Render for TitleBar {
             .flex()
             .items_center()
             .w_full()
+            // The bar's ground runs beside a cutout, and its controls keep clear of it.
+            .pl(sides.left)
+            .pr(sides.right)
             .h(height)
             .flex_none()
             .when_some(radius, |this, radius| this.rounded_t(radius))

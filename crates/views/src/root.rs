@@ -830,8 +830,39 @@ impl Root {
 
         match self.view {
             RootView::Workspace => self.shells.workspace.read(cx).title_bar(content, cx),
+            // A phone's player has no bar, so the bar stays the workspace's, which shows under it.
+            RootView::Fullscreen if ui::touch::touch_layout() => {
+                self.shells.workspace.read(cx).title_bar(content, cx)
+            }
             RootView::Fullscreen => self.shells.fullscreen.read(cx).title_bar(content, cx),
         }
+    }
+
+    /// The workspace as it stands under a player over it. A phone's player covers the title bar
+    /// too, so on its side the bar comes along.
+    fn workspace_under(
+        &self,
+        workspace: impl IntoElement,
+        window: &Window,
+        cx: &App,
+    ) -> impl IntoElement {
+        let bar = match ui::touch::touch_layout() {
+            true => Chrome::crown(window, cx),
+            false => Pixels::ZERO,
+        };
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .when(bar > Pixels::ZERO, |this| {
+                this.child(
+                    self.title_bar
+                        .clone()
+                        .cached(StyleRefinement::default().w_full().h(bar).flex_none()),
+                )
+            })
+            .child(workspace)
     }
 
     /// Opens settings on the page they last showed, inside the workspace.
@@ -845,9 +876,7 @@ impl Root {
     /// ignore it. A page still loading ignores it too, so a held key or repeated presses cannot
     /// keep restarting the load. The title-bar button turns until the page has its data.
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        if let Some(busy) = self.refresh_page(cx)
-            && !ui::touch::touch_layout()
-        {
+        if let Some(busy) = self.refresh_page(cx) {
             self.title_bar
                 .update(cx, |bar, cx| bar.refreshing(busy, cx));
         }
@@ -1728,9 +1757,13 @@ impl Render for Root {
         // The shell on its way out keeps the theme it wore, so a light workspace stays light
         // under the dark fullscreen coming in and the dark player stays dark over the workspace.
         let parted = self.parted.unwrap_or(theme);
-        // A touch layout has no title bar. The sidebar opens from a swipe, the system goes back,
+        // An upright phone has no title bar. The sidebar opens from a swipe, the system goes back,
         // account and settings sit in the sidebar, and a page's tools stand in the workspace.
-        let bar = Chrome::crown(window, cx);
+        let bar = match self.view {
+            RootView::Fullscreen => FullscreenView::crown(window, cx),
+            RootView::Workspace => Chrome::crown(window, cx),
+        };
+        Chrome::status_titled(bar > Pixels::ZERO, cx);
         // While fullscreen opens, the workspace it leaves stays whole under the title bar and the
         // player's ground fades in over it. gpui fades each primitive on its own rather than a
         // subtree as one, so fading the workspace out instead would keep its stacked panels
@@ -1762,7 +1795,7 @@ impl Render for Root {
                         // With no title bar to turn clear, nothing up there is chrome's to paint.
                         (true, false) => None,
                     },
-                    self.shells.workspace.clone(),
+                    self.workspace_under(self.shells.workspace.clone(), window, cx),
                 ))
         });
         let arriving = opening.then(|| {
@@ -1835,7 +1868,7 @@ impl Render for Root {
                         .child(
                             parting(
                                 &parted,
-                                bar,
+                                FullscreenView::crown(window, cx),
                                 radius,
                                 match ambient::shown(cx) {
                                     true => Some(Ground::Field(self.ambient.clone())),

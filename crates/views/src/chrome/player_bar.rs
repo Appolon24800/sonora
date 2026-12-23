@@ -753,7 +753,7 @@ impl PlayerBar {
             PlayerBarIsland::Fits => true,
         };
         let room = Chrome::viewport(window).width - Self::clear(cx) * 2.;
-        (!ui::touch::touch_layout() || ui::touch::horizontal_layout(window))
+        !ui::touch::phone_layout(window)
             && wanted
             && !Self::stacked(window, layout)
             && room >= Self::island_least(layout, window, cx)

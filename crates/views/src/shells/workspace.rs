@@ -514,10 +514,7 @@ impl Render for Workspace {
         // its own ground, as the title bar does above.
         let sides = window.insets().effective();
         // Album, playlist and artist pages draw their own toolbar over their backdrop.
-        // Android has no title bar in either orientation, so page tools still belong in the
-        // workspace on a horizontal window. The compact spacing decisions use `phone_layout`
-        // at the individual controls that need them.
-        let touch = ui::touch::touch_layout();
+        let touch = ui::touch::phone_layout(window);
         let tools = touch.then_some(self.tools.clone()).flatten();
         let home =
             self.content.entity_type() == std::any::TypeId::of::<crate::screens::home::HomeView>();
@@ -571,7 +568,7 @@ impl Render for Workspace {
         // The disk a pull brings down draws alone, over a page that may swap its content for a
         // loading state under it. A page under a tool row or the status icons starts below the
         // cutout already.
-        let pull = touch.then(|| {
+        let pull = ui::touch::touch_layout().then(|| {
             let lead = match bare || tools.is_some() {
                 true => Pixels::ZERO,
                 false => sides.top,
@@ -658,6 +655,17 @@ impl Render for Workspace {
                             .child(strip().top(top).bottom_0().left_0().w(sides.left))
                             .child(strip().top(top).bottom_0().right_0().w(sides.right))
                     })
+                    // On its side, the strip beside the cutout goes on with what it borders.
+                    .when(!touch && sides.left + sides.right > Pixels::ZERO, |this| {
+                        let strip = |beside: Pixels| {
+                            div().absolute().top_0().bottom_0().bg(match beside {
+                                Pixels::ZERO => theme.background,
+                                _ => theme.sidebar,
+                            })
+                        };
+                        this.child(strip(left).left_0().w(sides.left))
+                            .child(strip(right).right_0().w(sides.right))
+                    })
                     .when(!overlay, |this| this.child(sidebar))
                     .child(
                         div()
@@ -681,7 +689,7 @@ impl Render for Workspace {
                             // A two-finger swipe across the page steps through its history,
                             // as in a browser.
                             .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
-                                if !ui::touch::phone_layout(window) {
+                                if !ui::touch::touch_layout() {
                                     this.swipe_cue
                                         .update(cx, |cue, cx| cue.follow(event, window, cx));
                                 }

@@ -8,32 +8,37 @@ use gpui::{
     TouchPhase, Window, canvas, px, size,
 };
 
+use crate::theme::ActiveTheme as _;
+
+/// The least size of an icon button on a phone on its side.
+const SIDEWAYS: Size<Pixels> = size(px(40.), px(32.));
+
 /// Whether controls should keep their touch sizes regardless of the last input device.
 pub fn touch_layout() -> bool {
     cfg!(target_os = "android") || phone_size().is_some()
 }
 
-/// Whether a touch window has enough horizontal room to use the desktop arrangement.
-///
-/// Android keeps the same controls and gestures in both orientations, but a landscape window
-/// should keep the desktop proportions once it is wide enough. Callers that need the compact
-/// phone arrangement should use [`phone_layout`] instead of checking [`touch_layout`] alone.
-pub fn horizontal_layout(window: &Window) -> bool {
+/// Whether the window takes the phone's own arrangement: a drawer, a mini player and no title bar.
+/// A touch window on its side with room for it takes the desktop's instead, and there
+/// [`touch_layout`] still says that a finger drives it.
+pub fn phone_layout(window: &Window) -> bool {
     if !touch_layout() {
         return false;
     }
     let viewport = window.viewport_size();
-    viewport.width > viewport.height && viewport.width >= crate::ROOMY
+    let edges = window.insets().effective();
+    let room = viewport.width - edges.left - edges.right;
+    viewport.width <= viewport.height || room < crate::ROOMY
 }
 
-/// Whether a touch window needs the compact phone arrangement.
-pub fn phone_layout(window: &Window) -> bool {
-    touch_layout() && !horizontal_layout(window)
-}
-
-/// Whether menus should use the touch navigation treatment instead of desktop popovers.
-pub fn touch_menu_layout(window: &Window) -> bool {
-    phone_layout(window)
+/// The least size of an icon button that draws no box, for a finger. In the desktop's arrangement
+/// it only widens, since those rows are as low as the desktop's.
+pub fn icon_size(window: &Window, cx: &App) -> Option<Size<Pixels>> {
+    let target = cx.theme().metrics.touch_target;
+    touch_layout().then(|| match phone_layout(window) {
+        true => size(target, target),
+        false => SIDEWAYS,
+    })
 }
 
 /// Whether touch affordances apply, from the last input or desktop phone mode.
