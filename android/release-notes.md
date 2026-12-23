@@ -1,4 +1,3 @@
-Sonora 0.55.1, Android build 26. This stable ARM64 release tidies the player of a phone held sideways.
+Sonora 0.55.1, Android build 27. This stable ARM64 release hides the gesture bar in the full-screen player.
 
-- The cover is larger, without the empty space under it.
-- The cover and the controls stand in the middle of the screen, whichever side the camera is on.
+- The gesture bar goes away while the full-screen player is open. Going back and going home still take one swipe.
