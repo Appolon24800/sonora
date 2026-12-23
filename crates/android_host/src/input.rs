@@ -1,7 +1,10 @@
 //! Touch and hardware key events from Kotlin, which calls these on Android's UI thread.
 
-use gpui_mobile::android::host::{self, Pointer};
-use std::cell::RefCell;
+use gpui_mobile::android::{
+    event_instant,
+    host::{self, Pointer},
+};
+use std::{cell::RefCell, time::Instant};
 
 use jni::{
     Env, EnvUnowned, bind_java_type,
@@ -38,14 +41,17 @@ bind_java_type! {
     },
 }
 
-/// Called from `Activity.dispatchTouchEvent`. Returns whether GPUI took the event.
+/// Called from `Activity.dispatchTouchEvent` with the time of the event in nanoseconds. Returns
+/// whether GPUI took the event.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>(
     mut env: EnvUnowned<'caller>,
     _this: JObject<'caller>,
     event: MotionEvent<'caller>,
+    nanos: jlong,
 ) -> jboolean {
     env.with_env(|env| -> Result<jboolean, Error> {
+        let time = event_instant(nanos);
         let action = event.get_action_masked(env)?.max(0) as u32;
         let count = event.get_pointer_count(env)?;
         if action == ACTION_DOWN {
@@ -54,7 +60,7 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>
         if count == 1 {
             let pointer = pointer_at(&event, env, 0)?;
             track_live(action, 0, &[pointer]);
-            return Ok(host::motion_event(action, 0, &[pointer]));
+            return Ok(host::motion_event(action, 0, &[pointer], time));
         }
 
         let index = event.get_action_index(env)?.max(0) as usize;
@@ -68,7 +74,7 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>
             cancel_touches();
         }
         track_live(action, index, &pointers);
-        Ok(host::motion_event(action, index, &pointers))
+        Ok(host::motion_event(action, index, &pointers, time))
     })
     .resolve::<LogErrorAndDefault>()
 }
@@ -79,7 +85,7 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>
 pub(crate) fn cancel_touches() {
     let stale = LIVE.with_borrow_mut(std::mem::take);
     if !stale.is_empty() {
-        host::motion_event(ACTION_CANCEL, 0, &stale);
+        host::motion_event(ACTION_CANCEL, 0, &stale, Instant::now());
     }
 }
 

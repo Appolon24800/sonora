@@ -975,7 +975,7 @@ impl Sprung {
             self.jump(target);
             return target;
         }
-        let now = Instant::now();
+        let now = window.frame_time();
         let elapsed = self.beat.map_or(Duration::ZERO, |beat| {
             now.duration_since(beat).min(STEP_STALL)
         });

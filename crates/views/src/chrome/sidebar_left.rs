@@ -53,12 +53,9 @@ const BAR_INSET: Pixels = px(2.);
 /// The side padding of a navigation row, which the library heading lines up with. It matches
 /// the regular `ui::Button`.
 const ROW_INSET: Pixels = px(12.);
-/// How far a finger moves before its drag chooses between scrolling the page and pulling the
-/// sidebar.
-const SLOP: Pixels = px(8.);
-/// How far a finger has to carry the sidebar before letting go fast counts as a flick. A tap
-/// that slipped moves less.
-const FLICK_FROM: Pixels = px(16.);
+/// How far a drag has to carry the sidebar before letting go fast counts as a flick. A tap that
+/// slipped moves less.
+const FLICK_FROM: Pixels = px(8.);
 /// The spring the overlaid sidebar slides in and out on.
 const SLIDE: SpringConfig = ui::spring(0.3, 0.);
 /// How much of the overlaid sidebar a back gesture puts away before it is let go.
@@ -327,7 +324,7 @@ impl SidebarLeft {
         }
         pull.x += delta.x;
         pull.y += delta.y;
-        if pull.sideways.is_none() && (pull.x.abs() > SLOP || pull.y.abs() > SLOP) {
+        if pull.sideways.is_none() && (pull.x != Pixels::ZERO || pull.y != Pixels::ZERO) {
             let towards = (pull.x > Pixels::ZERO) != open;
             pull.sideways = Some(towards && pull.x.abs() > pull.y.abs());
         }

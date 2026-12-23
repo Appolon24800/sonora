@@ -258,7 +258,7 @@ impl Glide {
             }
             drift.carry(scroll);
 
-            let now = Instant::now();
+            let now = window.frame_time();
             let elapsed = drift
                 .beat
                 .replace(now)

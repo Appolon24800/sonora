@@ -102,16 +102,16 @@ const SEEK_SPRING: Duration = Duration::from_millis(420);
 const SEEK_BOUNCE: f32 = 0.2;
 /// How close to open or shut the seek line's spring has to come to count as landed.
 const SEEK_REST: f32 = 1e-3;
-/// How far a finger moves over the mini player before its drag chooses a way.
+/// How far the song has to be from its place for a new touch to leave it to the slide it is on.
 const SWIPE_SLOP: Pixels = px(8.);
 /// How far towards a side, as a share of the song's room, a drag has to carry the song before
 /// letting go changes it.
 const SWIPE_REACH: f32 = 0.3;
-/// How far a finger has to carry the song before letting go fast counts as a flick. A tap that
+/// How far a drag has to carry the song before letting go fast counts as a flick. A tap that
 /// slipped moves less.
-const SWIPE_FLICK_FROM: Pixels = px(16.);
+const SWIPE_FLICK_FROM: Pixels = px(8.);
 /// How far up a finger has to drag the mini player before it opens the player.
-const SWIPE_OPEN: Pixels = px(28.);
+const SWIPE_OPEN: Pixels = px(20.);
 /// The same spring moves the outgoing and incoming songs one bar width apart.
 const SONG_SLIDE: SpringConfig = Springs::SWAP_IN;
 const SONG_REST: f32 = 1e-3;
@@ -1287,8 +1287,7 @@ impl PlayerBar {
             TouchPhase::Started | TouchPhase::Moved => {
                 swipe.x += delta.x;
                 swipe.y += delta.y;
-                if swipe.way.is_none() && (swipe.x.abs() > SWIPE_SLOP || swipe.y.abs() > SWIPE_SLOP)
-                {
+                if swipe.way.is_none() && (swipe.x != Pixels::ZERO || swipe.y != Pixels::ZERO) {
                     swipe.way = Some(
                         match (swipe.x.abs() > swipe.y.abs(), swipe.y < Pixels::ZERO) {
                             (true, _) => {

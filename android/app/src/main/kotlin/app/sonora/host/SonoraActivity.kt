@@ -140,8 +140,23 @@ class SonoraActivity : Activity() {
      * Every touch goes to GPUI before child views so cancellations cannot be dropped. Those of a
      * back gesture go to Android alone.
      */
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        (!back.takes(event) && nativeMotion(event)) || super.dispatchTouchEvent(event)
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // GPUI matches the finger's movement to its own frames, so it wants every report as it
+        // comes. Android would hold them for the next frame of its own.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            window.decorView.requestUnbufferedDispatch(event)
+        }
+        return (!back.takes(event) && nativeMotion(event, nanos(event))) ||
+            super.dispatchTouchEvent(event)
+    }
+
+    /** When the panel reported the event, to the millisecond before Android 14. */
+    private fun nanos(event: MotionEvent): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            event.eventTimeNanos
+        } else {
+            event.eventTime * 1_000_000
+        }
 
     /** GPUI handles keyboard input. Android handles back, volume and the media buttons. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -264,7 +279,7 @@ class SonoraActivity : Activity() {
 
     private external fun nativeAppearance(dark: Boolean)
 
-    private external fun nativeMotion(event: MotionEvent): Boolean
+    private external fun nativeMotion(event: MotionEvent, nanos: Long): Boolean
 
     private external fun nativeCancelTouches()
 
