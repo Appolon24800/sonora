@@ -1,5 +1,6 @@
 package app.sonora.host
 
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -75,7 +76,8 @@ class MediaWidget : AppWidgetProvider() {
                 names = next
                 namesLayer = 1 - namesLayer
             }
-            manager.updateAppWidget(ids, views(context, title, artist, state))
+            val open = if (current != null) MediaHost.openPlayer(context) else MediaHost.open(context)
+            manager.updateAppWidget(ids, views(context, title, artist, state, open))
         }
 
         /** Loads the cover at [path]. A track without one keeps the old cover for a moment. */
@@ -140,6 +142,7 @@ class MediaWidget : AppWidgetProvider() {
             title: String,
             artist: String,
             state: PlaybackStateCompat?,
+            open: PendingIntent,
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.media_widget)
             views.setImageViewBitmap(COVERS[coverLayer], cover)
@@ -155,7 +158,7 @@ class MediaWidget : AppWidgetProvider() {
             for (layer in NAMES.indices) {
                 views.setBoolean(NAMES[layer], "setEnabled", layer == namesLayer)
             }
-            views.setOnClickPendingIntent(R.id.widget_track, MediaHost.open(context))
+            views.setOnClickPendingIntent(R.id.widget_track, open)
             val playing = state?.state == PlaybackStateCompat.STATE_PLAYING
             views.setImageViewResource(
                 R.id.widget_toggle,

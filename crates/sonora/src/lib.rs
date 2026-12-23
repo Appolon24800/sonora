@@ -598,10 +598,23 @@ fn close_mini_player(cx: &mut App) {
 }
 
 /// Opens the Android window once GPUI has a surface, using the Activity's reported appearance.
+/// A tap on the widget that started the app shows the player only then, over the page it leads
+/// back to.
 #[cfg(target_os = "android")]
 fn open_android_window(cx: &mut App) {
-    open_window(cx).detach();
+    let opening = open_window(cx);
     android_host::apply_appearance();
+    cx.spawn(async move |cx| {
+        opening.await;
+        let (asked, mut asks) = unbounded_channel::<()>();
+        android_host::on_open_player(move || {
+            asked.send(()).ok();
+        });
+        while asks.recv().await.is_some() {
+            cx.update(|cx| router::navigate(Destination::Fullscreen, cx));
+        }
+    })
+    .detach();
 }
 
 /// What a tray click does to the main window.

@@ -128,7 +128,16 @@ internal object MediaHost {
 
     fun notification(): Int = NOTIFICATION
 
-    /** Opens Sonora from the notification or widget. */
+    /** Opens Sonora on the player, from the widget. */
+    fun openPlayer(context: Context): PendingIntent =
+        PendingIntent.getActivity(
+            context,
+            0,
+            Intent(context, SonoraActivity::class.java).setAction(SonoraActivity.OPEN_PLAYER),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    /** Opens Sonora from the notification, or from a widget without a track. */
     fun open(context: Context): PendingIntent =
         PendingIntent.getActivity(
             context,
