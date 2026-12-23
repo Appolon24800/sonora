@@ -11,7 +11,7 @@ use gpui::{
 use crate::theme::ActiveTheme as _;
 
 /// The least size of an icon button on a phone on its side.
-const SIDEWAYS: Size<Pixels> = size(px(40.), px(32.));
+const SIDEWAYS: Size<Pixels> = size(px(36.), px(32.));
 
 /// Whether controls should keep their touch sizes regardless of the last input device.
 pub fn touch_layout() -> bool {
