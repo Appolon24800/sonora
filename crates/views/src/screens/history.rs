@@ -128,7 +128,7 @@ impl HistoryView {
             .fallback("icons/rotate-ccw-clock.svg")
             .accent()
             .when(Stage::shown(cx), PageHero::shadowed)
-            .eyebrow(t!("kind-history"))
+            .eyebrow(t!("kind-playlist"))
             .meta(strip)
             .actions(
                 div().flex().items_center().child(

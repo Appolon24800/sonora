@@ -213,7 +213,6 @@ kind-song = Song
 kind-artist = Artist
 kind-album = Album
 kind-playlist = Playlist
-kind-history = History
 kind-folder = Folder
 kind-station = Radio station
 
