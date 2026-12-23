@@ -13,7 +13,6 @@ use gpui::{
 };
 
 use crate::metrics::Text;
-use crate::motion::{Motion, Motioned as _};
 use crate::theme::ActiveTheme as _;
 
 const MARGIN: Pixels = px(8.);
@@ -259,12 +258,7 @@ impl Render for Tooltip {
                 true => self.text.clone(),
                 false => i18n::lookup(&self.text, None),
             })
-            .when(follow, |this| this.child(tracker(cx.entity_id())))
-            .motion(
-                ("tooltip-in", cx.entity_id().as_u64()),
-                Motion::Quick,
-                |bubble, delta| bubble.opacity(delta),
-            );
+            .when(follow, |this| this.child(tracker(cx.entity_id())));
 
         match follow {
             true => anchored()
