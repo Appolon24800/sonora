@@ -21,6 +21,11 @@ use music::{
 use tokio::sync::{Semaphore, oneshot};
 use tokio::task::AbortHandle;
 
+mod refresh;
+
+pub use refresh::Refreshed;
+
+use crate::catalog::CatalogSource;
 use crate::outline::{Filed, Outline, OutlineChange};
 use crate::session::folder_name;
 use crate::snapshot::{Kind, Remembered, Snapshots};
@@ -2274,7 +2279,9 @@ impl Library {
     /// Whether the folders of `shelf` or its playlists are still on their way, so a folder not
     /// found yet may still turn up.
     pub fn outlining(&self, shelf: Shelf, cx: &App) -> bool {
-        self.held(shelf).outlining.is_some() || self.waiting(shelf, LibraryPart::Playlists, cx)
+        self.held(shelf).outlining.is_some()
+            || (!shelf.local() && self.relisting.is_some())
+            || self.waiting(shelf, LibraryPart::Playlists, cx)
     }
 
     /// The picture a folder shows: the cover of the first playlist inside it that has one,
@@ -4636,12 +4643,16 @@ impl Library {
     }
 
     /// Reads every streaming playlist whose kept page is out of date ahead of time, so opening
-    /// any of them shows its rows at once rather than after the provider has listed them.
-    fn warm_pages(&mut self, cx: &mut Context<Self>) {
+    /// any of them shows its rows at once rather than after the provider has listed them. The
+    /// contents of `reading` are on their way, which keeps their pages on most providers.
+    fn warm_pages(&mut self, reading: &[ItemId], cx: &mut Context<Self>) {
         let Some(catalog) = self.session.read(cx).catalog(Shelf::Streaming) else {
             return;
         };
-        let rows = self.state(Shelf::Streaming).playlists().to_vec();
+        let mut rows = self.state(Shelf::Streaming).playlists().to_vec();
+        if catalog.keeps_memberships() {
+            rows.retain(|row| !reading.contains(&row.id));
+        }
         let io = self.io.clone();
         let warming = self.io.spawn(async move {
             catalog.warm_playlists(rows).await;
@@ -4653,51 +4664,53 @@ impl Library {
     }
 
     /// Reads the contents of every editable playlist on a shelf that is not known yet. A local
-    /// playlist is always re-read, since its contents change without a mutation here.
-    pub fn read_playlists(&mut self, shelf: Shelf, cx: &mut Context<Self>) {
-        let wanted: Vec<ItemId> = self
+    /// playlist is always re-read, since its contents change without a mutation here. Answers the
+    /// playlists it started to read.
+    pub fn read_playlists(&mut self, shelf: Shelf, cx: &mut Context<Self>) -> Vec<ItemId> {
+        let wanted: Vec<Playlist> = self
             .state(shelf)
             .playlists()
             .iter()
             .filter(|playlist| playlist.owned || playlist.collaborative)
-            .map(|playlist| playlist.id.clone())
-            .filter(|id| {
-                (shelf.local() || !self.contents.contains_key(id)) && !self.reading.contains_key(id)
+            .filter(|playlist| {
+                (shelf.local() || !self.contents.contains_key(&playlist.id))
+                    && !self.reading.contains_key(&playlist.id)
             })
+            .cloned()
             .collect();
-        let Some(client) = self.session.read(cx).client_of(shelf) else {
-            return;
+        let Some(catalog) = self.session.read(cx).catalog(shelf) else {
+            return Vec::new();
         };
-        self.read_contents(wanted, client, cx);
+        let ids = wanted.iter().map(|playlist| playlist.id.clone()).collect();
+        self.read_contents(wanted, catalog, cx);
+        ids
     }
 
     fn read_contents(
         &mut self,
-        wanted: Vec<ItemId>,
-        client: Arc<dyn MusicApi>,
+        rows: Vec<Playlist>,
+        catalog: Arc<CatalogSource>,
         cx: &mut Context<Self>,
     ) {
-        if wanted.is_empty() {
+        if rows.is_empty() {
             return;
         }
-        let keys = wanted.clone();
-        let wanted: Vec<_> = wanted
-            .into_iter()
-            .map(|id| {
-                let stamp = self.mosaic_stamp(&id);
-                (id, stamp)
-            })
-            .collect();
-        let requests: Vec<_> = wanted
+        let keys: Vec<ItemId> = rows.iter().map(|row| row.id.clone()).collect();
+        let wanted: Vec<_> = keys
             .iter()
-            .map(|(id, stamp)| (id.to_string(), stamp.map_or(0, |_| mosaic::TILES)))
+            .map(|id| (id.clone(), self.mosaic_stamp(id)))
+            .collect();
+        let requests: Vec<_> = rows
+            .into_iter()
+            .zip(&wanted)
+            .map(|(row, (_, stamp))| (row, stamp.map_or(0, |_| mosaic::TILES)))
             .collect();
         let task = Rc::new_cyclic(|batch| {
             let batch = batch.clone();
             self.io.load(
                 async move {
                     let _turn = READS.acquire().await;
-                    Ok(client.playlist_memberships(&requests).await)
+                    Ok(catalog.memberships(requests).await)
                 },
                 move |this, listed, cx| {
                     let Some(batch) = batch.upgrade() else { return };
@@ -5209,6 +5222,7 @@ impl Library {
                     }
                     Err(error) => {
                         log::warn!("library: cannot read the changed playlists: {error:#}");
+                        crate::noted(&error, cx);
                         this.held_mut(Shelf::Streaming)
                             .stale
                             .remove(&LibraryPart::Playlists);
@@ -5587,11 +5601,11 @@ impl Library {
             });
         }
         if part == LibraryPart::Playlists {
-            self.read_playlists(shelf, cx);
+            let reading = self.read_playlists(shelf, cx);
             if shelf == Shelf::Streaming {
                 self.build_mosaics(cx);
                 if arrived {
-                    self.warm_pages(cx);
+                    self.warm_pages(&reading, cx);
                 }
             }
         }

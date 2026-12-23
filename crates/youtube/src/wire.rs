@@ -205,6 +205,22 @@ pub fn cover_large(thumbnails: &[ytmusic::Thumbnail]) -> Option<String> {
         .map(|thumb| resized(&thumb.url, COVER_LARGE))
 }
 
+/// The large cover behind a song's own square thumbnail, as [`cover_large`] asks for it. `None`
+/// for a picture Google cannot resize or that is not square, such as a video frame, which stands
+/// for no album cover.
+pub fn large_at(url: &str) -> Option<String> {
+    let (base, options) = url.rsplit_once('=')?;
+    let host = base.strip_prefix("https://")?.split('/').next()?;
+    let size = |prefix: char| {
+        options
+            .split('-')
+            .find_map(|option| option.strip_prefix(prefix)?.parse::<u32>().ok())
+            .filter(|side| *side > 0)
+    };
+    let square = size('w').is_some() && size('w') == size('h');
+    (host.ends_with(".googleusercontent.com") && square).then(|| resized(url, COVER_LARGE))
+}
+
 /// Shrinks matching width and height options or a longest-side option on a Google cover URL.
 /// Without `-c` the server fits the picture inside that square rather than cropping it, so the
 /// side leaves room for a wide one. Returns `None` if no smaller size covers `edge`.
@@ -296,6 +312,38 @@ fn resized(url: &str, edge: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cover a song's thumbnail gives is the one its album page would, at the same size.
+    #[test]
+    fn a_square_thumbnail_sizes_up_to_the_album_cover() {
+        let at = |options: &str| format!("https://lh3.googleusercontent.com/cover={options}");
+        let page = cover_large(&[ytmusic::Thumbnail {
+            url: at("w544-h544-l90-rj"),
+            width: 544,
+            height: 544,
+        }]);
+        assert_eq!(page, Some(at("w1200-h1200-l90-rj")));
+        for listed in [
+            "w60-h60-l90-rj",
+            "w120-h120-l90-rj",
+            "w226-h226-l90-rj",
+            "w544-h544-l90-rj",
+        ] {
+            assert_eq!(large_at(&at(listed)), page);
+        }
+        let larger = at("w1400-h1400-l90-rj");
+        assert_eq!(large_at(&larger).as_deref(), Some(larger.as_str()));
+
+        assert_eq!(large_at(&at("w544-h306-l90-rj")), None);
+        assert_eq!(large_at(&at("s544")), None);
+        for foreign in [
+            "https://i.ytimg.com/vi/abc/sddefault.jpg?sqp=w120-h120",
+            "https://i.ytimg.com/vi/abc/hq720.jpg",
+            "https://example.com/cover=w120-h120-l90-rj",
+        ] {
+            assert_eq!(large_at(foreign), None);
+        }
+    }
 
     /// A square size the server fits a picture into leaves room for a wide one, as a longest
     /// side does, while one it crops to asks for the edge alone.

@@ -1,12 +1,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use engine::Loudness;
-use futures::{StreamExt as _, stream};
+use futures::{FutureExt as _, StreamExt as _, TryFutureExt as _, stream};
 use music::Library;
 use music::cover::{self, CoverLimits};
 use music::escape;
@@ -17,18 +17,19 @@ use music::features::{
 use music::order;
 use music::smart::SmartPlaylistUpdate;
 use music::{
-    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, Codec, CoverSize, Genre,
+    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, Codec, CoverSize, Found, Genre,
     GenreDetail, GenreItem, GenreSection, HomeFeed, ItemId, MediaKind, MusicApi, Playlist,
-    PlaylistDetail, RadioSeed, RadioStation, Report, SUGGESTIONS, SavedArtist, SmartPlaylist,
-    SmartRules, StationDraft, Track, Transcode, UserProfile, distinct_covers, iso_8601_to_epoch,
+    PlaylistDetail, RadioSeed, RadioStation, Report, SUGGESTIONS, SavedArtist, SearchPart,
+    SmartPlaylist, SmartRules, StationDraft, Track, Transcode, UserProfile, distinct_covers,
+    iso_8601_to_epoch,
 };
 use opensubsonic::api::lists::AlbumListType;
-use opensubsonic::data::{AlbumId3, AlbumWithSongsId3, Child, Genre as SourceGenre};
+use opensubsonic::data::{AlbumId3, AlbumWithSongsId3, ArtistId3, Child, Genre as SourceGenre};
 use opensubsonic::{
     AlbumListOptions, Auth, Client, RandomSongsOptions, Search3Options, StreamOptions,
     UpdatePlaylistOptions,
 };
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::{Mutex, OnceCell, mpsc};
 use tokio::task::JoinSet;
 
 use crate::auth::Signature;
@@ -45,6 +46,10 @@ const HOME_ALBUMS: i32 = 12;
 /// How many albums playing an artist reads at once.
 const ALBUM_READS: usize = 4;
 const LIBRARY_PAGE: i32 = 500;
+/// How many songs, albums and artists a search asks for.
+const FOUND_SONGS: i32 = 50;
+const FOUND_ALBUMS: i32 = 30;
+const FOUND_ARTISTS: i32 = 30;
 /// One page of the library membership walk.
 const SCOPE_PAGE: i32 = 500;
 /// The most pages the walk reads before it calls the library too large to verify.
@@ -52,6 +57,9 @@ const SCOPE_PAGES: i32 = 100;
 /// How long a read of the library's album ids stands before the next scoped artist call reads
 /// it again, so albums added on the server show up without a restart.
 const SCOPE_TTL: Duration = Duration::from_secs(10 * 60);
+/// How long one `getStarred2` answer serves the starred songs, albums and artists, which a
+/// library load asks for side by side.
+const STARRED_SHARE: Duration = Duration::from_secs(5);
 const API_VERSION: &str = "1.16.1";
 const CLIENT_NAME: &str = "sonora";
 /// The first Navidrome that takes a playlist picture through its own API.
@@ -97,6 +105,28 @@ const COVER_LARGE: i32 = 1200;
 /// The album ids of the chosen library and when they were read.
 type Membership = (Instant, Arc<HashSet<String>>);
 
+/// One `getStarred2` answer. Each kind is handed out once, so the next library load reads the
+/// stars afresh however soon it comes.
+struct Starred {
+    read: Instant,
+    /// How many star changes this client had made when it asked.
+    changes: u64,
+    songs: Option<Vec<Child>>,
+    albums: Option<Vec<AlbumId3>>,
+    artists: Option<Vec<ArtistId3>>,
+}
+
+/// A song Navidrome was asked about. A song renamed since is asked about again.
+struct Asked {
+    /// The joined title the song had then.
+    name: String,
+    /// The title without its subtitle, or `None` for a song that has none.
+    bare: Option<String>,
+}
+
+/// The last read of the stars: its answer, or when it failed and why.
+type StarredRead = Result<Starred, (Instant, String)>;
+
 #[derive(Clone)]
 pub struct SubsonicClient {
     client: Client,
@@ -131,6 +161,12 @@ pub struct SubsonicClient {
     /// Set once Navidrome's own API refuses this account's sign-in, so subtitle lookups stop
     /// rather than trying the rate-limited sign-in again on every list.
     subtitles_failed: Arc<AtomicBool>,
+    /// What Navidrome answered about each song asked for a subtitle, by song id.
+    subtitles: Arc<std::sync::Mutex<HashMap<String, Asked>>>,
+    /// The last read of the stars, held for the length of a read so callers share it.
+    starred: Arc<Mutex<Option<StarredRead>>>,
+    /// Counts the star changes made, so no answer from before one is handed out after it.
+    star_changes: Arc<AtomicU64>,
 }
 
 /// The request options that take a `musicFolderId`, so `SubsonicClient::scoped` can limit any
@@ -215,7 +251,8 @@ impl SubsonicClient {
         let server = server.trim_end_matches('/').to_owned();
         let client = Client::new(&server, Auth::token(&username, password.clone()))
             .context("cannot parse the subsonic server address")?
-            .with_client_name(CLIENT_NAME);
+            .with_client_name(CLIENT_NAME)
+            .with_http_client(music::tls::client());
         let signed = format!(
             "u={}&t={}&s={}&v={API_VERSION}&c={CLIENT_NAME}&f=json",
             escape::component(&username),
@@ -229,7 +266,7 @@ impl SubsonicClient {
             password,
             signed,
             server,
-            http: reqwest::Client::new(),
+            http: music::tls::client(),
             covers,
             extensions: Arc::default(),
             folders: libraries.iter().map(i64::to_string).collect(),
@@ -237,6 +274,9 @@ impl SubsonicClient {
             navidrome: Arc::default(),
             token: Arc::default(),
             subtitles_failed: Arc::default(),
+            subtitles: Arc::default(),
+            starred: Arc::default(),
+            star_changes: Arc::default(),
         })
     }
 
@@ -268,6 +308,46 @@ impl SubsonicClient {
         let albums = Arc::new(self.scoped_album_ids(&self.folders).await?);
         *scope = Some((Instant::now(), albums.clone()));
         Ok(Some(albums))
+    }
+
+    /// The starred rows `part` picks out of `getStarred2`, which answers songs, albums and
+    /// artists together. Callers side by side share one read, and its failure too.
+    async fn starred<T>(&self, part: fn(&mut Starred) -> &mut Option<Vec<T>>) -> Result<Vec<T>> {
+        let asked = Instant::now();
+        let mut last = self.starred.lock().await;
+        let changes = self.star_changes.load(Ordering::Acquire);
+        match last.as_mut() {
+            Some(Ok(kept)) if kept.changes == changes && kept.read.elapsed() < STARRED_SHARE => {
+                if let Some(rows) = part(kept).take() {
+                    return Ok(rows);
+                }
+            }
+            Some(Err((failed, reason))) if asked < *failed => bail!("{reason}"),
+            _ => {}
+        }
+        let answer = self
+            .client
+            .get_starred2_in(&self.folder_refs())
+            .await
+            .map_err(bare);
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(error) => {
+                let error = anyhow::Error::from(error);
+                *last = Some(Err((Instant::now(), format!("{error:#}"))));
+                return Err(error);
+            }
+        };
+        let mut kept = Starred {
+            read: Instant::now(),
+            changes,
+            songs: Some(answer.song),
+            albums: Some(answer.album),
+            artists: Some(answer.artist),
+        };
+        let rows = part(&mut kept).take().unwrap_or_default();
+        *last = Some(Ok(kept));
+        Ok(rows)
     }
 
     /// The songs of a similar-songs answer that are in the chosen library, since those endpoints
@@ -554,25 +634,35 @@ impl SubsonicClient {
     /// Marks the subtitle Navidrome joined onto the end of each track's name, so a list can draw
     /// it fainter. The Subsonic API names only the joined title, so the bare titles come from
     /// Navidrome's own API. A name that ends without a closing bracket cannot carry one and is
-    /// never asked about. A failure leaves the tracks as they are, and a refused sign-in stops
-    /// later lookups.
+    /// never asked about, and a song that was answered for is not asked about again. A failure
+    /// leaves the tracks as they are, and a refused sign-in stops later lookups.
     async fn mark_subtitles(&self, tracks: &mut [Track]) {
-        let ids: Vec<String> = tracks
-            .iter()
-            .filter(|track| track.name.ends_with([')', ']', '}', '>']))
-            .filter_map(Track::provider_id)
-            .map(str::to_owned)
-            .collect();
-        if ids.is_empty() || self.subtitles_failed.load(Ordering::Relaxed) {
-            return;
-        }
-        let Ok(bare) = tokio::time::timeout(SUBTITLE_DEADLINE, self.subtitled_titles(ids)).await
-        else {
-            log::debug!("subsonic: navidrome subtitles took too long");
-            return;
+        let songs: HashMap<String, String> = {
+            let known = self.known_subtitles();
+            tracks
+                .iter()
+                .filter(|track| track.name.ends_with([')', ']', '}', '>']))
+                .filter_map(|track| Some((track.provider_id()?, &track.name)))
+                .filter(|(id, name)| known.get(*id).is_none_or(|asked| asked.name != **name))
+                .map(|(id, name)| (id.to_owned(), name.clone()))
+                .collect()
         };
+        if !songs.is_empty()
+            && !self.subtitles_failed.load(Ordering::Relaxed)
+            && tokio::time::timeout(SUBTITLE_DEADLINE, self.read_subtitles(songs))
+                .await
+                .is_err()
+        {
+            log::debug!("subsonic: navidrome subtitles took too long");
+        }
+        let known = self.known_subtitles();
         for track in tracks {
-            let Some(title) = track.provider_id().and_then(|id| bare.get(id)) else {
+            let Some(title) = track
+                .provider_id()
+                .and_then(|id| known.get(id))
+                .filter(|asked| asked.name == track.name)
+                .and_then(|asked| asked.bare.as_ref())
+            else {
                 continue;
             };
             if let Some(subtitle) = track.name.strip_prefix(title.as_str()).map(str::to_owned) {
@@ -581,37 +671,48 @@ impl SubsonicClient {
         }
     }
 
-    /// The bare title of every song in `ids` that has a subtitle, by song id, read in batches.
-    /// A server that joins no subtitles answers nothing, and a batch that fails is left out.
-    async fn subtitled_titles(&self, ids: Vec<String>) -> HashMap<String, String> {
+    fn known_subtitles(&self) -> std::sync::MutexGuard<'_, HashMap<String, Asked>> {
+        self.subtitles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Asks Navidrome about `songs`, joined titles by id, in batches and remembers each
+    /// batch as it is answered. A server that joins no subtitles is not asked, and the songs of
+    /// a batch that fails are asked about again with the next list that holds them.
+    async fn read_subtitles(&self, songs: HashMap<String, String>) {
         if !self
             .navidrome_release()
             .await
             .is_some_and(|version| version >= NAVIDROME_SUBTITLES)
         {
-            return HashMap::new();
+            return;
         }
         // one sign-in up front, so a refused account costs one attempt at the rate-limited
         // endpoint rather than one per batch
         if let Err(error) = self.navidrome_token().await {
             log::info!("subsonic: cannot sign in to read navidrome subtitles: {error:#}");
             self.subtitles_failed.store(true, Ordering::Relaxed);
-            return HashMap::new();
+            return;
         }
-        let reads: Vec<Result<Vec<(String, String)>>> =
-            stream::iter(ids.chunks(SUBTITLE_BATCH).map(<[String]>::to_vec))
-                .map(|batch| async move { self.bare_titles(&batch).await })
-                .buffer_unordered(SUBTITLE_READS)
-                .collect()
-                .await;
-        let mut bare = HashMap::new();
-        for read in reads {
-            match read {
-                Ok(titles) => bare.extend(titles),
-                Err(error) => log::debug!("subsonic: cannot read navidrome subtitles: {error:#}"),
-            }
-        }
-        bare
+        let songs: Vec<(String, String)> = songs.into_iter().collect();
+        stream::iter(songs.chunks(SUBTITLE_BATCH))
+            .for_each_concurrent(SUBTITLE_READS, |batch| async move {
+                let ids: Vec<String> = batch.iter().map(|(id, _)| id.clone()).collect();
+                let mut titles: HashMap<String, String> = match self.bare_titles(&ids).await {
+                    Ok(titles) => titles.into_iter().collect(),
+                    Err(error) => {
+                        log::debug!("subsonic: cannot read navidrome subtitles: {error:#}");
+                        return;
+                    }
+                };
+                let answered = batch.iter().map(|(id, name)| {
+                    let (name, bare) = (name.clone(), titles.remove(id));
+                    (id.clone(), Asked { name, bare })
+                });
+                self.known_subtitles().extend(answered);
+            })
+            .await;
     }
 
     /// The bare title of every song in `ids` that has a subtitle, by song id, from Navidrome's
@@ -909,6 +1010,22 @@ impl SubsonicClient {
         self.cover_url(art.filter(|id| !id.is_empty()).unwrap_or(fallback), size)
     }
 
+    /// The artists of a search answer.
+    fn found_artists(&self, artists: &[ArtistId3]) -> Vec<SavedArtist> {
+        artists
+            .iter()
+            .map(|artist| {
+                let cover = self.artist_cover(
+                    artist.cover_art.as_deref(),
+                    artist.artist_image_url.as_deref(),
+                    &artist.id,
+                    COVER,
+                );
+                wire::saved_artist(artist, cover)
+            })
+            .collect()
+    }
+
     /// Up to `SUGGESTIONS` of the artist's own albums in the chosen library, without the album
     /// the page is already showing.
     async fn more_from_artist(&self, album_id: &str, artist_id: &str) -> Result<Vec<Album>> {
@@ -1169,13 +1286,10 @@ impl MusicApi for SubsonicClient {
 
     async fn saved_tracks(&self) -> Result<Vec<Track>> {
         let starred = self
-            .client
-            .get_starred2_in(&self.folder_refs())
+            .starred(|starred| &mut starred.songs)
             .await
-            .map_err(bare)
             .context("cannot load the starred songs")?;
         let mut tracks = starred
-            .song
             .into_iter()
             .map(|song| {
                 let liked = iso_8601_to_epoch(song.starred.as_deref());
@@ -1381,13 +1495,10 @@ impl MusicApi for SubsonicClient {
 
     async fn saved_albums(&self) -> Result<Vec<Album>> {
         let starred = self
-            .client
-            .get_starred2_in(&self.folder_refs())
+            .starred(|starred| &mut starred.albums)
             .await
-            .map_err(bare)
             .context("cannot load the starred albums")?;
         Ok(starred
-            .album
             .into_iter()
             .map(|album| {
                 let liked = iso_8601_to_epoch(album.starred.as_deref());
@@ -1429,13 +1540,10 @@ impl MusicApi for SubsonicClient {
 
     async fn saved_artists(&self) -> Result<Vec<SavedArtist>> {
         let starred = self
-            .client
-            .get_starred2_in(&self.folder_refs())
+            .starred(|starred| &mut starred.artists)
             .await
-            .map_err(bare)
             .context("cannot load the starred artists")?;
         Ok(starred
-            .artist
             .iter()
             .map(|artist| {
                 let cover = self.artist_cover(
@@ -1577,7 +1685,10 @@ impl MusicApi for SubsonicClient {
     async fn search(&self, query: &str) -> Result<Vec<Track>> {
         let found = self
             .client
-            .search3(query, &self.scoped(Search3Options::new().song_count(50)))
+            .search3(
+                query,
+                &self.scoped(Search3Options::new().song_count(FOUND_SONGS)),
+            )
             .await
             .map_err(bare)
             .context("cannot search")?;
@@ -1587,7 +1698,10 @@ impl MusicApi for SubsonicClient {
     async fn search_albums(&self, query: &str) -> Result<Vec<Album>> {
         let found = self
             .client
-            .search3(query, &self.scoped(Search3Options::new().album_count(30)))
+            .search3(
+                query,
+                &self.scoped(Search3Options::new().album_count(FOUND_ALBUMS)),
+            )
             .await
             .map_err(bare)
             .context("cannot search albums")?;
@@ -1605,7 +1719,7 @@ impl MusicApi for SubsonicClient {
                 query,
                 &self.scoped(
                     Search3Options::new()
-                        .artist_count(30)
+                        .artist_count(FOUND_ARTISTS)
                         .album_count(0)
                         .song_count(0),
                 ),
@@ -1613,19 +1727,7 @@ impl MusicApi for SubsonicClient {
             .await
             .map_err(bare)
             .context("cannot search artists")?;
-        Ok(found
-            .artist
-            .iter()
-            .map(|artist| {
-                let cover = self.artist_cover(
-                    artist.cover_art.as_deref(),
-                    artist.artist_image_url.as_deref(),
-                    &artist.id,
-                    COVER,
-                );
-                wire::saved_artist(artist, cover)
-            })
-            .collect())
+        Ok(self.found_artists(&found.artist))
     }
 
     async fn search_playlists(&self, query: &str) -> Result<Vec<Playlist>> {
@@ -1636,6 +1738,44 @@ impl MusicApi for SubsonicClient {
             .into_iter()
             .filter(|playlist| playlist.name.to_lowercase().contains(&needle))
             .collect())
+    }
+
+    async fn search_all(&self, query: &str) -> Found {
+        let (preview, _) = mpsc::channel(1);
+        self.search_with_preview(query, preview).await
+    }
+
+    /// One `search3` answers songs, albums and artists together, and the playlists are matched
+    /// beside it.
+    async fn search_with_preview(&self, query: &str, preview: mpsc::Sender<SearchPart>) -> Found {
+        let options = Search3Options::new()
+            .song_count(FOUND_SONGS)
+            .album_count(FOUND_ALBUMS)
+            .artist_count(FOUND_ARTISTS);
+        let found = async {
+            let found = self.client.search3(query, &self.scoped(options)).await;
+            let found = found.map_err(bare).context("cannot search");
+            found.map(Arc::new).map_err(|error| format!("{error:#}"))
+        }
+        .shared();
+        let answer = || found.clone().map_err(anyhow::Error::msg);
+        let songs = answer().map_ok(|found| {
+            let songs = found.song.iter().cloned();
+            songs.map(|song| self.song(song)).collect()
+        });
+        let albums = answer().map_ok(|found| {
+            let albums = found.album.iter().cloned();
+            albums.map(|album| self.convert_album(album)).collect()
+        });
+        let artists = answer().map_ok(|found| self.found_artists(&found.artist));
+        Found::streamed(
+            songs,
+            albums,
+            self.search_playlists(query),
+            artists,
+            &preview,
+        )
+        .await
     }
 
     async fn home(&self) -> Result<HomeFeed> {
@@ -2085,19 +2225,13 @@ impl SubsonicClient {
         album_ids: &[&str],
         artist_ids: &[&str],
     ) -> Result<()> {
-        match saved {
-            true => self
-                .client
-                .star(ids, album_ids, artist_ids)
-                .await
-                .map_err(bare)?,
-            false => self
-                .client
-                .unstar(ids, album_ids, artist_ids)
-                .await
-                .map_err(bare)?,
-        }
-        Ok(())
+        let changed = match saved {
+            true => self.client.star(ids, album_ids, artist_ids).await,
+            false => self.client.unstar(ids, album_ids, artist_ids).await,
+        };
+        // counted once answered, so a read made while the server applied the change goes too
+        self.star_changes.fetch_add(1, Ordering::AcqRel);
+        Ok(changed.map_err(bare)?)
     }
 
     /// One Home shelf of albums, `HOME_ALBUMS` long, from `getAlbumList2` with the caller's
@@ -2670,6 +2804,9 @@ mod tests {
             "getStarred2" => r#""starred2": {"song": [], "album": [], "artist": []}"#.to_owned(),
             "getAlbumList2" => r#""albumList2": {"album": []}"#.to_owned(),
             "getArtists" => r#""artists": {"index": []}"#.to_owned(),
+            "search3" if target.contains("query=wish") => {
+                r#""searchResult3": {"song": [{"id": "s-in", "isDir": false, "title": "Wish You Were Here"}], "album": [{"id": "al-in", "name": "Morning View"}], "artist": [{"id": "ar-1", "name": "Incubus"}]}"#.to_owned()
+            }
             "search3" => r#""searchResult3": {"song": [], "album": [], "artist": []}"#.to_owned(),
             "getRandomSongs" => r#""randomSongs": {"song": []}"#.to_owned(),
             "getPlaylists" => r#""playlists": {"playlist": []}"#.to_owned(),
@@ -2759,7 +2896,7 @@ mod tests {
         // home asks for random songs and three album lists; the radio fallback asks for more
         // random songs after the similar-songs call fails its parse.
         let expected = [
-            ("getStarred2", 3),
+            ("getStarred2", 1),
             ("search3", 4),
             ("getAlbumList2", 6),
             ("getSongsByGenre", 1),
@@ -2792,6 +2929,86 @@ mod tests {
                 "{endpoint} should carry the library scope: {request}"
             );
         }
+    }
+
+    /// A query costs one `search3` for every kind and hands each kind over as it lands.
+    #[tokio::test]
+    async fn a_search_asks_for_every_kind_at_once() {
+        let stub = Stub::start().await;
+        let client = stub.client(Some(7));
+        let (preview, mut parts) = mpsc::channel(8);
+
+        let found = client.suggest("wish", preview).await;
+
+        assert_eq!(found.tracks.unwrap()[0].name, "Wish You Were Here");
+        assert_eq!(found.albums.unwrap()[0].name, "Morning View");
+        assert_eq!(found.artists.unwrap()[0].name, "Incubus");
+        assert!(found.playlists.unwrap().is_empty());
+        let mut handed = 0;
+        while parts.recv().await.is_some() {
+            handed += 1;
+        }
+        assert_eq!(handed, 4);
+        let mut asked = endpoints(&stub.asked());
+        asked.sort();
+        assert_eq!(asked, ["getPlaylists", "search3"]);
+    }
+
+    /// A search the server refuses says so for each kind it would have answered.
+    #[tokio::test]
+    async fn a_refused_search_fails_songs_albums_and_artists() {
+        let stub = Stub::start().await;
+        let found = stub.client(Some(13)).search_all("wish").await;
+
+        for error in [
+            found.tracks.unwrap_err(),
+            found.albums.unwrap_err(),
+            found.artists.unwrap_err(),
+        ] {
+            assert!(format!("{error:#}").contains("cannot read the library"));
+        }
+        assert!(found.playlists.is_ok());
+    }
+
+    fn stars_read(stub: &Stub) -> usize {
+        let asked = endpoints(&stub.asked());
+        asked
+            .iter()
+            .filter(|endpoint| *endpoint == "getStarred2")
+            .count()
+    }
+
+    /// The three kinds of one library load share a read of the stars. The next load reads them
+    /// again however soon it comes, so a star made elsewhere shows as soon as it did before.
+    #[tokio::test]
+    async fn each_library_load_reads_the_stars_once() {
+        let stub = Stub::start().await;
+        let client = stub.client(None);
+
+        for load in 1..=2 {
+            let (songs, albums, artists) = tokio::join!(
+                client.saved_tracks(),
+                client.saved_albums(),
+                client.saved_artists()
+            );
+            songs.unwrap();
+            albums.unwrap();
+            artists.unwrap();
+            assert_eq!(stars_read(&stub), load);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_star_change_drops_the_shared_read() {
+        let stub = Stub::start().await;
+        let client = stub.client(None);
+
+        client.saved_tracks().await.unwrap();
+        client.set_track_saved("song-1", true).await.unwrap();
+        client.saved_albums().await.unwrap();
+        client.saved_artists().await.unwrap();
+
+        assert_eq!(stars_read(&stub), 2);
     }
 
     /// A whole-server account sends no scope at all, so old servers never see a parameter
@@ -3170,6 +3387,15 @@ mod smart_tests {
         if authorization != "Bearer the-token" {
             return (401, json!({"error": "unauthorized"}));
         }
+        if path.starts_with("/api/song?") {
+            return (
+                200,
+                json!([
+                    {"id": "s-1", "title": "Song", "tags": {"subtitle": ["(Live)"]}},
+                    {"id": "s-2", "title": "Plain (Remix)", "tags": {}},
+                ]),
+            );
+        }
         let playlists = store.lock().expect("the store");
         if method == "POST" && path == "/api/playlist" {
             let asked: Value = serde_json::from_str(body).unwrap_or_default();
@@ -3239,6 +3465,36 @@ mod smart_tests {
             .filter(|(_, path, _)| path.starts_with("/rest/ping"))
             .count();
         assert_eq!(pings, 1);
+    }
+
+    /// A song is asked about once, with or without a subtitle, until its title changes.
+    #[tokio::test]
+    async fn a_song_is_asked_for_its_subtitle_once() {
+        let server = Server::start(Vec::new());
+        let client = server.client();
+        let song = |id: &str, name: &str| Track {
+            id: Some(music::TrackId::Provider(id.to_owned())),
+            name: name.to_owned(),
+            ..Track::default()
+        };
+        let lookups = || {
+            let requests = server.requests();
+            let asked = requests.iter().map(|(_, path, _)| path);
+            asked.filter(|path| path.starts_with("/api/song?")).count()
+        };
+
+        for _ in 0..2 {
+            let mut songs = [song("s-1", "Song (Live)"), song("s-2", "Plain (Remix)")];
+            client.mark_subtitles(&mut songs).await;
+            assert_eq!(songs[0].title_parts(), ("Song ", "(Live)"));
+            assert_eq!(songs[1].title_parts(), ("Plain (Remix)", ""));
+            assert_eq!(lookups(), 1);
+        }
+
+        client
+            .mark_subtitles(&mut [song("s-2", "Plain (Dub)")])
+            .await;
+        assert_eq!(lookups(), 2);
     }
 
     #[tokio::test]

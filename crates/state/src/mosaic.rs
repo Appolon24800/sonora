@@ -331,7 +331,8 @@ fn compose(tiles: &[RgbaImage]) -> RgbaImage {
     canvas
 }
 
-async fn fetch(http: &Arc<dyn HttpClient>, url: &str) -> Result<Vec<u8>> {
+/// Reads a cover through the app's own client, so one its image cache holds is not downloaded.
+pub(crate) async fn fetch(http: &Arc<dyn HttpClient>, url: &str) -> Result<Vec<u8>> {
     let mut response = http
         .get(url, AsyncBody::empty(), true)
         .await

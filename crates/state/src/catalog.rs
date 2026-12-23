@@ -10,7 +10,8 @@ use music::Features;
 use music::features::SongPages;
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Credit,
-    GenreDetail, ItemId, MediaKind, MusicApi, Playlist, PlaylistDetail, PlaylistPreview, Track,
+    GenreDetail, ItemId, MediaKind, MusicApi, Playlist, PlaylistDetail, PlaylistMembership,
+    PlaylistPreview, Track,
 };
 use tokio::sync::mpsc;
 
@@ -28,6 +29,9 @@ const CREDITS_DEADLINE: Duration = Duration::from_secs(10);
 /// How many playlists [`CatalogSource::warm_playlists`] reads at once. The library's own reads of
 /// playlist contents run beside it, and Apple's library answers worse the more it is asked at once.
 const WARM_AT_ONCE: usize = 2;
+/// How many playlists [`CatalogSource::memberships`] reads at once, which is how many
+/// [`MusicApi::playlist_memberships`] does by default.
+const MEMBERSHIPS_AT_ONCE: usize = 4;
 /// How many playlists read ahead of a press are held for the page that opens next.
 const AHEAD: u64 = 8;
 /// How long a playlist read ahead of a press stands in for the read its page makes on opening.
@@ -91,6 +95,15 @@ trait CatalogBackend: Send + Sync {
         &self,
         continuation: &str,
     ) -> Result<(Vec<Track>, Option<String>)>;
+    /// Whether one request reads the membership of many playlists, see
+    /// [`MusicApi::batches_memberships`].
+    fn batches_memberships(&self) -> bool {
+        false
+    }
+    async fn playlist_memberships(
+        &self,
+        requests: &[(String, usize)],
+    ) -> Vec<Result<PlaylistMembership>>;
     async fn genre(
         &self,
         id: &str,
@@ -178,6 +191,15 @@ impl CatalogBackend for ApiBackend {
         continuation: &str,
     ) -> Result<(Vec<Track>, Option<String>)> {
         self.0.playlist_continuation(continuation).await
+    }
+    fn batches_memberships(&self) -> bool {
+        self.0.batches_memberships()
+    }
+    async fn playlist_memberships(
+        &self,
+        requests: &[(String, usize)],
+    ) -> Vec<Result<PlaylistMembership>> {
+        self.0.playlist_memberships(requests).await
     }
     async fn genre(
         &self,
@@ -536,6 +558,50 @@ impl CatalogSource {
             == Some(stamp)
     }
 
+    /// Whether [`Self::memberships`] keeps the page of each playlist it lists, which leaves
+    /// nothing of it for [`Self::warm_playlists`] to read.
+    pub(crate) fn keeps_memberships(&self) -> bool {
+        self.pages.is_some() && !self.backend.batches_memberships()
+    }
+
+    /// The membership of each of `rows`, in order, with as many covers as asked. A playlist whose
+    /// kept page is out of date is read whole, and that one read keeps its page too.
+    pub(crate) async fn memberships(
+        &self,
+        rows: Vec<(Playlist, usize)>,
+    ) -> Vec<Result<PlaylistMembership>> {
+        let request = |(row, covers): &(Playlist, usize)| (row.id.to_string(), *covers);
+        let Some(pages) = self.pages.clone().filter(|_| self.keeps_memberships()) else {
+            let requests: Vec<_> = rows.iter().map(request).collect();
+            return self.backend.playlist_memberships(&requests).await;
+        };
+        let ids: Vec<ItemId> = rows.iter().map(|(row, _)| row.id.clone()).collect();
+        let count = ids.len();
+        let kept = tokio::task::spawn_blocking(move || pages.stamps(&ids))
+            .await
+            .unwrap_or_else(|_| vec![None; count]);
+        futures::stream::iter(rows.into_iter().zip(kept))
+            .map(|(asked, kept)| async move {
+                let stamp = Stamp::of(&asked.0);
+                if kept == Some(stamp) {
+                    let mut listed = self.backend.playlist_memberships(&[request(&asked)]).await;
+                    return listed
+                        .pop()
+                        .unwrap_or_else(|| Err(anyhow!("no answer for the playlist")));
+                }
+                let (row, covers) = asked;
+                let tracks = self.read_whole(&row.id, Some(stamp)).await?.tracks;
+                Ok(PlaylistMembership {
+                    covers: music::distinct_covers(&tracks, covers),
+                    tracks: tracks.into_iter().filter_map(|track| track.id).collect(),
+                    revision: None,
+                })
+            })
+            .buffered(MEMBERSHIPS_AT_ONCE)
+            .collect()
+            .await
+    }
+
     /// Reads each of `rows` whose kept page no longer matches it, [`WARM_AT_ONCE`] at a time, so
     /// any of them opens with its rows at once. A playlist that fails is left for its page.
     pub(crate) async fn warm_playlists(&self, rows: Vec<Playlist>) {
@@ -781,10 +847,10 @@ mod tests {
     use async_trait::async_trait;
     use music::{
         Album, AlbumDetail, Artist, ArtistProfile, ArtistRef, GenreDetail, ItemId, Playlist,
-        PlaylistDetail, Track, TrackId,
+        PlaylistDetail, PlaylistMembership, Track, TrackId,
     };
 
-    use super::{CatalogBackend, CatalogCache, CatalogSource};
+    use super::{CatalogBackend, CatalogCache, CatalogSource, PlaylistPages};
 
     struct FakeBackend {
         label: &'static str,
@@ -923,6 +989,20 @@ mod tests {
         ) -> anyhow::Result<(Vec<Track>, Option<String>)> {
             Ok((Vec::new(), None))
         }
+        async fn playlist_memberships(
+            &self,
+            requests: &[(String, usize)],
+        ) -> Vec<anyhow::Result<PlaylistMembership>> {
+            let listed = |(id, _): &(String, usize)| {
+                self.count("membership", id);
+                Ok(PlaylistMembership {
+                    tracks: Default::default(),
+                    covers: Vec::new(),
+                    revision: None,
+                })
+            };
+            requests.iter().map(listed).collect()
+        }
         async fn genre(
             &self,
             id: &str,
@@ -982,6 +1062,28 @@ mod tests {
 
         catalog.renew_playlist(&id).await.unwrap();
         assert_eq!(api.called("playlist", id.as_str()), 2);
+    }
+
+    /// Reading what an owned playlist holds at launch also keeps its page, so nothing reads it a
+    /// second time, and once its page is kept only its songs are listed.
+    #[tokio::test]
+    async fn a_membership_read_keeps_the_page_of_its_playlist() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = Arc::new(FakeBackend::new("remote"));
+        let mut catalog = CatalogSource::test(api.clone());
+        let cache = storage::Cache::at(dir.path().join("cache.sqlite"));
+        catalog.pages = Some(PlaylistPages::new(cache, "remote"));
+        let row = api.playlist_value("list").playlist;
+
+        for _ in 0..2 {
+            for listed in catalog.memberships(vec![(row.clone(), 0)]).await {
+                listed.unwrap();
+            }
+            catalog.warm_playlists(vec![row.clone()]).await;
+        }
+
+        assert_eq!(api.called("playlist", "list"), 1);
+        assert_eq!(api.called("membership", "list"), 1);
     }
 
     #[tokio::test]

@@ -12,8 +12,8 @@ use music::features::Playcounts;
 use router::{Destination, LibraryTab, NavigationEvent, back, forward, navigate};
 use state::{
     ArtistDetail, BrowsePage, Detail, FolderShuffle, GenreDetails, Genres, HistoryState, Home, Io,
-    Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, SYSTEM_FONT, Scan,
-    Search, Session, SessionState, Shelf, SideTab, SongDetail, Sonora,
+    Library, LibraryState, Network, Playback, Profile, Queue, Reconnected, Refreshed, SYSTEM_FONT,
+    Scan, Search, Session, SessionState, Shelf, SideTab, SongDetail, Sonora,
 };
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 use ui::WindowFrame;
@@ -943,7 +943,7 @@ impl Root {
                     detail.update(cx, |detail, cx| detail.refresh(cx));
                 }
                 library.update(cx, |library, cx| {
-                    library.refresh(Shelf::of(&routed(&id)), cx)
+                    library.refresh_shown(Shelf::of(&routed(&id)), Refreshed::Album, cx)
                 });
             }
             Destination::Playlist(id) => {
@@ -951,7 +951,7 @@ impl Root {
                     detail.update(cx, |detail, cx| detail.refresh(cx));
                 }
                 library.update(cx, |library, cx| {
-                    library.refresh(Shelf::of(&routed(&id)), cx)
+                    library.refresh_shown(Shelf::of(&routed(&id)), Refreshed::Playlist, cx)
                 });
             }
             Destination::Artist(_) => {
@@ -973,7 +973,7 @@ impl Root {
                 .user_profile
                 .update(cx, |profile, cx| profile.refresh(cx)),
             Destination::Folder(id) => library.update(cx, |library, cx| {
-                library.refresh(Shelf::of(&routed(&id)), cx)
+                library.refresh_shown(Shelf::of(&routed(&id)), Refreshed::Folder, cx)
             }),
             Destination::Search
             | Destination::Settings(_)

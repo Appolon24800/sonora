@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::hash::{Hash as _, Hasher as _};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, Context, Entity, Task};
 use logic::lyrics::{awaits_better, gather, ordered_with_romanizer};
@@ -23,6 +23,11 @@ pub enum LyricsState {
 }
 
 const SAVE_DELAY: Duration = Duration::from_millis(800);
+
+/// How long a source that found nothing for a song is taken at its word. The next song is looked
+/// up as the one before it starts, so this has to outlast a song for its own start to ask
+/// nothing, and it is short enough that lyrics published today show today.
+const MISSED: Duration = Duration::from_secs(10 * 60);
 
 /// How many tracks keep their answer in memory. The rest are read back from the cache database,
 /// so this only has to cover the track playing, the next one and a few just played.
@@ -100,6 +105,10 @@ impl Lyrics {
         .detach();
         cx.observe(&queue, |this, _, cx| this.prefetch(cx)).detach();
         cx.subscribe(&session, |this, _, event, cx| {
+            // a source that needs the account finds what it could not before a sign-in
+            if matches!(event, SessionEvent::SignedIn) {
+                this.forget_misses();
+            }
             if !matches!(event, SessionEvent::LocalChanged) {
                 return;
             }
@@ -141,6 +150,8 @@ impl Lyrics {
             this.worded_first = worded_first;
             this.local_online = local_online;
             this.offline = offline;
+            // changing how lyrics are looked up is how a listener asks again
+            this.forget_misses();
             this.task = None;
             this.ahead = None;
             this.ahead_of = None;
@@ -242,7 +253,9 @@ impl Lyrics {
         let io = self.io.clone();
 
         cx.background_executor().spawn(async move {
-            let cached = cached.await.unwrap_or_default();
+            let mut cached = cached.await.unwrap_or_default();
+            // the listener asked for these lyrics, so every source gets another try
+            cached.missed = Missed::default();
             let providers = cached.pending(asked, &query, &enabled);
             let mut hits = cached.held(&enabled, &providers);
             let all_failed = match providers.is_empty() {
@@ -590,6 +603,13 @@ impl Lyrics {
         self.stamp
     }
 
+    /// Lets every source be asked again about the songs held in memory.
+    fn forget_misses(&mut self) {
+        for (_, found) in &mut self.recent {
+            found.missed = Missed::default();
+        }
+    }
+
     /// Reads the answer stored for `id` off the main thread.
     fn stored(&self, id: &TrackId, track: &Track, cx: &App) -> Task<Option<Found>> {
         let key = self.key(id, track, cx);
@@ -603,6 +623,7 @@ impl Lyrics {
             store.get(&key, &known).map(|(hits, answered)| Found {
                 hits,
                 answered,
+                missed: Missed::default(),
                 stamp: 0,
                 shown: None,
             })
@@ -896,6 +917,8 @@ impl Lyrics {
                                     && requested.contains(&hit.source)
                                     && !answered.contains(&hit.source)
                             });
+                        let mut cached = cached;
+                        cached.missed.note(&ranking.query, &answered);
                         let stamp = this.keep(id.clone(), key, cached, &hits, answered, cx);
                         match stamp {
                             Some(stamp) if reusable => this.remember(
@@ -1116,6 +1139,9 @@ fn same(left: &LyricsHit, right: &LyricsHit) -> bool {
 struct Found {
     hits: Vec<LyricsHit>,
     answered: Vec<&'static str>,
+    /// Read only while the answer holds nothing usable. It lives in memory alone, so a restart
+    /// asks again.
+    missed: Missed,
     /// Given when the answer is held in memory, so a ranking made ahead is only kept with the
     /// answer it was made from.
     stamp: u64,
@@ -1124,16 +1150,49 @@ struct Found {
     shown: Option<Arc<Shown>>,
 }
 
+/// When each source last replied to `query`.
+#[derive(Clone, Default)]
+struct Missed {
+    query: LyricsQuery,
+    sources: Vec<(&'static str, Instant)>,
+}
+
+impl Missed {
+    fn note(&mut self, query: &LyricsQuery, answered: &[&'static str]) {
+        if !self.query.asks_same(query) {
+            self.query = query.clone();
+            self.sources.clear();
+        }
+        let now = Instant::now();
+        self.sources.retain(|(name, _)| !answered.contains(name));
+        self.sources
+            .extend(answered.iter().map(|name| (*name, now)));
+    }
+
+    /// Whether `provider` replied to `query` within [`MISSED`]. A file's own lyrics are read
+    /// again on every play.
+    fn lately(&self, query: &LyricsQuery, provider: &Arc<dyn LyricsProvider>) -> bool {
+        provider.name() != LOCAL
+            && self.query.asks_same(query)
+            && self
+                .sources
+                .iter()
+                .any(|(name, at)| *name == provider.name() && at.elapsed() < MISSED)
+    }
+}
+
 impl Found {
-    /// Sources that still need asking. Retry empty answers when none can be shown.
+    /// Sources that still need asking. Retry empty answers when none can be shown, once they
+    /// are older than [`MISSED`].
     fn pending(
         &self,
         mut asked: Vec<Arc<dyn LyricsProvider>>,
         query: &LyricsQuery,
         enabled: &[&str],
     ) -> Vec<Arc<dyn LyricsProvider>> {
-        if self.usable(query, enabled) {
-            asked.retain(|provider| !self.covers(provider));
+        match self.usable(query, enabled) {
+            true => asked.retain(|provider| !self.covers(provider)),
+            false => asked.retain(|provider| !self.missed.lately(query, provider)),
         }
         asked
     }
@@ -1284,11 +1343,56 @@ fn query_for(track: &Track, key: Option<TrackKey>) -> LyricsQuery {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
-    use music::{Lyrics as Sheet, LyricsHit, LyricsLine, LyricsWord};
+    use lyrics::LOCAL;
+    use music::{Lyrics as Sheet, LyricsHit, LyricsLine, LyricsProvider, LyricsQuery, LyricsWord};
 
-    use super::keep_displayed_first;
+    use super::{Found, MISSED, keep_displayed_first};
+
+    struct Source(&'static str);
+
+    #[async_trait::async_trait]
+    impl LyricsProvider for Source {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+
+        async fn search(&self, _query: &LyricsQuery) -> anyhow::Result<Vec<LyricsHit>> {
+            Ok(Vec::new())
+        }
+    }
+
+    /// The song's own start does not repeat the misses its lookup ahead just got. A source that
+    /// failed then, one whose miss is old and the file's own tags are still asked.
+    #[test]
+    fn a_fresh_miss_is_not_asked_for_again() {
+        let now = Instant::now();
+        let Some(old) = now.checked_sub(MISSED) else {
+            return;
+        };
+        let query = LyricsQuery {
+            title: "Song".to_owned(),
+            ..Default::default()
+        };
+        let mut found = Found::default();
+        found.missed.note(&query, &["fresh", LOCAL]);
+        found.missed.sources.push(("old", old));
+        let names = ["fresh", "old", "failed", LOCAL];
+        let asked = |query: &LyricsQuery| -> Vec<&str> {
+            let sources = names.map(|name| Arc::new(Source(name)) as Arc<dyn LyricsProvider>);
+            let pending = found.pending(sources.to_vec(), query, &names);
+            pending.iter().map(|source| source.name()).collect()
+        };
+
+        assert_eq!(asked(&query), ["old", "failed", LOCAL]);
+        let renamed = LyricsQuery {
+            title: "Another song".to_owned(),
+            ..Default::default()
+        };
+        assert_eq!(asked(&renamed), names);
+    }
 
     fn hit(source: &'static str, lyrics: Sheet) -> LyricsHit {
         LyricsHit {

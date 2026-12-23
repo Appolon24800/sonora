@@ -241,6 +241,10 @@ impl MusicApi for SpotifyClient {
         playlists::covers(&self.session, ids, wanted).await
     }
 
+    fn batches_memberships(&self) -> bool {
+        true
+    }
+
     async fn playlist_memberships(
         &self,
         requests: &[(String, usize)],

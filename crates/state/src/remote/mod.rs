@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result};
+use gpui::http_client::HttpClient;
 use gpui::{App, AppContext as _, Context, Entity, Global, Task};
 use music::{Track, TrackId};
 use tokio::sync::mpsc;
@@ -411,8 +412,9 @@ impl Remote {
     /// when the file lands, since its length may have arrived in the meantime.
     fn fetch_artwork(&self, track: Track, url: String, cx: &Context<Self>) -> Task<()> {
         let io = self.io.clone();
+        let http = cx.http_client();
         cx.spawn(async move |this, cx| {
-            let fetched = join(io.spawn(async move { artwork(&url).await })).await;
+            let fetched = join(io.spawn(async move { artwork(&http, &url).await })).await;
             let path = match fetched {
                 Ok(path) => path,
                 Err(error) => return log::warn!("remote: cannot fetch the cover: {error:#}"),
@@ -435,9 +437,9 @@ fn is_remote(cover: &str) -> bool {
     cover.starts_with("http://") || cover.starts_with("https://")
 }
 
-/// Returns a cached cover file, downloading it on first use and validating its image header.
-/// Disk access runs on a blocking thread.
-async fn artwork(url: &str) -> Result<PathBuf> {
+/// Returns a cached cover file, reading it through the app's image cache on first use and
+/// validating its image header. Disk access runs on a blocking thread.
+async fn artwork(http: &Arc<dyn HttpClient>, url: &str) -> Result<PathBuf> {
     let dir = dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("sonora")
@@ -450,17 +452,9 @@ async fn artwork(url: &str) -> Result<PathBuf> {
         return Ok(cached);
     }
 
-    let bytes = music::tls::client()
-        .get(url)
-        .timeout(COVER_TIMEOUT)
-        .send()
+    let bytes = tokio::time::timeout(COVER_TIMEOUT, crate::mosaic::fetch(http, url))
         .await
-        .context("cannot request the cover")?
-        .error_for_status()
-        .context("the cover request was refused")?
-        .bytes()
-        .await
-        .context("cannot read the cover")?;
+        .context("the cover took too long")??;
     tokio::task::spawn_blocking(move || store(&dir, &key, &bytes)).await?
 }
 
