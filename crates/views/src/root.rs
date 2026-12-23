@@ -1764,6 +1764,9 @@ impl Render for Root {
                 })
         });
         let over = self.peeled_page(window, cx);
+        if over.is_some() || peeled.is_some() {
+            back::ease_blurs(window, cx);
+        }
         let shell = div()
             .relative()
             .flex()

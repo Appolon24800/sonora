@@ -2,6 +2,8 @@
 //! starts, and its last frame stands over the page before it, so what the gesture uncovers is the
 //! page itself. Taking the finger back turns the page forward again, as it was left.
 
+use std::time::Duration;
+
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, Pixels, Point, SpanId, StyleRefinement, Window, div,
@@ -19,6 +21,9 @@ use crate::{ArtistView, DetailView, FolderView, GenreView, SongView, UserView};
 /// How many frames a page just turned draws again under the last frame of another. A page that
 /// measures itself, as a table under a folding header does, only stands right after a few.
 const SETTLE: u8 = 8;
+
+/// How long blurs stay cheap after a frame in which a gesture moved what is under them.
+const MOTION_HOLD: Duration = Duration::from_millis(100);
 
 /// What the system back action would do now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -594,6 +599,12 @@ impl Root {
         }
         pose
     }
+}
+
+/// Blurs at less cost while a gesture moves a page, as scrolling does. The full blur comes back
+/// once it rests.
+pub(super) fn ease_blurs(window: &mut Window, cx: &mut App) {
+    window.coarsen_backdrops(MOTION_HOLD, cx);
 }
 
 /// Puts back what a page keeps in a view it shares, once that view shows the page again.
