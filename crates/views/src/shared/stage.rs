@@ -10,7 +10,7 @@ use ui::{
 
 use crate::chrome::{Chrome, Sides, inner_corners};
 use crate::shared::banner::Banner;
-use crate::shared::hero::PageHero;
+use crate::shared::hero::{Across, PageHero};
 use crate::shared::page::TABLE_BORDER;
 
 /// The part of a pinned hero's fold before its frosted ground starts to fade in.
@@ -402,6 +402,14 @@ impl RenderOnce for StickyHero {
         let folded_right = right + room(rounded.top_right);
         let rest_left = self.sides.left + inset;
         let rest_right = self.sides.right + inset;
+        let now_left = rest_left + (folded_left - rest_left) * frost;
+        let now_right = rest_right + (folded_right - rest_right) * frost;
+        let content = Chrome::content(window, cx);
+        let across = Across {
+            rest: content - rest_left - rest_right,
+            now: content - now_left - now_right,
+            compact: content - folded_left - folded_right,
+        };
 
         div()
             .absolute()
@@ -449,11 +457,11 @@ impl RenderOnce for StickyHero {
                 )
             })
             .child(
-                div()
-                    .relative()
-                    .pl(rest_left + (folded_left - rest_left) * frost)
-                    .pr(rest_right + (folded_right - rest_right) * frost)
-                    .child(self.hero.folded(fold.progress, self.above)),
+                div().relative().pl(now_left).pr(now_right).child(
+                    self.hero
+                        .folded(fold.progress, self.above)
+                        .when(ui::touch::touch_layout(), |hero| hero.across(across)),
+                ),
             )
     }
 }

@@ -18,6 +18,11 @@ use ui::{
 use crate::chrome::Chrome;
 use crate::shared::tracks::{TrackSource, TrackTable as _};
 
+pub(crate) use fit::Across;
+use fit::Places;
+
+mod fit;
+
 /// How wide the skeleton bars of a pending hero reach, for the title, the meta line and the
 /// row of actions.
 const TITLE_SKELETON: Pixels = px(240.);
@@ -65,6 +70,8 @@ const TEXT_SHADOW_STRENGTH: f32 = 0.5;
 const SHADOW_ROOM: Pixels = px(TEXT_SHADOW[1] * 2.);
 /// The space between the buttons in a row of hero actions.
 pub(crate) const ACTION_GAP: Rems = rems(0.5);
+/// The key a folding hero keeps the width of the actions at its right edge under.
+const ACTIONS_WIDTH: &str = "hero-actions-width";
 /// The name a clickable hero cover is seen under, for the cover viewer to fly from and back to.
 pub(crate) const COVER_FLIGHT: &str = "hero-cover";
 
@@ -140,6 +147,8 @@ pub(crate) struct HeroMetaStrip {
     items: Vec<MetaItem>,
     /// The room kept around a strip held to one line, see [`HeroMetaStrip::one_line`].
     one_line: Option<Pixels>,
+    /// Where the strip reports how wide the facts on its first line stand.
+    measured: Option<Entity<Option<Pixels>>>,
 }
 
 /// One fact on a `HeroMetaStrip`.
@@ -170,6 +179,12 @@ impl HeroMetaStrip {
         self.one_line = Some(room);
         self
     }
+
+    /// Reports how wide the facts on the first line stand to `measured`, once laid out.
+    fn measured(mut self, measured: Option<Entity<Option<Pixels>>>) -> Self {
+        self.measured = measured;
+        self
+    }
 }
 
 impl RenderOnce for HeroMetaStrip {
@@ -191,6 +206,10 @@ impl RenderOnce for HeroMetaStrip {
                     .m(-room)
                     .gap_y(room * 2.)
                     .overflow_hidden()
+            })
+            .when_some(self.measured, |strip, measured| {
+                strip
+                    .on_children_prepainted(move |facts, _, cx| fit::measure(&facts, &measured, cx))
             });
 
         for (index, item) in self.items.into_iter().enumerate() {
@@ -455,6 +474,8 @@ pub(crate) struct PageHero {
     /// How far the hero has folded into a page's compact header when it is pinned over one, and
     /// the room it keeps above its cover at rest.
     fold: Option<(f32, Pixels)>,
+    /// How wide the folding hero stands, for its text to stay whole, see [`PageHero::across`].
+    across: Option<Across>,
 }
 
 /// The heights a hero pinned over a page folds between.
@@ -517,6 +538,7 @@ impl PageHero {
             pending: false,
             shadowed: false,
             fold: None,
+            across: None,
         }
     }
 
@@ -686,6 +708,13 @@ impl PageHero {
         self
     }
 
+    /// Keeps the title and the meta of a folding hero this wide as whole on the way as they are
+    /// at rest and compact.
+    pub(super) fn across(mut self, across: Across) -> Self {
+        self.across = Some(across);
+        self
+    }
+
     fn folding(&self, window: &Window, cx: &App) -> Folding {
         let lines = Lines {
             eyebrow: self.eyebrow.is_some(),
@@ -704,6 +733,9 @@ impl RenderOnce for PageHero {
         let pose = self
             .fold
             .map(|(progress, above)| folding.at(progress, above));
+
+        let fit = pose.and_then(|pose| self.fit(&pose, &folding, window, cx));
+        let pose = pose.map(|pose| fit.as_ref().map_or(pose, |fit| fit.pose(pose)));
 
         let stacked = Self::stacked(window, cx);
         let (art, radius, title_size, shade) = match pose {
@@ -775,6 +807,7 @@ impl RenderOnce for PageHero {
                     title: skeleton_line(title_size).max_w_full().child(title),
                     meta: Some(skeleton_line(theme.text(Text::Small)).child(meta)),
                     actions: Some(Actions::known(actions, ACTION_SKELETON)),
+                    places: None,
                 }
                 .place(&pose, &folding, window, cx),
                 None => column
@@ -891,7 +924,10 @@ impl RenderOnce for PageHero {
                                     .px(SHADOW_ROOM)
                                     .mx(-SHADOW_ROOM)
                             })
-                            .child(ui::ClippedText::new("text", self.title))
+                            .child(ui::ClippedText::new(
+                                "text",
+                                fit.as_ref().map_or(self.title, |fit| fit.title.clone()),
+                            ))
                             .when_some(drag_start, |this, drag_start: Rc<DragStart>| {
                                 let held = drag_start.clone();
                                 this.relative()
@@ -927,19 +963,24 @@ impl RenderOnce for PageHero {
                             buttons.truncate(1);
                         }
                         let actions = (!buttons.is_empty()).then(|| {
-                            let key = (self.id.clone(), "hero-actions-width");
+                            let key = (self.id.clone(), ACTIONS_WIDTH);
                             let mut actions = Actions::measured(buttons, key, window, cx);
-                            // The text makes way for the row at the edge, not the longer one below.
+                            // The text makes way for the row at the edge, not the longer one below,
+                            // which starts with the one button that stands there.
                             if stacked && below {
-                                actions.measured = None;
+                                actions.lead = actions.measured.take();
                             }
                             actions
                         });
+                        let facts = fit.as_ref().map(|fit| fit.facts.clone());
                         Column {
                             eyebrow,
                             title,
-                            meta: self.meta.map(|strip| meta(strip.one_line(SHADOW_ROOM))),
+                            meta: self
+                                .meta
+                                .map(|strip| meta(strip.one_line(SHADOW_ROOM).measured(facts))),
                             actions,
+                            places: fit.map(|fit| fit.places),
                         }
                         .place(&pose, &folding, window, cx)
                     }
@@ -1013,6 +1054,8 @@ struct Folding {
 /// `art` tall box the text and actions stand in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Pose {
+    /// How far through its fold the hero is, from 0 to 1.
+    progress: f32,
     /// The whole hero's height, its padding included.
     height: Pixels,
     pad_top: Pixels,
@@ -1060,6 +1103,8 @@ struct Column {
     title: Div,
     meta: Option<Div>,
     actions: Option<Actions>,
+    /// Where the text ends when it stays whole on the way.
+    places: Option<Places>,
 }
 
 /// A folding hero's buttons, and how wide their row stands.
@@ -1069,6 +1114,8 @@ struct Actions {
     width: Option<Pixels>,
     /// Where the row reports its width once laid out, when it is not known up front.
     measured: Option<Entity<Option<Pixels>>>,
+    /// Where the first button alone reports its width.
+    lead: Option<Entity<Option<Pixels>>>,
 }
 
 impl Folding {
@@ -1216,6 +1263,7 @@ impl Folding {
         let coming = smoothstep((linear - ACTIONS_IN) / ACTIONS_IN_SPAN);
         let fade = smoothstep(linear / EYEBROW_FADE);
         Pose {
+            progress: linear,
             height: pad_top + art + pad_bottom,
             pad_top,
             pad_bottom,
@@ -1268,8 +1316,12 @@ impl Column {
             .as_ref()
             .map(|actions| actions.width.unwrap_or_default());
         let reach = actions.map_or(Pixels::ZERO, |width| width + folding.aside);
-        let beside = reach * pose.beside;
-        let (meta_right, meta_clip) = folding.meta_bounds(pose, actions);
+        let places = self.places;
+        let beside = places.map_or(reach * pose.beside, |places| places.title_right);
+        let (meta_right, meta_clip) = match places.and_then(|places| places.facts_right) {
+            Some(right) => (right, right),
+            None => folding.meta_bounds(pose, actions),
+        };
         let overhang = meta_clip - meta_right;
         // gpui snaps a text element's line height to whole device pixels, which shifts its
         // baseline by half the rounding error. Counter that shift while the title scales.
@@ -1342,6 +1394,7 @@ impl Actions {
             buttons,
             width: *measured.read(cx),
             measured: Some(measured),
+            lead: None,
         }
     }
 
@@ -1351,6 +1404,7 @@ impl Actions {
             buttons: vec![element.into_any_element()],
             width: Some(width),
             measured: None,
+            lead: None,
         }
     }
 
@@ -1361,11 +1415,13 @@ impl Actions {
     fn place(self, pose: &Pose, cx: &App) -> Option<Div> {
         let (row, alpha) = match (pose.below > 0., pose.edge > 0.) {
             (true, _) => (
-                div()
-                    .absolute()
-                    .left_0()
-                    .top(pose.below_top)
-                    .child(action_row(self.buttons, cx)),
+                div().absolute().left_0().top(pose.below_top).child(
+                    action_row(self.buttons, cx).when_some(self.lead, |row, lead| {
+                        row.on_children_prepainted(move |buttons, _, cx| {
+                            fit::measure(&buttons[..buttons.len().min(1)], &lead, cx);
+                        })
+                    }),
+                ),
                 pose.below,
             ),
             (false, true) => (
@@ -1503,7 +1559,7 @@ mod tests {
     }
 
     /// A phone's hero, whose text stands under the cover at rest.
-    fn stacked() -> Folding {
+    pub(super) fn stacked() -> Folding {
         Folding {
             stacked: true,
             rest: px(140. + 20. + 119.),
