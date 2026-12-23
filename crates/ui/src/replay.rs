@@ -54,7 +54,11 @@ impl<L: PartialEq + 'static> Styled for Replay<L> {
 
 impl<L: 'static> Render for Piece<L> {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        (self.build)(&self.look, window, cx)
+        // What is built is laid out as a root, which would shrink or grow to what it holds
+        // rather than fill the box the way it does inline.
+        div()
+            .size_full()
+            .child((self.build)(&self.look, window, cx))
     }
 }
 
@@ -200,5 +204,45 @@ mod tests {
         assert_eq!(frame(cx, 41., 1), 1, "one row changed");
         // Row 5 comes in at the foot as the list reaches it.
         assert_eq!(frame(cx, 110., 1), 1, "one row came in");
+    }
+
+    /// A shelf in the box of a `Replay`: a sideways scroller that takes no width of its own.
+    struct Shelf {
+        scroll: ScrollHandle,
+    }
+
+    impl Render for Shelf {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let scroll = self.scroll.clone();
+            div().w(px(300.)).h(px(60.)).child(
+                Replay::new("shelf", (), move |_, _, _| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .id("cards")
+                                .overflow_x_scroll()
+                                .track_scroll(&scroll)
+                                .child(div().w(px(900.)).h(px(50.))),
+                        )
+                        .into_any_element()
+                })
+                .size_full(),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn what_a_replay_builds_is_as_wide_as_its_box(cx: &mut TestAppContext) {
+        let scroll = ScrollHandle::new();
+        let window = cx.add_window(|_, _| Shelf {
+            scroll: scroll.clone(),
+        });
+        cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
+            .unwrap();
+
+        assert_eq!(scroll.bounds().size.width, px(300.));
+        assert_eq!(scroll.max_offset().x, px(600.));
     }
 }
