@@ -1,6 +1,4 @@
-Sonora 0.55.1, Android build 28. This stable ARM64 release opens the player when you turn the phone sideways.
+Sonora 0.55.1, Android build 29. This stable ARM64 release fixes two bugs.
 
-- Turning the phone sideways opens the player while a song is loaded. Turning it back returns to the page you were on.
-- The sign-in screen shows its services on a phone held sideways.
-- Dialogs dim the whole screen, and the keyboard no longer hides their text field on a phone held sideways.
-- A quick back gesture now shows the page leaving, as a slow one does.
+- Going back while a dialog is open closes the dialog. On the sign-in screen it left the app.
+- After a tap on the artist in the mini player, the next tap elsewhere no longer opens the player.
