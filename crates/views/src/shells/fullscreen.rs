@@ -70,6 +70,12 @@ const PAGE_SIDE: f32 = 2.;
 const ROW_GAP: f32 = 2.;
 const DOCK: f32 = 1.15;
 const DOCK_FULL: f32 = 1.7;
+/// What a phone on its side reserves for the controls, just what they take, and how much of its
+/// height the cover may have. A window that low has nothing to spare around either.
+const DOCK_SIDEWAYS: f32 = 1.;
+const COVER_TALL_SIDEWAYS: f32 = 0.6;
+/// The room over the cover on a phone on its side, in rems, which a title bar gives elsewhere.
+const SIDEWAYS_HEAD: f32 = 1.;
 const SINK: f32 = 24.;
 /// The name the seek bar with the transport is seen under, so it slides to where a panel
 /// moves it.
@@ -1744,6 +1750,18 @@ impl Render for FullscreenView {
         let narrow = !room.fits(Room::Wide);
         let split = !narrow && self.panel.is_some();
         let edges = window.insets().effective();
+        let sideways = !narrow && ui::touch::touch_layout();
+        // A cutout takes room at one side only. The player keeps as much clear at the other, so
+        // the cover and the controls stand in the middle of the screen.
+        let margin = edges.left.max(edges.right);
+        let across = match sideways {
+            true => viewport.width + edges.left + edges.right - margin * 2.,
+            false => viewport.width,
+        };
+        let head = match sideways {
+            true => window.rem_size() * SIDEWAYS_HEAD,
+            false => Pixels::ZERO,
+        };
         self.watch(window, cx);
         // The zone along the bottom is gone from `Room::Wide` up and never says the pointer left.
         if !narrow {
@@ -1769,7 +1787,10 @@ impl Render for FullscreenView {
         let (tall, wide, ceiling, tall_rest, wide_rest, ceiling_rest) = match room.fits(Room::Wide)
         {
             true => (
-                COVER_TALL,
+                match sideways {
+                    true => COVER_TALL_SIDEWAYS,
+                    false => COVER_TALL,
+                },
                 COVER_WIDE,
                 px(COVER_MAX),
                 COVER_TALL_REST,
@@ -1799,7 +1820,7 @@ impl Render for FullscreenView {
         };
         // The controls fill the split column, so beside no panel they stop at the column's width
         // too and a panel coming or going never stretches them while they fly.
-        let column = (viewport.width - rem * (PAGE_SIDE * 2. + ROW_GAP)) / 2.;
+        let column = (across - rem * (PAGE_SIDE * 2. + ROW_GAP)) / 2.;
         let deck = px(SEEK_MAX).min(column).max(Pixels::ZERO);
         // The page ends as much nearer the window's bottom edge as the corner sits lower, so
         // the transport along the bottom stays level with the corner. Below `Room::Wide` it ends
@@ -1814,11 +1835,12 @@ impl Render for FullscreenView {
         // The player runs down to the screen's edge, over the system bar or cutout at the foot,
         // and keeps everything that answers the pointer clear of that room.
         let ground = Chrome::foot(window);
-        let stack = Self::crown(window, cx) + rem * (COLUMN_GAP * 2.) + foot + meta;
+        let stack = Self::crown(window, cx) + head + rem * (COLUMN_GAP * 2.) + foot + meta;
         // The dock reserves the cap it clamps itself to while fading, and nothing at all once
         // it is hidden, which is the whole difference between the awake and the resting fit.
         let dock = match (narrow, split) {
             (true, _) => Pixels::ZERO,
+            (false, _) if sideways => theme.metrics.player_bar * DOCK_SIDEWAYS,
             (false, true) => theme.metrics.player_bar * DOCK,
             (false, false) => theme.metrics.player_bar * DOCK_FULL,
         };
@@ -2044,11 +2066,15 @@ impl Render for FullscreenView {
                     true => rem * 2.,
                     false => rem * 1.25,
                 };
+                let (left, right) = match sideways {
+                    true => (margin, margin),
+                    false => (edges.left, edges.right),
+                };
                 // A touch layout has no title bar over the player, so the cutout's room at the
                 // top is the player's own to keep clear.
-                this.when(ui::touch::touch_layout(), |this| this.pt(edges.top))
-                    .pl(page + edges.left)
-                    .pr(page + edges.right)
+                this.when(ui::touch::touch_layout(), |this| this.pt(edges.top + head))
+                    .pl(page + left)
+                    .pr(page + right)
             })
             .pb(foot + ground)
             .on_click(|event: &ClickEvent, window, cx| {
