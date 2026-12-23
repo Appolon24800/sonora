@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::Hash;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use artwork::{ArtworkQuery, ArtworkSearch};
 use discord_rich_presence::{DiscordIpc, activity};
@@ -131,13 +131,11 @@ impl Timing {
     }
 
     fn listening_since(&mut self) -> i64 {
-        *self
-            .listening_since
-            .get_or_insert_with(crate::unix_time::seconds_i64)
+        *self.listening_since.get_or_insert_with(unix_time)
     }
 
     fn track_started_at(&mut self, track: &Track, position: Duration) -> i64 {
-        let measured = crate::unix_time::seconds_i64().saturating_sub(position.as_secs() as i64);
+        let measured = unix_time().saturating_sub(position.as_secs() as i64);
         let moved = self
             .track_started_at
             .is_none_or(|started_at| started_at.abs_diff(measured) > MAX_START_DRIFT_SECONDS);
@@ -305,7 +303,7 @@ impl Discord {
             Some(_) => playback.shown_time(cx).0,
             None => playback.live_position(),
         };
-        let measured = crate::unix_time::seconds_i64().saturating_sub(position.as_secs() as i64);
+        let measured = unix_time().saturating_sub(position.as_secs() as i64);
         started_at.abs_diff(measured) > MAX_START_DRIFT_SECONDS
     }
 
@@ -974,6 +972,13 @@ fn fit_text(value: &str) -> Option<String> {
         }
         _ => Some(fitted),
     }
+}
+
+fn unix_time() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
 }
 
 #[cfg(test)]

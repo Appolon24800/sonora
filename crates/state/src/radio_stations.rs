@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use gpui::{App, AppContext as _, Context, Entity, Task};
@@ -645,7 +646,7 @@ fn save(connection: &Connection, station: &RadioStation) -> Result<()> {
                 station.address,
                 station.homepage,
                 station.cover,
-                crate::unix_time::seconds_i64()
+                now()
             ],
         )
         .context("cannot save the radio station")?;
@@ -702,6 +703,13 @@ async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work)
         .await
         .context("the radio station task failed")?
+}
+
+/// The time in seconds since the Unix epoch, which orders stations by when they were added.
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64)
 }
 
 /// What the logo of the server's station `id` is kept under, for the account `scope`.

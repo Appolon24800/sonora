@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use music::{Lyrics as Sheet, LyricsAttribution, LyricsHit};
 use serde::{Deserialize, Serialize};
@@ -100,7 +100,7 @@ impl Sheets {
         Unsaved {
             key,
             kept: Kept {
-                stored: crate::unix_time::seconds(),
+                stored: now(),
                 answered: answered.iter().map(|name| (*name).to_owned()).collect(),
                 hits: hits.iter().map(Held::of).collect(),
             },
@@ -197,4 +197,11 @@ fn remove(path: &Path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => log::warn!("lyrics: cannot remove {}: {error}", path.display()),
     }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }

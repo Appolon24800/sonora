@@ -12,7 +12,7 @@ use music::{
 };
 use tokio::sync::mpsc;
 
-use crate::playlist_pages::{PlaylistPages, Stamp};
+use crate::playlist_pages::{self, PlaylistPages, Stamp};
 
 const ARTISTS: usize = 32;
 const ARTIST_PROFILES: usize = 64;
@@ -449,7 +449,7 @@ impl CatalogSource {
     /// Keeps rows a page made whole itself, by listing the playlist to the end or editing it.
     pub(crate) async fn keep_playlist(&self, playlist: Playlist, tracks: Vec<Track>) {
         let stamp = Stamp::of(&playlist);
-        self.keep(stamp, playlist, tracks, crate::unix_time::milliseconds())
+        self.keep(stamp, playlist, tracks, playlist_pages::now())
             .await;
     }
 
@@ -545,7 +545,7 @@ impl CatalogSource {
     /// not asked for by a library row. No rows of a playlist that says it has some is an error,
     /// since Apple sometimes answers a full playlist as an empty one.
     async fn read_whole(&self, id: &ItemId, stamp: Option<Stamp>) -> Result<PlaylistDetail> {
-        let started = crate::unix_time::milliseconds();
+        let started = playlist_pages::now();
         let mut detail = self.backend.playlist(id.as_str()).await?;
         let mut next = detail.continuation.take();
         while let Some(link) = next {

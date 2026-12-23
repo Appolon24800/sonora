@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
 use gpui::{App, Context, Entity, EventEmitter, SharedString, Task};
@@ -1709,7 +1709,7 @@ impl Store {
     fn enlist(&self, provider: &str, rows: &[(String, bool)]) -> Result<()> {
         let mut connection = self.open()?;
         let transaction = connection.transaction()?;
-        let now = crate::unix_time::seconds_i64();
+        let now = now();
         for (id, single) in rows {
             transaction.execute(
                 "INSERT INTO downloads (provider, track_id, single, done, added_at)
@@ -1753,13 +1753,7 @@ impl Store {
         self.open()?.execute(
             "INSERT OR REPLACE INTO downloaded_sets (provider, kind, set_id, value, added_at)
              VALUES (?, ?, ?, ?, ?)",
-            params![
-                provider,
-                kind_name(kind),
-                id,
-                value,
-                crate::unix_time::seconds_i64()
-            ],
+            params![provider, kind_name(kind), id, value, now()],
         )?;
         Ok(())
     }
@@ -1778,6 +1772,12 @@ fn kind_name(kind: Collection) -> &'static str {
         Collection::Album => "album",
         Collection::Playlist => "playlist",
     }
+}
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() as i64)
 }
 
 /// How long the queue rests after `refusals` refusals in a row.

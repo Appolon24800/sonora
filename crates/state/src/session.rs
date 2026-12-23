@@ -280,17 +280,12 @@ impl Session {
         &self.state
     }
 
-    /// The provider profile used to scope cached data, including guest profiles.
-    pub(crate) fn profile_id(&self) -> Option<&str> {
-        match &self.state {
-            SessionState::SignedIn(profile) => Some(&profile.id),
-            _ => None,
-        }
-    }
-
     /// The signed-in account that can use a matching Soloist pairing.
     pub(crate) fn soloist_account(&self) -> Option<&str> {
-        self.profile_id().filter(|_| self.offers_soloist())
+        match &self.state {
+            SessionState::SignedIn(profile) if self.offers_soloist() => Some(&profile.id),
+            _ => None,
+        }
     }
 
     pub fn client(&self) -> Option<Arc<dyn MusicApi>> {
@@ -738,15 +733,22 @@ impl Session {
     /// The id of the signed-in account, for telling what it wrote. A guest and an offline run
     /// have none.
     pub fn own_id(&self) -> Option<&str> {
-        self.profile_id()
-            .filter(|id| !self.local_only && !self.guest() && !id.is_empty())
+        let SessionState::SignedIn(profile) = &self.state else {
+            return None;
+        };
+        let signed = !self.local_only && !self.guest() && !profile.id.is_empty();
+        signed.then_some(profile.id.as_str())
     }
 
     /// The id of the signed-in account's own page, on a provider that keeps a page for every
     /// account. A guest and an offline run have none.
     pub fn own_page(&self) -> Option<&str> {
-        self.own_id()
-            .filter(|_| self.features.has::<AccountPages>())
+        let SessionState::SignedIn(profile) = &self.state else {
+            return None;
+        };
+        let kept = self.features.has::<AccountPages>();
+        let shown = !self.local_only && !self.guest() && kept;
+        (shown && !profile.id.is_empty()).then_some(profile.id.as_str())
     }
 
     /// What the provider of `shelf` can do beyond listing and playing. Nothing is offered while
