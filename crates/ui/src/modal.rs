@@ -288,6 +288,15 @@ impl RenderOnce for Modal {
         let theme = *cx.theme();
         let room = theme.metrics.inset;
         let gap = theme.metrics.pad * 2.;
+        // The keyboard of a phone on its side leaves a strip barely taller than one field, so the
+        // panel takes the title bar's room there and stands closer to its edges.
+        let low = crate::touch::touch_layout()
+            && !crate::touch::phone_layout(window)
+            && window.insets().ime.bottom > Pixels::ZERO;
+        let air = match low {
+            true => theme.metrics.pad,
+            false => room,
+        };
         let heading = theme.text(Text::Heading);
         let Self {
             mut base,
@@ -323,7 +332,7 @@ impl RenderOnce for Modal {
         // enough of it that the focus ring of a field at its foot is not cut off by the
         // scrolling body, and the row takes the rest.
         let tail = match actions.is_empty() {
-            true => room,
+            true => air,
             false => theme.metrics.pad,
         };
         let close = dismiss.clone().filter(|_| close_button);
@@ -341,7 +350,7 @@ impl RenderOnce for Modal {
         // modal or crop it. The scrim dims the title bar with the rest of the window, and the
         // panel centres in the room under the bar.
         // An upright phone has no title bar above the room a dialog centres in.
-        let chrome = match crate::touch::phone_layout(window) {
+        let chrome = match low || crate::touch::phone_layout(window) {
             true => Pixels::ZERO,
             false => snapped(theme.metrics.title_bar, window),
         };
@@ -357,8 +366,8 @@ impl RenderOnce for Modal {
             .h(viewport.height)
             .pl(room + side)
             .pr(room + side)
-            .pt(chrome + room + edges.top)
-            .pb(room + edges.bottom)
+            .pt(chrome + air + edges.top)
+            .pb(air + edges.bottom)
             .flex()
             .items_center()
             .justify_center()
@@ -408,7 +417,7 @@ impl RenderOnce for Modal {
                             .items_start()
                             .gap_2()
                             .pl(room)
-                            .pt(room)
+                            .pt(air)
                             // the title keeps clear of the close button in the corner
                             .pr(match close.is_some() {
                                 true => CLOSE_INSET + theme.metrics.control_small + gap,
@@ -475,7 +484,7 @@ impl RenderOnce for Modal {
                                         .min_h_0()
                                         .gap(gap)
                                         .px(room)
-                                        .pt(room)
+                                        .pt(air)
                                         .pb(tail)
                                         .overflow_y_scroll()
                                         .track_scroll(scroller.read(cx).scroll())
@@ -505,8 +514,8 @@ impl RenderOnce for Modal {
                                 .justify_end()
                                 .gap_2()
                                 .px(room)
-                                .pb(room)
-                                .pt(room - tail)
+                                .pb(air)
+                                .pt(air - tail)
                                 .when_some(aside, |row, aside| {
                                     row.child(div().flex_1().min_w_0().child(aside))
                                 })
