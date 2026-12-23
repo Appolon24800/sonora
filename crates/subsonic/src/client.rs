@@ -111,6 +111,14 @@ struct Starred {
     artists: Option<Vec<ArtistId3>>,
 }
 
+/// A song Navidrome was asked about. A song renamed since is asked about again.
+struct Asked {
+    /// The joined title the song had then.
+    name: String,
+    /// The title without its subtitle, or `None` for a song that has none.
+    bare: Option<String>,
+}
+
 /// The last read of the stars: its answer, or when it failed and why.
 type StarredRead = Result<Starred, (Instant, String)>;
 
@@ -148,6 +156,8 @@ pub struct SubsonicClient {
     /// Set once Navidrome's own API refuses this account's sign-in, so subtitle lookups stop
     /// rather than trying the rate-limited sign-in again on every list.
     subtitles_failed: Arc<AtomicBool>,
+    /// What Navidrome answered about each song asked for a subtitle, by song id.
+    subtitles: Arc<std::sync::Mutex<HashMap<String, Asked>>>,
     /// The last read of the stars, held for the length of a read so callers share it.
     starred: Arc<Mutex<Option<StarredRead>>>,
     /// Counts the star changes made, so no answer from before one is handed out after it.
@@ -258,6 +268,7 @@ impl SubsonicClient {
             navidrome: Arc::default(),
             token: Arc::default(),
             subtitles_failed: Arc::default(),
+            subtitles: Arc::default(),
             starred: Arc::default(),
             star_changes: Arc::default(),
         })
@@ -617,25 +628,35 @@ impl SubsonicClient {
     /// Marks the subtitle Navidrome joined onto the end of each track's name, so a list can draw
     /// it fainter. The Subsonic API names only the joined title, so the bare titles come from
     /// Navidrome's own API. A name that ends without a closing bracket cannot carry one and is
-    /// never asked about. A failure leaves the tracks as they are, and a refused sign-in stops
-    /// later lookups.
+    /// never asked about, and a song that was answered for is not asked about again. A failure
+    /// leaves the tracks as they are, and a refused sign-in stops later lookups.
     async fn mark_subtitles(&self, tracks: &mut [Track]) {
-        let ids: Vec<String> = tracks
-            .iter()
-            .filter(|track| track.name.ends_with([')', ']', '}', '>']))
-            .filter_map(Track::provider_id)
-            .map(str::to_owned)
-            .collect();
-        if ids.is_empty() || self.subtitles_failed.load(Ordering::Relaxed) {
-            return;
-        }
-        let Ok(bare) = tokio::time::timeout(SUBTITLE_DEADLINE, self.subtitled_titles(ids)).await
-        else {
-            log::debug!("subsonic: navidrome subtitles took too long");
-            return;
+        let songs: HashMap<String, String> = {
+            let known = self.known_subtitles();
+            tracks
+                .iter()
+                .filter(|track| track.name.ends_with([')', ']', '}', '>']))
+                .filter_map(|track| Some((track.provider_id()?, &track.name)))
+                .filter(|(id, name)| known.get(*id).is_none_or(|asked| asked.name != **name))
+                .map(|(id, name)| (id.to_owned(), name.clone()))
+                .collect()
         };
+        if !songs.is_empty()
+            && !self.subtitles_failed.load(Ordering::Relaxed)
+            && tokio::time::timeout(SUBTITLE_DEADLINE, self.read_subtitles(songs))
+                .await
+                .is_err()
+        {
+            log::debug!("subsonic: navidrome subtitles took too long");
+        }
+        let known = self.known_subtitles();
         for track in tracks {
-            let Some(title) = track.provider_id().and_then(|id| bare.get(id)) else {
+            let Some(title) = track
+                .provider_id()
+                .and_then(|id| known.get(id))
+                .filter(|asked| asked.name == track.name)
+                .and_then(|asked| asked.bare.as_ref())
+            else {
                 continue;
             };
             if let Some(subtitle) = track.name.strip_prefix(title.as_str()).map(str::to_owned) {
@@ -644,37 +665,48 @@ impl SubsonicClient {
         }
     }
 
-    /// The bare title of every song in `ids` that has a subtitle, by song id, read in batches.
-    /// A server that joins no subtitles answers nothing, and a batch that fails is left out.
-    async fn subtitled_titles(&self, ids: Vec<String>) -> HashMap<String, String> {
+    fn known_subtitles(&self) -> std::sync::MutexGuard<'_, HashMap<String, Asked>> {
+        self.subtitles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Asks Navidrome about `songs`, joined titles by id, in batches and remembers each
+    /// batch as it is answered. A server that joins no subtitles is not asked, and the songs of
+    /// a batch that fails are asked about again with the next list that holds them.
+    async fn read_subtitles(&self, songs: HashMap<String, String>) {
         if !self
             .navidrome_release()
             .await
             .is_some_and(|version| version >= NAVIDROME_SUBTITLES)
         {
-            return HashMap::new();
+            return;
         }
         // one sign-in up front, so a refused account costs one attempt at the rate-limited
         // endpoint rather than one per batch
         if let Err(error) = self.navidrome_token().await {
             log::info!("subsonic: cannot sign in to read navidrome subtitles: {error:#}");
             self.subtitles_failed.store(true, Ordering::Relaxed);
-            return HashMap::new();
+            return;
         }
-        let reads: Vec<Result<Vec<(String, String)>>> =
-            stream::iter(ids.chunks(SUBTITLE_BATCH).map(<[String]>::to_vec))
-                .map(|batch| async move { self.bare_titles(&batch).await })
-                .buffer_unordered(SUBTITLE_READS)
-                .collect()
-                .await;
-        let mut bare = HashMap::new();
-        for read in reads {
-            match read {
-                Ok(titles) => bare.extend(titles),
-                Err(error) => log::debug!("subsonic: cannot read navidrome subtitles: {error:#}"),
-            }
-        }
-        bare
+        let songs: Vec<(String, String)> = songs.into_iter().collect();
+        stream::iter(songs.chunks(SUBTITLE_BATCH))
+            .for_each_concurrent(SUBTITLE_READS, |batch| async move {
+                let ids: Vec<String> = batch.iter().map(|(id, _)| id.clone()).collect();
+                let mut titles: HashMap<String, String> = match self.bare_titles(&ids).await {
+                    Ok(titles) => titles.into_iter().collect(),
+                    Err(error) => {
+                        log::debug!("subsonic: cannot read navidrome subtitles: {error:#}");
+                        return;
+                    }
+                };
+                let answered = batch.iter().map(|(id, name)| {
+                    let (name, bare) = (name.clone(), titles.remove(id));
+                    (id.clone(), Asked { name, bare })
+                });
+                self.known_subtitles().extend(answered);
+            })
+            .await;
     }
 
     /// The bare title of every song in `ids` that has a subtitle, by song id, from Navidrome's
@@ -3239,6 +3271,15 @@ mod smart_tests {
         if authorization != "Bearer the-token" {
             return (401, json!({"error": "unauthorized"}));
         }
+        if path.starts_with("/api/song?") {
+            return (
+                200,
+                json!([
+                    {"id": "s-1", "title": "Song", "tags": {"subtitle": ["(Live)"]}},
+                    {"id": "s-2", "title": "Plain (Remix)", "tags": {}},
+                ]),
+            );
+        }
         let playlists = store.lock().expect("the store");
         if method == "POST" && path == "/api/playlist" {
             let asked: Value = serde_json::from_str(body).unwrap_or_default();
@@ -3308,6 +3349,36 @@ mod smart_tests {
             .filter(|(_, path, _)| path.starts_with("/rest/ping"))
             .count();
         assert_eq!(pings, 1);
+    }
+
+    /// A song is asked about once, with or without a subtitle, until its title changes.
+    #[tokio::test]
+    async fn a_song_is_asked_for_its_subtitle_once() {
+        let server = Server::start(Vec::new());
+        let client = server.client();
+        let song = |id: &str, name: &str| Track {
+            id: Some(music::TrackId::Provider(id.to_owned())),
+            name: name.to_owned(),
+            ..Track::default()
+        };
+        let lookups = || {
+            let requests = server.requests();
+            let asked = requests.iter().map(|(_, path, _)| path);
+            asked.filter(|path| path.starts_with("/api/song?")).count()
+        };
+
+        for _ in 0..2 {
+            let mut songs = [song("s-1", "Song (Live)"), song("s-2", "Plain (Remix)")];
+            client.mark_subtitles(&mut songs).await;
+            assert_eq!(songs[0].title_parts(), ("Song ", "(Live)"));
+            assert_eq!(songs[1].title_parts(), ("Plain (Remix)", ""));
+            assert_eq!(lookups(), 1);
+        }
+
+        client
+            .mark_subtitles(&mut [song("s-2", "Plain (Dub)")])
+            .await;
+        assert_eq!(lookups(), 2);
     }
 
     #[tokio::test]
