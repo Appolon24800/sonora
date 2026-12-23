@@ -692,8 +692,9 @@ impl QueuePanel {
                 };
                 // One click on a row of this app's own queue picks it, and only a second click,
                 // or the play button, plays it. A click with Shift or Ctrl always picks, so fast
-                // toggling never plays the row.
-                let picking = clicks < 2 || modifiers.shift || modifiers.secondary(cx);
+                // toggling never plays the row. A tap plays it, as it does in every table.
+                let picking = !ui::touch_first(window)
+                    && (clicks < 2 || modifiers.shift || modifiers.secondary(cx));
                 if !remote
                     && picking
                     && let Some(uid) = press_uid.as_deref()
