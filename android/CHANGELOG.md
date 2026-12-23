@@ -5,6 +5,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Added
 
+- Home adds shelves of your artists, albums and playlists on every service.
 - Preview the page Android's back gesture leads to before you let go.
 - Choose a background image for the app in Appearance on Android.
 - Choose a music folder in your Android device's internal storage.
@@ -24,6 +25,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- Home opens with the albums you played lately and new releases.
 - The Android app is based on Sonora 0.55.1.
 - Album, artist and playlist headers fold into a compact one as you scroll.
 - Settings scroll behind their blurred header, as on a computer.
