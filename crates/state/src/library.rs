@@ -22,8 +22,10 @@ use tokio::sync::{Semaphore, oneshot};
 use tokio::task::AbortHandle;
 
 mod refresh;
+mod stock;
 
 pub use refresh::Refreshed;
+pub(crate) use stock::Stock;
 
 use crate::catalog::CatalogSource;
 use crate::outline::{Filed, Outline, OutlineChange};

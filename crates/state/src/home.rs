@@ -13,8 +13,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::releases::account;
 use crate::{
-    Io, Library, LibraryPart, LibraryState, Network, Releases, Session, SessionEvent, Shelf, join,
+    History, HistoryState, Io, Library, LibraryPart, LibraryState, Network, Releases, Session,
+    SessionEvent, Shelf, join,
 };
+
+mod leads;
+mod shelves;
+
+use leads::{composed, played_shelf};
+use shelves::{Listening, Own, missing, shelves};
 
 const GROUP_SIZE: usize = 10;
 const LIMIT: usize = GROUP_SIZE * 3;
@@ -36,9 +43,6 @@ const RECENT_LIMIT: usize = 10;
 
 /// How many cards a shelf holds that Sonora adds to the provider's feed.
 const ADDED_LIMIT: usize = 20;
-
-/// Where an added shelf goes when the feed has no shelf to follow: after the provider's first.
-const ADDED_PLACE: usize = 1;
 
 /// How long the stored editors' picks stand in for the provider's own at the start of a run.
 const KEEP_EDITORS: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -64,8 +68,23 @@ pub struct Home {
     picks_seed: u64,
     /// The provider's shelves, as its feed listed them.
     sections: Rc<Vec<GenreSection>>,
-    /// `sections` with the shelves Sonora adds among them, which is what the page draws.
+    /// The shelves every page opens with, then the rest of `sections`, then `own`, which is what
+    /// the page draws.
     page: Rc<Vec<GenreSection>>,
+    history: Entity<History>,
+    /// What the history lists as played lately.
+    played: Option<GenreSection>,
+    /// The shelves made from the library and the history.
+    own: Vec<Own>,
+    /// Whether `played` still is what an earlier run stored.
+    recalled: bool,
+    /// When `own` was made in this run.
+    made: Option<Made>,
+    making: Option<Task<()>>,
+    /// Added to the day to choose what `own` holds, so it changes daily and on a refresh.
+    seed: u64,
+    /// The language the headings of `own` are in on the page.
+    language: i18n::Language,
     releases: Entity<Releases>,
     /// The newest releases last put on the page, to tell when the feed of them lists others.
     released: Rc<Vec<Album>>,
@@ -110,6 +129,22 @@ struct StoredFeed {
     feed: HomeFeed,
 }
 
+/// What the shelves Sonora makes itself were made from.
+struct Made {
+    day: u64,
+    favorites: bool,
+}
+
+/// The shelves Sonora makes itself, as `cache.sqlite` keeps them for the first frame of the next
+/// run.
+#[derive(Serialize, Deserialize)]
+struct StoredOwn {
+    saved: u64,
+    account: String,
+    played: Option<GenreSection>,
+    own: Vec<Own>,
+}
+
 /// The shelf of editors' picks as `cache.sqlite` keeps it.
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -122,6 +157,7 @@ impl Home {
         library: Entity<Library>,
         session: Entity<Session>,
         releases: Entity<Releases>,
+        history: Entity<History>,
         io: Io,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -145,7 +181,16 @@ impl Home {
         })
         .detach();
 
-        cx.observe(&library, |this, _, cx| this.mix(cx)).detach();
+        cx.observe(&library, |this, _, cx| {
+            this.mix(cx);
+            this.make(cx);
+        })
+        .detach();
+        cx.observe(&history, |this, _, cx| {
+            this.hear(cx);
+            this.make(cx);
+        })
+        .detach();
         cx.observe(&releases, |this, releases, cx| {
             let latest = releases.read(cx).latest();
             if Rc::ptr_eq(&latest, &this.released) {
@@ -159,10 +204,12 @@ impl Home {
         // A restore that ends offline sends no event of its own, and Quick picks wait for it.
         cx.observe(&session, |this, _, cx| {
             this.mix(cx);
+            this.make(cx);
             cx.notify();
         })
         .detach();
 
+        let played = played_shelf(history.read(cx).tracks());
         let mut home = Self {
             library,
             session,
@@ -173,6 +220,14 @@ impl Home {
             picks_seed,
             sections: Rc::new(Vec::new()),
             page: Rc::new(Vec::new()),
+            history,
+            played,
+            own: Vec::new(),
+            recalled: false,
+            made: None,
+            making: None,
+            seed: 0,
+            language: i18n::language(),
             releases,
             released: Rc::new(Vec::new()),
             editors: None,
@@ -192,8 +247,8 @@ impl Home {
         home
     }
 
-    /// The shelves the page draws: the provider's, and among them the new releases and the
-    /// editors' picks where the provider has those pages but no shelf of its own for them.
+    /// The shelves the page draws: what was played lately, the new releases and the editors' picks,
+    /// then the provider's other ones, then those made from the library and the history.
     pub fn sections(&self) -> Rc<Vec<GenreSection>> {
         self.page.clone()
     }
@@ -274,6 +329,12 @@ impl Home {
         self.sections = Rc::new(Vec::new());
         self.page = Rc::new(Vec::new());
         self.editors = None;
+        self.own = Vec::new();
+        self.made = None;
+        self.making = None;
+        if std::mem::take(&mut self.recalled) {
+            self.played = None;
+        }
         self.feeding = false;
         self.error = None;
         self.failures = 0;
@@ -292,6 +353,7 @@ impl Home {
     /// Fetches the feed again and refreshes the library it mixes Quick picks from. Local folders
     /// are rescanned first, so files added outside Sonora appear too.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.seed = fastrand::u64(..);
         let shelf = self.shelf(cx);
         self.library.update(cx, |library, cx| match shelf.local() {
             true => library.reload(shelf, cx),
@@ -329,11 +391,20 @@ impl Home {
             if let Some(key) = stored {
                 let read = {
                     let (cache, key, signed) = (cache.clone(), key.clone(), signed.clone());
-                    io.spawn_blocking(move || remembered_feed(&cache, &key, signed.as_deref()))
-                        .await
+                    io.spawn_blocking(move || {
+                        let (account, feed) = remembered_feed(&cache, &key, signed.as_deref())?;
+                        let own = remembered_own(&cache, &own_key(&key), &account);
+                        Some((account, feed, own))
+                    })
+                    .await
                 };
-                if let Ok(Some((account, feed))) = read {
+                if let Ok(Some((account, feed, own))) = read {
                     let kept = this.update(cx, |this, cx| {
+                        if let Some(stored) = own {
+                            this.own = stored.own;
+                            this.recalled = this.played.is_none() && stored.played.is_some();
+                            this.played = this.played.take().or(stored.played);
+                        }
                         this.take(feed, cx);
                         this.snapshot = Some(Snapshot {
                             key,
@@ -530,66 +601,124 @@ impl Home {
         }));
     }
 
-    /// Rebuilds what the page draws: the provider's shelves, with the new releases and the
-    /// editors' picks among them unless the provider has a shelf of its own that opens their
-    /// page. With the page in view a shelf already drawn stays where it is with the cards it
-    /// has, and one that only arrives now goes to the end, so nothing moves under the
-    /// listener's eyes, and one whose cards are gone stays as it was drawn. Out of sight each
-    /// goes to its place near the top. While the feed is still on its way and has brought no
-    /// shelf yet, the added ones wait for it rather than be pushed aside when it lands.
+    /// Rebuilds what the page draws: what was played lately, the new releases and the editors'
+    /// picks, then the provider's shelves of anything else, then those made from the library and
+    /// the history. With the page in view a shelf already drawn stays where it is with the cards
+    /// it has, and one that only arrives now goes to the end, so nothing moves under the
+    /// listener's eyes, and one whose cards are gone stays as it was drawn. Out of sight, and while
+    /// a stored feed stands in, each goes to its place at the top. While the feed is still on its
+    /// way and has brought no shelf yet, the added ones wait for it rather than be pushed aside
+    /// when it lands.
     fn compose(&mut self) {
-        let mut page = self.sections.as_ref().clone();
-        if page.is_empty() && (self.feeding || self.recent.is_empty()) {
-            self.page = Rc::new(page);
+        self.language = i18n::language();
+        if self.sections.is_empty() && (self.feeding || self.recent.is_empty()) {
+            self.page = Rc::new(Vec::new());
             return;
         }
-        let held = self.visible && !self.page.is_empty();
-        let releases = (!self.released.is_empty()).then(|| GenreSection {
-            title: RELEASES_TITLE.to_owned(),
-            items: self
-                .released
-                .iter()
-                .take(ADDED_LIMIT)
-                .cloned()
-                .map(GenreItem::Album)
-                .collect(),
-            more: Some(SectionLink::Releases),
-        });
+        let held = self.visible && self.snapshot.is_none() && !self.page.is_empty();
+        let mut sections = self.sections.as_ref().clone();
+        sections.extend(missing(&self.own, &self.sections));
+        self.page = Rc::new(composed(
+            &sections,
+            self.played.as_ref(),
+            &self.released,
+            self.editors.as_ref(),
+            held.then_some(self.page.as_slice()),
+        ));
+    }
 
-        let drawn = |link: &SectionLink| {
-            self.page
-                .iter()
-                .position(|section| section.more.as_ref() == Some(link))
-                .filter(|_| held)
-        };
-        // The drawn ones go back first and from the top down, so each lands where it was.
-        let mut added = [
-            (SectionLink::Releases, releases),
-            (SectionLink::Picks, self.editors.clone()),
-        ]
-        .map(|(link, added)| (drawn(&link), link, added));
-        added.sort_by_key(|(drawn, ..)| drawn.unwrap_or(usize::MAX));
-        for (drawn, link, added) in added {
-            let link = Some(link);
-            if page.iter().any(|section| section.more == link) {
-                continue;
-            }
-            match (drawn, added) {
-                (Some(at), _) => page.insert(at.min(page.len()), self.page[at].clone()),
-                (None, None) => {}
-                (None, Some(added)) if held => page.push(added),
-                (None, Some(added)) => {
-                    // The editors' picks follow the new releases, whichever of the two put
-                    // that shelf on the page.
-                    let at = page
-                        .iter()
-                        .position(|section| section.more == Some(SectionLink::Releases))
-                        .map_or(ADDED_PLACE, |at| at + 1);
-                    page.insert(at.min(page.len()), added);
+    /// Takes in what the history lists as played lately. The shelf an earlier run stored gives way
+    /// to it in place.
+    fn hear(&mut self, cx: &mut Context<Self>) {
+        let history = self.history.read(cx);
+        let waiting = *history.state() == HistoryState::Loading
+            || (self.snapshot.is_some() && history.tracks().is_empty());
+        if waiting {
+            return;
+        }
+        let played = played_shelf(history.tracks());
+        let recalled = std::mem::take(&mut self.recalled);
+        if played == self.played {
+            return;
+        }
+        let before = std::mem::replace(&mut self.played, played);
+        let drawn = self.page.clone();
+        if let (true, Some(before), Some(played)) = (recalled, before, &self.played) {
+            for section in Rc::make_mut(&mut self.page) {
+                if *section == before {
+                    *section = played.clone();
                 }
             }
         }
-        self.page = Rc::new(page);
+        self.compose();
+        // A page in view keeps its shelf as songs change, and a notice would close its menus.
+        match self.page == drawn {
+            true => self.page = drawn,
+            false => cx.notify(),
+        }
+    }
+
+    /// Makes the shelves of the library and the history, once both and the feed are in, and again
+    /// once a day and when the favorites were not in yet. A page in view keeps the ones made
+    /// already.
+    fn make(&mut self, cx: &mut Context<Self>) {
+        let busy = self.making.is_some() || self.feeding || self.session.read(cx).is_pending();
+        if busy || (self.made.is_some() && self.visible) {
+            return;
+        }
+        let history = self.history.read(cx);
+        if *history.state() == HistoryState::Loading {
+            return;
+        }
+        let shelf = self.shelf(cx);
+        let Some(stock) = self.library.read(cx).stock(shelf, cx) else {
+            return;
+        };
+        let now = now();
+        let day = now / (24 * 60 * 60);
+        let favorites = !stock.favorites.is_empty();
+        let current = |made: &Made| made.day == day && (made.favorites || !favorites);
+        if self.made.as_ref().is_some_and(current) {
+            return;
+        }
+
+        let listening = Listening::of(history.tracks(), now as i64);
+        let seed = self.seed.wrapping_add(day);
+        let place = self.feed_key(cx).zip(account(self.session.read(cx)));
+        let played = self.played.clone();
+        let cache = self.cache.clone();
+        let io = self.io.clone();
+        self.making = Some(cx.spawn(async move |this, cx| {
+            let made = io
+                .spawn_blocking(move || {
+                    let own = shelves(&stock, &listening, seed);
+                    if let Some((key, account)) = place {
+                        let stored = StoredOwn {
+                            saved: now,
+                            account,
+                            played,
+                            own: own.clone(),
+                        };
+                        remember_own(&cache, &own_key(&key), &stored);
+                    }
+                    own
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.making = None;
+                this.made = Some(Made { day, favorites });
+                match made {
+                    Ok(own) if own != this.own => {
+                        this.own = own;
+                        this.compose();
+                        cx.notify();
+                    }
+                    Ok(_) => {}
+                    Err(error) => log::warn!("home: cannot make the shelves: {error:#}"),
+                }
+            })
+            .ok();
+        }));
     }
 
     /// Rebuilds what the page draws as Quick picks: the recent items, then the picks that are
@@ -623,12 +752,17 @@ impl Home {
     pub fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
         self.visible = visible;
         if visible {
+            if self.language != i18n::language() {
+                self.compose();
+                cx.notify();
+            }
             return;
         }
         match self.pending.take() {
             Some(pending) => self.take(pending, cx),
             None => self.compose(),
         }
+        self.make(cx);
         cx.notify();
     }
 
@@ -647,6 +781,7 @@ impl Home {
         }
         self.compose();
         self.mix(cx);
+        self.make(cx);
         let brought = !self.sections.is_empty() || !self.recent.is_empty();
         if self.snapshot.is_some() || !brought {
             if let Some(&after) = RETRIES.get(self.failures) {
@@ -854,6 +989,35 @@ fn remember_feed(cache: &storage::Cache, key: &str, account: String, feed: HomeF
     if let Err(error) = written {
         log::warn!("home: cannot store the feed: {error:#}");
     }
+}
+
+/// The shelves `account` had stored under `key`, within `KEEP_FEED`. This blocks on sqlite.
+fn remembered_own(cache: &storage::Cache, key: &str, account: &str) -> Option<StoredOwn> {
+    match cache.read(key, |text| serde_json::from_str::<StoredOwn>(text).ok()) {
+        Ok(stored) => stored
+            .flatten()
+            .filter(|stored| now().saturating_sub(stored.saved) < KEEP_FEED.as_secs())
+            .filter(|stored| stored.account == account),
+        Err(error) => {
+            log::warn!("home: {error:#}");
+            None
+        }
+    }
+}
+
+/// Stores the shelves of one account, replacing the ones kept before. This blocks on sqlite.
+fn remember_own(cache: &storage::Cache, key: &str, stored: &StoredOwn) {
+    let written = serde_json::to_string(stored)
+        .map_err(anyhow::Error::from)
+        .and_then(|value| cache.write(key, &value, stored.saved as i64));
+    if let Err(error) = written {
+        log::warn!("home: cannot store the shelves: {error:#}");
+    }
+}
+
+/// Where the shelves Sonora makes itself are kept, beside the feed under `feed`.
+fn own_key(feed: &str) -> String {
+    format!("{feed}/own-v1")
 }
 
 /// Where the last feed of one account slot is kept. The slug names the slot, so the key is
