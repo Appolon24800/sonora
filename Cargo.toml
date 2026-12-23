@@ -137,7 +137,7 @@ libc = "0.2"
 jni = "0.22"
 lofty = "0.26"
 log = "0.4"
-md5 = { package = "md-5", version = "0.11" }
+md-5 = "0.11"
 mdns-sd = "0.22"
 memmap2 = "0.9"
 # `local_dynamic_tls` because Android loads the app's library with `dlopen`, which refuses one
