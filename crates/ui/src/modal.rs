@@ -347,11 +347,16 @@ impl RenderOnce for Modal {
         };
         let viewport = window.viewport_size();
         let edges = window.insets().effective();
+        // A cutout's room is kept at both sides, so the panel stands in the middle.
+        let side = edges.left.max(edges.right);
         let frame = div()
+            .absolute()
+            .left(-edges.left)
+            .top(-edges.top)
             .w(viewport.width)
             .h(viewport.height)
-            .pl(room + edges.left)
-            .pr(room + edges.right)
+            .pl(room + side)
+            .pr(room + side)
             .pt(chrome + room + edges.top)
             .pb(room + edges.bottom)
             .flex()
@@ -512,10 +517,16 @@ impl RenderOnce for Modal {
                 Linger::new(leaving, panel.rising("modal-rise"))
             });
 
+        // An anchored box is kept clear of the system bars and the cutout, which the scrim has to
+        // cover, so the frame hangs out of one that already is.
         let popup = deferred(
-            anchored()
-                .position(point(Pixels::ZERO, Pixels::ZERO))
-                .child(frame),
+            anchored().position(point(edges.left, edges.top)).child(
+                div()
+                    .relative()
+                    .w((viewport.width - edges.left - edges.right).max(Pixels::ZERO))
+                    .h((viewport.height - edges.top - edges.bottom).max(Pixels::ZERO))
+                    .child(frame),
+            ),
         );
         match focus {
             Some(focus) => div()
