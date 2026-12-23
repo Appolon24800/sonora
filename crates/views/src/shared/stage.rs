@@ -109,7 +109,7 @@ impl Stage {
     /// runs behind the toolbar above the cover and under a cutout at the side, which the page
     /// itself keeps clear of. The page lays it first in a relative root.
     pub(crate) fn take_backdrop(&mut self, window: &Window, cx: &App) -> Option<Div> {
-        if !ui::touch::touch_layout() || !self.banner_shown(cx) {
+        if !ui::touch::phone_layout(window) || !self.banner_shown(cx) {
             return None;
         }
         let metrics = cx.theme().metrics;

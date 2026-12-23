@@ -1203,7 +1203,7 @@ impl Render for ArtistView {
         self.cover_viewer.update(cx, |viewer, cx| {
             viewer.close_if_stale(owner.as_ref(), cover.as_deref(), window, cx)
         });
-        let touch = ui::touch::touch_layout();
+        let touch = ui::touch::phone_layout(window);
         let tools = touch.then(|| Toolbar::row(self.toolbar.clone()));
         if let Some(failure) = self.failure(cx) {
             CoverViewer::unseen(&self.cover_viewer, cx);

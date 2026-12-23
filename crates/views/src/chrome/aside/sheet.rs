@@ -498,8 +498,8 @@ impl LyricsSheet {
     }
 
     /// The button that brings a sheet the reader scrolled away back to the sung line.
-    pub(super) fn follow(&self, cx: &mut Context<Self>) -> Option<Div> {
-        if ui::touch::touch_layout() {
+    pub(super) fn follow(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        if ui::touch::phone_layout(window) {
             return None;
         }
         if !self.panel.titled {
@@ -2156,7 +2156,9 @@ impl Render for LyricsSheet {
                     .min_h_0()
                     .child(verses)
                     .child(self.witness())
-                    .when(self.panel.titled, |this| this.children(self.follow(cx))),
+                    .when(self.panel.titled, |this| {
+                        this.children(self.follow(window, cx))
+                    }),
             )
             .child(self.panel.remeasure.finish())
     }

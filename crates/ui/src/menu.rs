@@ -842,7 +842,7 @@ impl StatefulInteractiveElement for Menu {}
 
 impl RenderOnce for Menu {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let menu = match crate::touch::touch_layout() {
+        let menu = match crate::touch::touch_menu_layout(window) {
             true => touch_menu(self),
             false => self,
         };
@@ -867,10 +867,11 @@ impl RenderOnce for Menu {
             touch_reset,
             shown,
         } = menu;
-        let touch = crate::touch::touch_layout();
+        let compact = crate::touch::touch_menu_layout(window);
+        let tap = crate::touch::touch_layout();
         // Long-press menus are opened by the touch gesture itself. The pointer must be free to
         // lift without the desktop drag-to-pick behavior selecting a row.
-        let pressed = pressed.filter(|_| !touch);
+        let pressed = pressed.filter(|_| !tap);
         let header = header.map(|header| header(pressed.clone()));
         if let Some(shown) = shown {
             cx.defer(move |cx| shown(cx));
@@ -891,6 +892,16 @@ impl RenderOnce for Menu {
             searches.push(inner.clone());
         }
         let searches: Rc<[MenuSearch]> = searches.into();
+        let touch_reset = touch_reset.or_else(|| {
+            tap.then(|| {
+                let states = submenu_states(&items);
+                Rc::new(move || {
+                    for state in &states {
+                        state.reset();
+                    }
+                }) as Rc<dyn Fn()>
+            })
+        });
         let dismiss = dismiss.map(|dismiss| -> Close {
             let searches = searches.clone();
             let reset = touch_reset.clone();
@@ -1013,14 +1024,14 @@ impl RenderOnce for Menu {
             });
             let submenu_state = submenu.as_ref().map(|submenu| submenu.state.clone());
             let expanded = submenu.as_ref().map(|submenu| submenu.state.is_open());
-            let touch_submenu = submenu.as_ref().filter(|_| touch).map(|submenu| {
+            let touch_submenu = submenu.as_ref().filter(|_| tap).map(|submenu| {
                 let state = submenu.state.clone();
                 move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                     state.open.set(true);
                     cx.refresh_windows();
                 }
             });
-            let press = press.filter(|_| !touch || submenu.is_none());
+            let press = press.filter(|_| !tap || submenu.is_none());
             let has_artwork = artwork.is_some();
             let leading = leading.filter(|_| !has_artwork && icon.is_none());
             let detailed = detail.is_some();
@@ -1053,7 +1064,7 @@ impl RenderOnce for Menu {
                 .gap_3()
                 .px_3()
                 .when_else(detailed, |this| this.py_2(), |this| this.py_1())
-                .when(touch, |this| this.min_h(theme.metrics.touch_target))
+                .when(compact, |this| this.min_h(theme.metrics.touch_target))
                 .rounded(tucked)
                 .role(gpui::accesskit::Role::MenuItem)
                 .aria_label(label.clone())
@@ -1137,7 +1148,7 @@ impl RenderOnce for Menu {
                         cx.notify();
                     });
                     if let Some(state) = submenu_state.as_ref()
-                        && !touch
+                        && !tap
                     {
                         state.near(Near::Item, *hovered, window.window_handle(), cx);
                     }
@@ -1181,7 +1192,7 @@ impl RenderOnce for Menu {
                     let gap_outer = inner_outer.clone();
                     let gap_state = submenu.state.clone();
                     let reach_state = submenu.state.clone();
-                    match (touch, submenu.state.is_open()) {
+                    match (compact, submenu.state.is_open()) {
                         (true, _) | (false, false) => this,
                         (false, true) => this.child({
                             let flip_left = submenu.state.flipped(viewport_width);

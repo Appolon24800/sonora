@@ -13,6 +13,29 @@ pub fn touch_layout() -> bool {
     cfg!(target_os = "android") || phone_size().is_some()
 }
 
+/// Whether a touch window has enough horizontal room to use the desktop arrangement.
+///
+/// Android keeps the same controls and gestures in both orientations, but a landscape window
+/// should keep the desktop proportions once it is wide enough. Callers that need the compact
+/// phone arrangement should use [`phone_layout`] instead of checking [`touch_layout`] alone.
+pub fn horizontal_layout(window: &Window) -> bool {
+    if !touch_layout() {
+        return false;
+    }
+    let viewport = window.viewport_size();
+    viewport.width > viewport.height && viewport.width >= crate::ROOMY
+}
+
+/// Whether a touch window needs the compact phone arrangement.
+pub fn phone_layout(window: &Window) -> bool {
+    touch_layout() && !horizontal_layout(window)
+}
+
+/// Whether menus should use the touch navigation treatment instead of desktop popovers.
+pub fn touch_menu_layout(window: &Window) -> bool {
+    phone_layout(window)
+}
+
 /// Whether touch affordances apply, from the last input or desktop phone mode.
 pub fn touch_first(window: &Window) -> bool {
     phone_size().is_some() || window.last_input_was_touch()

@@ -289,7 +289,7 @@ impl RenderOnce for Picks {
         let shape = Shape::deep(self.width, self.rows.len(), self.depth);
         let depth = shape.rows;
         let page = self.page.min(shape.pages.saturating_sub(1));
-        let touch = ui::touch::touch_layout();
+        let touch = ui::touch::phone_layout(window);
         let start = if touch { 0 } else { page * shape.slots() };
         let row = snapped(theme.metrics.list_row, window);
         let rows = self.rows;

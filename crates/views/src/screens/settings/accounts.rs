@@ -139,7 +139,10 @@ impl SettingsView {
         // A phone has room for the label and a few marks, so it keeps the active and stored
         // services first and counts the rest instead of cutting the label.
         let mut order: Vec<_> = cards.iter().collect();
-        let limit = match (ui::touch::touch_layout(), Layout::of(window, cx).room()) {
+        let limit = match (
+            ui::touch::phone_layout(window),
+            Layout::of(window, cx).room(),
+        ) {
             (true, Room::Tight) => 3,
             (true, Room::Snug) => 6,
             _ => cards.len(),

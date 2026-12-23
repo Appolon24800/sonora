@@ -197,7 +197,7 @@ impl Ambient {
     /// It comes at the wash's pace while the colours still ease and at the drift's once they
     /// settle, so `wash` has to run first in a frame.
     fn pace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if ui::touch::touch_layout() {
+        if ui::touch::phone_layout(window) {
             window.request_animation_frame();
             return;
         }

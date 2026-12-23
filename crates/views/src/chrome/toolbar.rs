@@ -242,7 +242,8 @@ impl Render for Toolbar {
             None => Vec::new(),
         };
         let searchable = self.apply.is_some();
-        let (side, top, fit) = match ui::touch::touch_layout() {
+        let phone = ui::touch::phone_layout(window);
+        let (side, top, fit) = match phone {
             false => (Pixels::ZERO, Pixels::ZERO, Fit::INLINE),
             true => {
                 let metrics = cx.theme().metrics;
@@ -276,6 +277,10 @@ impl Render for Toolbar {
                     .slot(tool.key, tool.shown, tool.element, window, cx)
             })
             .collect::<Vec<_>>();
+        let spacing = match phone {
+            true => gap(),
+            false => rems(GAP),
+        };
         let trailing = leading.split_off(fit.leading.min(leading.len()));
         let field = self.apply.is_some().then(|| {
             let field = div()
@@ -320,7 +325,7 @@ impl Render for Toolbar {
             .flex()
             .min_w_0()
             .items_center()
-            .gap(gap())
+            .gap(spacing)
             .map(|row| match split {
                 true => row
                     .w_full()
@@ -331,7 +336,7 @@ impl Render for Toolbar {
                             .w(fit.left)
                             .items_center()
                             .justify_end()
-                            .gap(gap())
+                            .gap(spacing)
                             .children(leading),
                     )
                     .child(div().flex_1()),
@@ -351,7 +356,7 @@ impl Render for Toolbar {
             })
             .flex()
             .min_w_0()
-            .gap(gap())
+            .gap(spacing)
             .on_action(cx.listener(|this, _: &Dismiss, window, cx| this.close(window, cx)))
             // The field answers the keys it has no use for by walking the page's list, and
             // keeps them from reaching the page, which would take the focus off the query.

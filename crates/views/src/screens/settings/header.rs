@@ -89,7 +89,7 @@ impl Render for SettingsHeader {
                             cx.notify();
                         }
                     }))
-                    .when(ui::touch::touch_layout(), |button| {
+                    .when(ui::touch::phone_layout(window), |button| {
                         button.min_hit_size(theme.metrics.touch_target)
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -151,7 +151,7 @@ impl Render for SettingsHeader {
                         div()
                             .w(layout.width)
                             .block_mouse_except_scroll()
-                            .map(|row| match ui::touch::touch_layout() {
+                            .map(|row| match ui::touch::phone_layout(window) {
                                 true => row
                                     .flex()
                                     .items_center()

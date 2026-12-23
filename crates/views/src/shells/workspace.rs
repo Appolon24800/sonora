@@ -330,10 +330,11 @@ impl Render for Workspace {
                 .update(cx, |sidebar, cx| sidebar.settle(cx));
         }
         let reserved = self.sidebar_right.read(cx).reserved_width();
-        // On a phone the sidebar is a drawer that moves on its own and takes no room from the page.
+        // On a narrow phone the sidebar is a drawer that moves on its own and takes no room from
+        // the page. A horizontal phone keeps the desktop sidebar beside the page.
         let drawer = self.sidebar.update(cx, |sidebar, cx| {
             sidebar.adapt(reserved, window, cx);
-            ui::touch::touch_layout().then(|| sidebar.advance_drawer(window, cx))
+            ui::touch::phone_layout(window).then(|| sidebar.advance_drawer(window, cx))
         });
         // Each sidebar beside the page slides out and back, and the page gives way as it goes.
         let left_target = match drawer {
@@ -513,6 +514,9 @@ impl Render for Workspace {
         // its own ground, as the title bar does above.
         let sides = window.insets().effective();
         // Album, playlist and artist pages draw their own toolbar over their backdrop.
+        // Android has no title bar in either orientation, so page tools still belong in the
+        // workspace on a horizontal window. The compact spacing decisions use `phone_layout`
+        // at the individual controls that need them.
         let touch = ui::touch::touch_layout();
         let tools = touch.then_some(self.tools.clone()).flatten();
         let home =
@@ -677,14 +681,14 @@ impl Render for Workspace {
                             // A two-finger swipe across the page steps through its history,
                             // as in a browser.
                             .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
-                                if !ui::touch::touch_layout() {
+                                if !ui::touch::phone_layout(window) {
                                     this.swipe_cue
                                         .update(cx, |cue, cx| cue.follow(event, window, cx));
                                 }
                             }))
                             // Let a horizontal list take the swipe first. Listen across the
                             // whole page so a swipe over the open drawer can also close it.
-                            .when(ui::touch::touch_layout(), |this| {
+                            .when(ui::touch::phone_layout(window), |this| {
                                 let sidebar = self.sidebar.downgrade();
                                 let edge = theme.metrics.touch_target;
                                 this.child(

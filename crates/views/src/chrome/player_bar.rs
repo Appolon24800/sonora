@@ -371,8 +371,8 @@ impl PlayerBar {
     }
 
     /// The volume control, drawn the way `volume` says.
-    fn sound(&self, volume: Volume, cx: &mut Context<Self>) -> Option<AnyElement> {
-        (!ui::touch::touch_layout()).then(|| match volume {
+    fn sound(&self, volume: Volume, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        (!ui::touch::phone_layout(window)).then(|| match volume {
             Volume::Slider(width) => volume_slider(
                 &self.volume,
                 self.over_volume,
@@ -471,14 +471,14 @@ impl PlayerBar {
                 Self::cover_room(cx),
                 window,
             ))
-            .when(room, |this| this.child(self.details(cx)))
+            .when(room, |this| this.child(self.details(window, cx)))
     }
 
     /// The title and artist beside the cover. On a touch layout a tap anywhere on the mini player
     /// opens the player, so there the title is no link to its album.
-    fn details(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn details(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.playback.read(cx).shown_track(cx);
-        let layout = match ui::touch::touch_layout() {
+        let layout = match ui::touch::phone_layout(window) {
             true => TrackLayout::MiniPlayer,
             false => TrackLayout::Leading,
         };
@@ -753,7 +753,7 @@ impl PlayerBar {
             PlayerBarIsland::Fits => true,
         };
         let room = Chrome::viewport(window).width - Self::clear(cx) * 2.;
-        !ui::touch::touch_layout()
+        (!ui::touch::touch_layout() || ui::touch::horizontal_layout(window))
             && wanted
             && !Self::stacked(window, layout)
             && room >= Self::island_least(layout, window, cx)
@@ -1031,7 +1031,7 @@ impl PlayerBar {
             |this| this.bar_surface(cx).text_color(theme.popover_foreground),
             |this| match island {
                 true => this.bg(theme.popover).text_color(theme.popover_foreground),
-                false if ui::touch::touch_layout() => this.bg(theme.background),
+                false if ui::touch::phone_layout(window) => this.bg(theme.background),
                 false => this.bg(theme.sidebar),
             },
         )
@@ -1041,7 +1041,7 @@ impl PlayerBar {
         // the volume bubble that rises past the top of a compact bar. It takes no room, so the
         // bar's content sits where it does on an opaque bar.
         .when(
-            transparent && !island && !ui::touch::touch_layout(),
+            transparent && !island && !ui::touch::phone_layout(window),
             |this| {
                 this.child(
                     div()
@@ -1740,6 +1740,7 @@ impl Render for PlayerBar {
                         .child(buttons)
                         .children(self.sound(
                             island_volume.unwrap_or(Volume::Slider(px(VOLUME_WIDTH))),
+                            window,
                             cx,
                         ))
                         .child(self.items(Slot::PlayerEnd, window, cx)),
@@ -1790,7 +1791,7 @@ impl Render for PlayerBar {
                             .items_center()
                             .gap_2()
                             .child(buttons)
-                            .children(self.sound(Volume::Rising, cx))
+                            .children(self.sound(Volume::Rising, window, cx))
                             .child(self.items(Slot::PlayerEnd, window, cx)),
                     )
             }
@@ -1810,6 +1811,7 @@ impl Render for PlayerBar {
                     tools: Some(buttons.into_any_element()),
                     sound: self.sound(
                         island_volume.unwrap_or_else(|| Self::volume_in(row, window, cx)),
+                        window,
                         cx,
                     ),
                     corner: self.items(Slot::PlayerEnd, window, cx),

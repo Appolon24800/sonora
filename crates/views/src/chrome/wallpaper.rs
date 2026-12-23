@@ -155,7 +155,7 @@ pub(crate) fn room(window: &Window, cx: &App) -> (u32, u32) {
     let device = |side: Pixels| (side.as_f32() * scale).ceil().max(1.) as u32;
     let room = (device(size.width), device(size.height));
 
-    match ui::touch::touch_layout() {
+    match ui::touch::phone_layout(window) {
         true => (room.0.max(room.1), room.0.max(room.1)),
         false => room,
     }

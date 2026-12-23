@@ -602,7 +602,7 @@ impl SearchView {
     /// panel spans on a narrow page so the suggestions have the whole width. A phone keyboard's
     /// action key runs the search, so on a touch layout the field takes the button's room.
     fn field(&self, gutter: Option<Sides>, window: &Window, cx: &Context<Self>) -> AnyElement {
-        let touch = ui::touch::touch_layout();
+        let touch = ui::touch::phone_layout(window);
         let open = self.panel_open(window, cx);
         // A closed panel forgets its rows and height, so the next one unfolds from nothing.
         if !open {

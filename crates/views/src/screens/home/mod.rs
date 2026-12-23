@@ -120,7 +120,7 @@ impl HomeView {
 
     /// The Quick picks deck, the one deck on the page: what the provider lists as played lately
     /// and its picks after them, a skeleton while they are on their way.
-    fn quick_picks(&mut self, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
+    fn quick_picks(&mut self, width: Pixels, phone: bool, cx: &mut Context<Self>) -> AnyElement {
         let items = self.home.read(cx).quick_picks();
         let shape = Shape::new(width, items.len());
         let pages = shape.pages;
@@ -130,9 +130,7 @@ impl HomeView {
 
         Picks::mixed("quick-picks", items, self.playback.clone(), width, page)
             .title("home-quick-picks")
-            .when(ui::touch::touch_layout(), |picks| {
-                picks.leading(Chrome::menu_button(cx))
-            })
+            .when(phone, |picks| picks.leading(Chrome::menu_button(cx)))
             .vacancy("home-quick-picks-empty")
             .loading(self.home.read(cx).is_loading(cx))
             .on_previous(cx.listener(|this, _, _, cx| {
@@ -187,7 +185,7 @@ impl Render for HomeView {
             div()
                 .size_full()
                 .child(page)
-                .when(ui::touch::touch_layout(), |root| {
+                .when(ui::touch::phone_layout(window), |root| {
                     root.child(
                         div()
                             .absolute()
@@ -224,7 +222,8 @@ impl Render for HomeView {
         let available =
             (Chrome::content(window, cx) - (sides.left + sides.right)).max(ui::MIN_CONTENT);
         self.width.follow(available);
-        let top = match ui::touch::touch_layout() {
+        let phone = ui::touch::phone_layout(window);
+        let top = match phone {
             true => {
                 // The title line already has space above the glyphs.
                 let pad = cx.theme().metrics.pad;
@@ -242,7 +241,7 @@ impl Render for HomeView {
 
         let view = cx.entity();
         let picks = Lazy::new("home-quick-picks", move |_, cx| {
-            view.update(cx, |this, cx| this.quick_picks(available, cx))
+            view.update(cx, |this, cx| this.quick_picks(available, phone, cx))
         });
         let sections = self.home.read(cx).sections();
         let feeding = self.home.read(cx).is_feeding();

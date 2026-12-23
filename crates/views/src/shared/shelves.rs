@@ -726,17 +726,20 @@ impl RenderOnce for CardRail {
                 cx.notify(page);
             })
         };
-        let head = head.when(count > columns && !ui::touch::touch_layout(), |head| {
-            let at = scroll.goal();
-            let reach = scroll.handle().max_offset().x;
-            head.arrows(
-                (at >= -STEADY, Some(step(false))),
-                (
-                    reach > Pixels::ZERO && at <= STEADY - reach,
-                    Some(step(true)),
-                ),
-            )
-        });
+        let head = head.when(
+            count > columns && !ui::touch::phone_layout(window),
+            |head| {
+                let at = scroll.goal();
+                let reach = scroll.handle().max_offset().x;
+                head.arrows(
+                    (at >= -STEADY, Some(step(false))),
+                    (
+                        reach > Pixels::ZERO && at <= STEADY - reach,
+                        Some(step(true)),
+                    ),
+                )
+            },
+        );
 
         rail.child(head)
             .child(Hold::new(

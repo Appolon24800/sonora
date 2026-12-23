@@ -1097,22 +1097,25 @@ impl FullscreenView {
             };
             track_details(track, &self.playback, layout, Self::menu_at, cx)
         });
-        let sound = (!ui::touch::touch_layout()).then(|| match PlayerBar::volume(window, cx) {
-            Volume::Slider(width) => dozing(
-                volume_slider(
-                    &self.volume_bar,
-                    self.over_volume,
-                    self.volume.held,
-                    width,
-                    &self.playback,
-                    cx,
-                ),
-                hide,
-            )
-            .into_any_element(),
-            Volume::Rising => dozing(rising_volume(&self.volume, &self.playback, false, cx), hide)
+        let sound =
+            (!PlayerBar::touch_controls(window)).then(|| match PlayerBar::volume(window, cx) {
+                Volume::Slider(width) => dozing(
+                    volume_slider(
+                        &self.volume_bar,
+                        self.over_volume,
+                        self.volume.held,
+                        width,
+                        &self.playback,
+                        cx,
+                    ),
+                    hide,
+                )
                 .into_any_element(),
-        });
+                Volume::Rising => {
+                    dozing(rising_volume(&self.volume, &self.playback, false, cx), hide)
+                        .into_any_element()
+                }
+            });
         let parts = BarParts {
             now_playing: div()
                 .id("fullscreen-now-playing")
@@ -1286,7 +1289,7 @@ impl FullscreenView {
                             .justify_center()
                             .child(PlayerBar::tools_like(self.sessions.clone(), cx)),
                     )
-                    .when(!ui::touch::touch_layout(), |row| {
+                    .when(!PlayerBar::touch_controls(window), |row| {
                         row.child(
                             div()
                                 .absolute()
@@ -1731,6 +1734,7 @@ impl Render for FullscreenView {
         let viewport = Chrome::viewport(window);
         let room = Chrome::window_room(window);
         let narrow = !room.fits(Room::Wide);
+        let phone = ui::touch::phone_layout(window);
         let split = !narrow && self.panel.is_some();
         let edges = window.insets().effective();
         self.watch(window, cx);
@@ -1999,7 +2003,7 @@ impl Render for FullscreenView {
             .update(cx, |aside, cx| aside.set_bar_clearance(clearance, cx));
         // Below `Room::Wide` the pill floats over the panel's foot. On a touch layout the panel's
         // last rows and its floating button keep clear of it.
-        let cover = match narrow && ui::touch::touch_layout() {
+        let cover = match narrow && phone {
             true => pill + px(PILL_LIFT),
             false => Pixels::ZERO,
         };
@@ -2035,7 +2039,7 @@ impl Render for FullscreenView {
                 };
                 // A touch layout has no title bar over the player, so the cutout's room at the
                 // top is the player's own to keep clear.
-                this.when(ui::touch::touch_layout(), |this| this.pt(edges.top))
+                this.when(phone, |this| this.pt(edges.top))
                     .pl(page + edges.left)
                     .pr(page + edges.right)
             })
@@ -2111,10 +2115,9 @@ impl Render for FullscreenView {
                 )
             })
             .children(behind)
-            .when(
-                ui::touch::touch_layout() && staged && self.on_show,
-                |this| this.child(self.dismiss_zone(narrow, foot + ground, cx)),
-            )
+            .when(phone && staged && self.on_show, |this| {
+                this.child(self.dismiss_zone(narrow, foot + ground, cx))
+            })
             .child({
                 let column = staged.then(|| {
                     div()

@@ -180,7 +180,7 @@ impl Aside {
     pub(crate) fn perch(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         match self.tab {
             SideTab::Queue => self.queue.read(cx).recall(window, cx),
-            SideTab::Lyrics => self.sheet.update(cx, |sheet, cx| sheet.follow(cx)),
+            SideTab::Lyrics => self.sheet.update(cx, |sheet, cx| sheet.follow(window, cx)),
             SideTab::Members | SideTab::Comments => None,
         }
     }
@@ -342,7 +342,7 @@ impl PanelHeader {
 impl RenderOnce for PanelHeader {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
-        let crowded = ui::touch::touch_layout() && self.controls.is_some();
+        let crowded = ui::touch::phone_layout(window) && self.controls.is_some();
 
         div()
             .flex()

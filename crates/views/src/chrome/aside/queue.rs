@@ -298,9 +298,9 @@ impl QueuePanel {
 
     /// The controls that change this app's own queue, at the end of the panel's title row. On a
     /// touch layout the labelled buttons take a finger-sized area, as the radio button does.
-    fn controls(&self, sections: &Sections, cx: &mut Context<Self>) -> Div {
+    fn controls(&self, sections: &Sections, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = *cx.theme();
-        let touch = ui::touch::touch_layout();
+        let touch = ui::touch::phone_layout(window);
 
         div()
             .flex()
@@ -1143,7 +1143,7 @@ impl Render for QueuePanel {
             cx.emit(PerchMoved);
         }
 
-        let controls = (!remote).then(|| self.controls(&sections, cx));
+        let controls = (!remote).then(|| self.controls(&sections, window, cx));
         div()
             .flex()
             .flex_col()

@@ -92,6 +92,8 @@ pub(crate) struct SidebarLeft {
     rail_width: Pixels,
     /// Whether the window leaves too little room for the full width, so only the rail fits.
     narrow: bool,
+    /// Whether this window uses the phone drawer instead of the desktop sidebar.
+    phone_drawer: bool,
     cramped: bool,
     forced: Option<bool>,
     resize: super::SidebarResize,
@@ -172,6 +174,7 @@ impl SidebarLeft {
             arranging: panels::arranging(cx),
             rail_width: Pixels::ZERO,
             narrow: false,
+            phone_drawer: false,
             forced: None,
             cramped: false,
             resize: Default::default(),
@@ -221,7 +224,7 @@ impl SidebarLeft {
 
     /// Whether the sidebar is drawn over the page: open, or on its way there or back.
     pub fn overlays(&self) -> bool {
-        let shows = match ui::touch::touch_layout() {
+        let shows = match self.phone_drawer {
             true => self.shown() > 0.,
             false => self.resize.shown > Pixels::ZERO,
         };
@@ -444,8 +447,11 @@ impl SidebarLeft {
 
         let room = super::Chrome::viewport(window).width - right;
         let narrow = room - self.width < SNUG;
-        let cramped = ui::touch::touch_layout() || room - self.rail_width < SNUG;
-        if narrow == self.narrow && cramped == self.cramped {
+        let phone_drawer = ui::touch::phone_layout(window);
+        let changed_drawer = phone_drawer != self.phone_drawer;
+        self.phone_drawer = phone_drawer;
+        let cramped = phone_drawer || room - self.rail_width < SNUG;
+        if !changed_drawer && narrow == self.narrow && cramped == self.cramped {
             return;
         }
         if cramped != self.cramped {
@@ -507,7 +513,7 @@ impl SidebarLeft {
                 );
             }
             // With no title bar on a phone, its account menu and settings button stand here.
-            match ui::touch::touch_layout() {
+            match ui::touch::phone_layout(window) {
                 true => rows.extend(self.accounts(cx)),
                 false => rows.push(self.gap(cx)),
             }
@@ -534,7 +540,7 @@ impl SidebarLeft {
         if some_library && !folded {
             rows.push(self.gap(cx));
         }
-        if ui::touch::touch_layout() {
+        if ui::touch::phone_layout(window) {
             rows.extend(self.accounts(cx));
         }
         rows
@@ -591,7 +597,7 @@ impl SidebarLeft {
             let slug = account.slug;
             // On a phone the drawer lists pages and accounts together, so an active account
             // carries a check rather than the highlight that marks the page on screen.
-            let checked = active && ui::touch::touch_layout();
+            let checked = active && self.phone_drawer;
             rows.push(
                 nav_label(
                     SharedString::from(format!("sidebar-account-{slug}")),
@@ -1192,7 +1198,7 @@ impl Render for SidebarLeft {
         }
 
         let overlaid = self.overlays();
-        let drawer = ui::touch::touch_layout();
+        let drawer = self.phone_drawer;
         if drawer && !overlaid {
             return div().hidden().into_any_element();
         }
