@@ -892,16 +892,14 @@ impl RenderOnce for Menu {
             searches.push(inner.clone());
         }
         let searches: Rc<[MenuSearch]> = searches.into();
-        let touch_reset = touch_reset.or_else(|| {
-            tap.then(|| {
-                let states = submenu_states(&items);
-                Rc::new(move || {
-                    for state in &states {
-                        state.reset();
-                    }
-                }) as Rc<dyn Fn()>
-            })
+        let fold: Rc<dyn Fn()> = Rc::new({
+            let states = match tap {
+                true => submenu_states(&items),
+                false => Vec::new(),
+            };
+            move || states.iter().for_each(SubmenuState::reset)
         });
+        let touch_reset = touch_reset.or_else(|| tap.then(|| fold.clone()));
         let dismiss = dismiss.map(|dismiss| -> Close {
             let searches = searches.clone();
             let reset = touch_reset.clone();
@@ -1026,8 +1024,12 @@ impl RenderOnce for Menu {
             let expanded = submenu.as_ref().map(|submenu| submenu.state.is_open());
             let touch_submenu = submenu.as_ref().filter(|_| tap).map(|submenu| {
                 let state = submenu.state.clone();
+                let fold = fold.clone();
                 move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                    state.open.set(true);
+                    // A tap shows one submenu at a time, and a second tap folds it away.
+                    let open = state.is_open();
+                    fold();
+                    state.open.set(!open);
                     cx.refresh_windows();
                 }
             });

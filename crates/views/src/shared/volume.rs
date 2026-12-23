@@ -27,6 +27,8 @@ pub(crate) struct RisingVolume {
     over_button: bool,
     over_zone: bool,
     over_panel: bool,
+    /// Whether a finger's tap brought the slider up, which hover says nothing lasting of.
+    raised: bool,
     /// Whether the slider is being dragged, which keeps it up wherever the pointer goes.
     pub(crate) held: bool,
     slider: ScrubberState,
@@ -38,6 +40,7 @@ impl RisingVolume {
             over_button: false,
             over_zone: false,
             over_panel: false,
+            raised: false,
             held: false,
             slider: ScrubberState::new(id),
         }
@@ -50,7 +53,7 @@ impl RisingVolume {
 
     /// Whether the pointer rests on any part of the control.
     pub(crate) fn parked(&self) -> bool {
-        self.over_button || self.over_zone || self.over_panel
+        self.over_button || self.over_zone || self.over_panel || self.raised
     }
 
     /// Forgets where the pointer was, for a view that is shown again and hears hover afresh.
@@ -58,6 +61,7 @@ impl RisingVolume {
         self.over_button = false;
         self.over_zone = false;
         self.over_panel = false;
+        self.raised = false;
     }
 }
 
@@ -149,6 +153,7 @@ pub(crate) fn rising_volume<V: VolumeHost>(
     let level = playback.read(cx).shown_volume(cx);
     let muted = playback.read(cx).muted(cx);
     let open = volume.open();
+    let touch = ui::touch::touch_layout();
     let span = theme.metrics.control_small + zone * 2.;
     let reach = Scrubber::bubble_reach(VOLUME_BUBBLE_LIFT, cx);
     // The level shows for as long as the pointer is anywhere over the control, not only on
@@ -172,9 +177,20 @@ pub(crate) fn rising_volume<V: VolumeHost>(
                         .when(frosted, Button::frosted)
                         // No tooltip: it would sit over the slider rising from the same spot,
                         // so the button carries its name for screen readers alone.
-                        .name(match muted {
-                            true => t!("player-unmute"),
-                            false => t!("player-mute"),
+                        .name(match (touch, muted) {
+                            (true, _) => t!("equalizer-status-volume"),
+                            (false, true) => t!("player-unmute"),
+                            (false, false) => t!("player-mute"),
+                        })
+                        // A finger never hovers, so its tap brings the slider up and away.
+                        .when(touch, |button| {
+                            button.on_click(cx.listener(|this: &mut V, _, _, cx| {
+                                let volume = this.volume();
+                                let raised = !volume.raised;
+                                volume.unpark();
+                                volume.raised = raised;
+                                cx.notify();
+                            }))
                         })
                         .tint(match open {
                             true => theme.foreground,
@@ -217,6 +233,12 @@ pub(crate) fn rising_volume<V: VolumeHost>(
             this.child(deferred(
                 div()
                     .id("volume-zone")
+                    .when(touch, |this| {
+                        this.on_mouse_down_out(cx.listener(|this: &mut V, _, _, cx| {
+                            this.volume().unpark();
+                            cx.notify();
+                        }))
+                    })
                     .absolute()
                     .bottom_0()
                     .left(relative(0.5))
