@@ -215,10 +215,16 @@ class SonoraActivity : Activity() {
      */
     internal fun systemBack() = nativeBack()
 
-    /** Passes a link or song to the app, unless Recents is only replaying the original launch. */
+    /**
+     * Passes a link, a song or the widget's request for the player to the app, unless Recents is
+     * only replaying the original launch.
+     */
     private fun forwardIntent(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        ShareHost.receive(this, intent) { nativeOpenUrl(it) }
+        when (intent.action) {
+            OPEN_PLAYER -> nativeOpenPlayer()
+            else -> ShareHost.receive(this, intent) { nativeOpenUrl(it) }
+        }
     }
 
     /** Draws behind the system bars and the cutout. The UI keeps clear using reported insets. */
@@ -287,11 +293,16 @@ class SonoraActivity : Activity() {
 
     private external fun nativeOpenUrl(url: String)
 
+    private external fun nativeOpenPlayer()
+
     private external fun nativeBack()
 
     private external fun nativeIme(session: Long, kind: Int, text: String, start: Int, end: Int)
 
     companion object {
+        /** The action of an intent that opens the app on the player. */
+        const val OPEN_PLAYER = "app.sonora.action.OPEN_PLAYER"
+
         init {
             System.loadLibrary("sonora")
         }

@@ -28,6 +28,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 - Album, artist and playlist headers fold into a compact one as you scroll.
 - Settings scroll behind their blurred header, as on a computer.
 - The Android widget fades between covers and titles when the track changes.
+- Tapping the Android widget opens the full-screen player.
 - The phone Search field fills its row, without a Search button.
 - The Android keyboard shows a Search key in Search.
 - Touch menus use full-size rows.

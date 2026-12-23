@@ -14,6 +14,7 @@ mod keystore;
 mod lifecycle;
 mod media;
 mod picker;
+mod player;
 mod services;
 mod surface;
 
@@ -28,6 +29,7 @@ pub use back::{Back, on_back};
 pub use fonts::fall_back_to_system_fonts;
 pub use host::on_surface_ready;
 pub use lifecycle::{apply_appearance, leave, on_open_urls};
+pub use player::on_open_player;
 
 /// What initializes the application on GPUI's thread, before it needs a surface.
 pub type Launch = Box<dyn FnOnce(&mut App) + Send>;
