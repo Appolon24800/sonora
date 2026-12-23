@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque, hash_map::Entry};
 use std::mem::DropGuard;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -309,6 +308,8 @@ impl Folded {
 struct Portraits {
     urls: HashMap<String, String>,
     oldest_first: VecDeque<String>,
+    /// The artists whose lookup is still running.
+    asked: HashSet<ItemId>,
 }
 
 impl Portraits {
@@ -330,9 +331,38 @@ impl Portraits {
         }
     }
 
+    /// The artists of `hits` with no picture that nobody has asked for yet, counted as asked for
+    /// from here on.
+    fn wanted<'a>(&mut self, hits: impl Iterator<Item = &'a Hit>) -> Vec<ItemId> {
+        hits.filter_map(|hit| match hit {
+            Hit::Artist(artist) if artist.cover.is_none() => artist.id.clone(),
+            _ => None,
+        })
+        .filter(|id| !self.urls.contains_key(id.as_str()) && self.asked.insert(id.clone()))
+        .collect()
+    }
+
+    /// Files the answer to a lookup for `asked`, and an artist without a picture as a miss. A
+    /// failed lookup leaves its artists to be asked for again.
+    fn answer(&mut self, asked: &[ItemId], found: Option<HashMap<String, String>>) {
+        for id in asked {
+            self.asked.remove(id);
+        }
+        let Some(mut found) = found else {
+            return;
+        };
+        for id in asked {
+            let url = found.remove(id.as_str());
+            if url.is_some() || !self.urls.contains_key(id.as_str()) {
+                self.remember(id.to_string(), url.unwrap_or_default());
+            }
+        }
+    }
+
     fn clear(&mut self) {
         self.urls.clear();
         self.oldest_first.clear();
+        self.asked.clear();
     }
 }
 
@@ -370,7 +400,9 @@ pub struct Search {
     stations: Entity<RadioStations>,
     io: Io,
     task: Option<Task<()>>,
-    faces: Option<Task<()>>,
+    /// The portrait lookups still running, each for artists no other asks for.
+    faces: HashMap<usize, Task<()>>,
+    next_face: usize,
 }
 
 impl Search {
@@ -421,7 +453,8 @@ impl Search {
             stations,
             io,
             task: None,
-            faces: None,
+            faces: HashMap::new(),
+            next_face: 0,
         }
     }
 
@@ -474,7 +507,7 @@ impl Search {
 
     fn forget_results(&mut self) {
         self.task = None;
-        self.faces = None;
+        self.faces.clear();
         self.query.clear();
         self.served = None;
         self.matching.clear();
@@ -534,7 +567,7 @@ impl Search {
         if linked.is_some() {
             self.matching.clear();
             self.catalog.clear();
-            self.faces = None;
+            self.faces.clear();
             self.portraits.clear();
         }
 
@@ -704,66 +737,48 @@ impl Search {
     }
 
     /// Fetches the portraits of the artist hits that have none, each from the client of the
-    /// shelf its id belongs to, since a provider refuses a batch holding another's ids.
+    /// shelf its id belongs to, since a provider refuses a batch holding another's ids. An
+    /// artist whose lookup is running is left to it, whatever is typed meanwhile.
     fn fetch_portraits(&mut self, cx: &mut Context<Self>) {
-        let wanted: Vec<ItemId> = self
-            .hits
-            .iter()
-            .filter_map(|hit| match hit {
-                Hit::Artist(artist) if artist.cover.is_none() => artist.id.clone(),
-                Hit::Artist(_) => None,
-                Hit::Song(_) | Hit::Album(_) | Hit::Playlist(_) | Hit::Station(_) => None,
-            })
-            .filter(|id| !self.portraits.urls.contains_key(id.as_str()))
-            .collect();
-
-        if wanted.is_empty() {
-            return;
-        }
-
-        let session = self.session.read(cx);
-        let batches: Vec<(Arc<dyn MusicApi>, Vec<String>)> = [Shelf::Streaming, Shelf::Local]
-            .into_iter()
-            .filter_map(|shelf| {
-                let ids: Vec<String> = wanted
-                    .iter()
-                    .filter(|id| Shelf::of(id) == shelf)
-                    .map(ItemId::to_string)
-                    .collect();
-                let client = session.client_of(shelf).filter(|_| !ids.is_empty())?;
-                Some((client, ids))
-            })
-            .collect();
-
-        let io = self.io.clone();
-        self.faces = Some(cx.spawn(async move |this, cx| {
-            let mut answered = Vec::new();
-            for (client, wanted) in batches {
-                let asked = wanted.clone();
-                let found = join(io.spawn(async move { client.artist_images(wanted).await })).await;
-                if let Ok(found) = found {
-                    answered.push((asked, found));
-                }
+        let session = self.session.clone();
+        for shelf in [Shelf::Streaming, Shelf::Local] {
+            let Some(client) = session.read(cx).client_of(shelf) else {
+                continue;
+            };
+            let hits = self
+                .hits
+                .iter()
+                .filter(|hit| hit.is_local() == shelf.local());
+            let wanted = self.portraits.wanted(hits);
+            if wanted.is_empty() {
+                continue;
             }
-            if answered.is_empty() {
-                return;
-            }
-
-            this.update(cx, |this, cx| {
-                for (asked, found) in answered {
-                    for id in asked {
-                        if !found.contains_key(&id) && !this.portraits.urls.contains_key(&id) {
-                            this.portraits.remember(id, String::new());
+            let ids = wanted.iter().map(ItemId::to_string).collect();
+            let asking = self
+                .io
+                .spawn(async move { client.artist_images(ids).await });
+            let face = self.next_face;
+            self.next_face += 1;
+            let task = cx.spawn(async move |this, cx| {
+                let found = join(asking).await.ok();
+                this.update(cx, |this, cx| {
+                    this.faces.remove(&face);
+                    this.portraits.answer(&wanted, found);
+                    // an answer for artists no longer listed leaves the page as it is
+                    let gained = |hit: &Hit| match hit {
+                        Hit::Artist(artist) if artist.cover.is_none() => {
+                            pictured(None, artist.id.as_ref(), &this.portraits.urls).is_some()
                         }
+                        _ => false,
+                    };
+                    if this.hits.iter().any(gained) {
+                        this.rank(cx);
                     }
-                    for (id, url) in found {
-                        this.portraits.remember(id, url);
-                    }
-                }
-                this.rank(cx);
-            })
-            .ok();
-        }));
+                })
+                .ok();
+            });
+            self.faces.insert(face, task);
+        }
     }
 
     fn rank(&mut self, cx: &mut Context<Self>) {
@@ -800,7 +815,7 @@ impl Search {
         let kept = |id: &TrackId| {
             (!local_only || Shelf::of_track(id) == Shelf::Local) && held.track_in_library(id)
         };
-        rank_kept(
+        let mut hits = rank_kept(
             SearchRows {
                 tracks: &tracks,
                 albums: &albums,
@@ -811,7 +826,20 @@ impl Search {
             catalog,
             &self.portraits.urls,
             self.matching.trim(),
-        )
+        );
+        // The artists of a streaming catalog come with the picture a lookup would find. Other
+        // shelves can list a smaller one, or stand an album's cover in for it.
+        if held.shape(Shelf::Streaming).is_catalog() {
+            for hit in &mut hits {
+                if let Hit::Artist(artist) = hit
+                    && artist.cover.is_none()
+                    && let Some(id) = artist.id.as_ref().filter(|id| !id.is_local())
+                {
+                    artist.cover = held.artist(id).and_then(|listed| listed.cover.clone());
+                }
+            }
+        }
+        hits
     }
 }
 
@@ -1642,6 +1670,8 @@ fn named(value: &str, query: &Query, folded: &mut Folded) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use music::TrackId;
 
     use super::*;
@@ -1661,6 +1691,35 @@ mod tests {
             &HashMap::new(),
             asked,
         )
+    }
+
+    /// Typing on ranks the same artists again and again. Each is asked for once, a miss is not
+    /// asked for again, and a lookup that failed is.
+    #[test]
+    fn a_portrait_is_asked_for_once() {
+        let artist = |id: &str| {
+            Hit::Artist(ArtistHit {
+                name: id.to_owned(),
+                id: Some(ItemId::provider(id)),
+                cover: None,
+                saved: 0,
+            })
+        };
+        let hits = [artist("a"), artist("b")];
+        let mut portraits = Portraits::default();
+
+        let first = portraits.wanted(hits.iter());
+        assert_eq!(first, [ItemId::provider("a"), ItemId::provider("b")]);
+        assert!(portraits.wanted(hits.iter()).is_empty());
+
+        portraits.answer(&first, None);
+        assert_eq!(portraits.wanted(hits.iter()), first);
+
+        let found = HashMap::from([("a".to_owned(), "https://a.example".to_owned())]);
+        portraits.answer(&first, Some(found));
+        assert!(portraits.wanted(hits.iter()).is_empty());
+        assert_eq!(portraits.urls["a"], "https://a.example");
+        assert_eq!(portraits.urls["b"], "");
     }
 
     fn track(name: &str, artists: &str, album: &str) -> Track {
