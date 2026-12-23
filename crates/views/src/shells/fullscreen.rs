@@ -44,7 +44,7 @@ use crate::shared::volume::{
 use crate::shared::{self, ambient};
 use crate::shells::Shell;
 use dismiss::Dismiss;
-use ui::{VeilEdge, VeilRamp, veil};
+use ui::{Lens, VeilEdge, VeilRamp, veil};
 
 /// How many body text heights across the face of whoever queued the playing song stands.
 const ADDER_FACE: f32 = 1.5;
@@ -169,6 +169,8 @@ pub struct FullscreenView {
     /// Whether the player is the shell on show. While it fades out over the workspace its cover
     /// flies back into the player bar.
     on_show: bool,
+    /// Where a back gesture drew the player as it was let go, which its cover flies from.
+    lens: Option<Lens>,
     /// The player's own top left corner, which a fading panel is placed against.
     root_origin: Rc<Cell<Point<Pixels>>>,
     /// Where the panel last drew, which is where it fades out once the pill closes it.
@@ -328,6 +330,7 @@ impl FullscreenView {
             root_bounds: Rc::new(Cell::new(Bounds::default())),
             cover_zoom: Rc::default(),
             on_show: false,
+            lens: None,
             root_origin: Rc::default(),
             panel_bounds: Rc::new(Cell::new(Bounds::default())),
             leaving: None,
@@ -355,6 +358,7 @@ impl FullscreenView {
         self.on_show = shown;
         match shown {
             true => {
+                self.lens = None;
                 self.dismiss = Dismiss::default();
                 self.flip(true);
                 self.hidden = SpringState {
@@ -369,6 +373,11 @@ impl FullscreenView {
         }
         self.sync_aside(cx);
         cx.notify();
+    }
+
+    /// Takes where a back gesture let the player go, as it is about to close.
+    pub(crate) fn set_lens(&mut self, lens: Option<Lens>) {
+        self.lens = lens;
     }
 
     /// Tells the panel whether it is drawn, which it is while the player is on show with a panel
@@ -797,6 +806,7 @@ impl FullscreenView {
             })
             // Once the player closes, its cover flies back down onto the player bar's.
             .heads_to((!self.on_show).then_some(COVER_FLIGHT))
+            .leaves_through(self.lens)
             .reports(self.cover_zoom.clone())
             .follows(self.switch.is_some())
             .reach((raster_side - layout_side) / 2. + pad)

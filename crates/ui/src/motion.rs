@@ -296,6 +296,12 @@ pub fn css_ease_out(progress: f32) -> f32 {
 }
 
 /// Android's standard easing for something that moves from one place on screen to another.
+/// The curve Android gives a page that follows its back gesture, which moves most as the finger
+/// sets out.
+pub fn ease_back(progress: f32) -> f32 {
+    cubic_bezier(progress.clamp(0., 1.), 0.1, 0.1, 0., 1.)
+}
+
 pub(crate) fn fast_out_slow_in(progress: f32) -> f32 {
     cubic_bezier(progress.clamp(0., 1.), 0.4, 0., 0.2, 1.)
 }

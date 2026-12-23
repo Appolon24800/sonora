@@ -34,6 +34,11 @@ impl Navigation {
         self.at > 0
     }
 
+    /// Where going back leads, if anywhere.
+    pub fn previous(&self) -> Option<Destination> {
+        self.at.checked_sub(1).map(|at| self.trail[at].clone())
+    }
+
     pub fn can_go_forward(&self) -> bool {
         self.at + 1 < self.trail.len()
     }

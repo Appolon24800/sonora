@@ -267,6 +267,10 @@ pub struct LibraryView {
     me: WeakEntity<Self>,
 }
 
+/// How far a section was scrolled when it was left, as a list and as cards. See
+/// [`LibraryView::place`].
+pub(crate) struct Place([Point<Pixels>; 2]);
+
 impl LibraryView {
     pub fn new(
         library: Entity<Library>,
@@ -702,6 +706,27 @@ impl LibraryView {
             TableMemory::of(Section::Songs.key()).restore(&self.settings, songs, cx);
             cx.notify();
         }
+    }
+
+    /// Whether the songs show the list opened from Settings.
+    pub(crate) fn showing_downloads(&self) -> bool {
+        self.showing_downloads
+    }
+
+    /// Where the shown section stands, for [`Self::put`] to bring it back there.
+    pub(crate) fn place(&self, cx: &App) -> Place {
+        Place([&self.scrollbar, &self.card_scrollbar].map(|bar| bar.read(cx).scroll().offset()))
+    }
+
+    /// Stands the section where it was when `place` was read, once it is on show again.
+    pub(crate) fn put(&mut self, place: Place, cx: &mut Context<Self>) {
+        for (bar, offset) in [&self.scrollbar, &self.card_scrollbar]
+            .into_iter()
+            .zip(place.0)
+        {
+            bar.read(cx).scroll().set_offset(offset);
+        }
+        cx.notify();
     }
 
     pub fn select(&mut self, section: Section, cx: &mut Context<Self>) {

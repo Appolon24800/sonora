@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Preview the page Android's back gesture leads to before you let go.
 - Choose a music folder in your Android device's internal storage.
 - Remove a song from the queue through its menu on phones.
 - Open the sidebar from Home, Search and Settings on Android.

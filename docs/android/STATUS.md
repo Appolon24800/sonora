@@ -60,6 +60,23 @@ See [performance measurements](PERFORMANCE.md) for profiling instructions.
   [edge insets](evidence/2026-12-09-edge-to-edge-bars/README.md) and
   [GPU measurements](evidence/2026-12-10-player-gpu-time/README.md).
 
+## Back gesture
+
+[BackHost](../../android/app/src/main/kotlin/app/sonora/host/BackHost.kt) takes the
+system's back gesture while the app has something to go back from, and leaves it to
+Android otherwise, which then previews the home screen. From Android 14 the gesture
+shows where it leads:
+
+- A page shrinks over the page before it. The page is turned back as the gesture
+  starts and its last frame is painted over it. A cancelled gesture turns it forward
+  again with its scroll position. See [root/back.rs](../../crates/views/src/root/back.rs).
+- The player shrinks over the workspace, and the drawer slides partly shut.
+- Menus, dialogs and the keyboard close without a preview.
+
+The sizes and curves in [peel.rs](../../crates/views/src/shared/peel.rs) are the ones
+Android documents. From Android 15 the window works out the progress from the touches
+its views get, so the Activity hands them to Android once a gesture has begun.
+
 ## Music folders
 
 "Choose folder" opens the system's folder picker through
@@ -97,7 +114,7 @@ the read grant of the folder, which nothing uses yet.
   support. Provider credentials use private account files. The vault key uses the
   Android Keystore.
 - Check local music folders on a device. See [music folders](#music-folders).
-- Register predictive Back only while the app can handle it. Check memory
+- Check the back gesture on Android 14, and its frame rate on hardware. Check memory
   warnings, background transitions and display density changes after recreation.
 - Measure ARM64 cold starts and frame pacing on hardware, including the Pixel 10a.
   Repeat the S21 checks during track changes, moving lyrics and player transitions.

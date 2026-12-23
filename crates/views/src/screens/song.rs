@@ -1051,6 +1051,11 @@ impl SongView {
         )
     }
 
+    /// Whether [`Self::escape`] has a dialog to close.
+    pub(crate) fn escapes(&self) -> bool {
+        self.about_open
+    }
+
     /// Closes the About the artist dialog when it is open, and says whether it was.
     pub(crate) fn escape(&mut self, cx: &mut Context<Self>) -> bool {
         if !self.about_open {

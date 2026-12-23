@@ -7,8 +7,8 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Context, Div, ElementId, Entity, FocusHandle, Focusable, MouseButton,
-    MouseDownEvent, Pixels, Render, ScrollHandle, SharedString, Subscription, Task, Window, canvas,
-    div, point, px,
+    MouseDownEvent, Pixels, Point, Render, ScrollHandle, SharedString, Subscription, Task, Window,
+    canvas, div, point, px,
 };
 use i18n::{Language, t};
 use input::{CHECKLIST_CONTEXT, SEARCH_CONTEXT};
@@ -193,6 +193,12 @@ enum Slot {
     Log,
     License,
     Source,
+}
+
+/// Where a settings page stood when it was left. See [`SettingsView::place`].
+pub(crate) struct Place {
+    drilled_from: Option<(SettingsPage, Pixels)>,
+    offset: Point<Pixels>,
 }
 
 /// What a tab scrolls to once it is laid out.
@@ -870,6 +876,28 @@ impl SettingsView {
                 }
             }
         }
+    }
+
+    /// Whether [`Self::escape`] has something to step out of.
+    pub(crate) fn escapes(&self, cx: &App) -> bool {
+        self.dialog_open(cx) || self.popovers.any() || !self.search.read(cx).text().is_empty()
+    }
+
+    /// Where the page stands, for [`Self::put`] to bring it back there.
+    pub(crate) fn place(&self, cx: &App) -> Place {
+        Place {
+            drilled_from: self.drilled_from,
+            offset: self.scrollbar.read(cx).scroll().offset(),
+        }
+    }
+
+    /// Stands the page where it was when `place` was read, once it is on show again.
+    pub(crate) fn put(&mut self, place: Place, cx: &mut Context<Self>) {
+        self.drilled_from = place.drilled_from;
+        self.reveal = None;
+        self.scrollbar
+            .update(cx, |bar, _| bar.scroll().set_offset(place.offset));
+        cx.notify();
     }
 
     /// Takes one step back out of whatever is open on the page: a dialog first, then a menu,

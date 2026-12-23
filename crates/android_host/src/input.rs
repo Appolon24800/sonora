@@ -76,7 +76,7 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeMotion<'caller>
 /// Cancels a gesture that never ended before a new one begins. When the system back swipe takes
 /// over a touch the app has already seen go down, Android sends the app no `ACTION_CANCEL`, and
 /// GPUI would wait on that finger forever and ignore every later tap.
-fn cancel_touches() {
+pub(crate) fn cancel_touches() {
     let stale = LIVE.with_borrow_mut(std::mem::take);
     if !stale.is_empty() {
         host::motion_event(ACTION_CANCEL, 0, &stale);

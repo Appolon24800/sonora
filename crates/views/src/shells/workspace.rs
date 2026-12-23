@@ -197,6 +197,22 @@ impl Workspace {
         true
     }
 
+    /// Whether the left sidebar floats over the page, for the back action to close.
+    pub(crate) fn covered(&self, cx: &App) -> bool {
+        self.sidebar.read(cx).covers()
+    }
+
+    /// Lets the floating sidebar follow a back gesture. See [`SidebarLeft::recede`].
+    pub(crate) fn recede(&self, progress: Option<f32>, cx: &mut Context<Self>) {
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.recede(progress, cx));
+    }
+
+    /// Hides what the first touches of a back gesture pulled out. See [`SidebarLeft::tuck`].
+    pub(crate) fn tuck(&self, cx: &mut Context<Self>) {
+        self.sidebar.update(cx, |sidebar, cx| sidebar.tuck(cx));
+    }
+
     pub fn toggle_sidebar_right(&self, cx: &mut Context<Self>) {
         self.sidebar_right.update(cx, |panel, cx| panel.toggle(cx));
     }

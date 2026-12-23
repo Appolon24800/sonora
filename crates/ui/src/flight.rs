@@ -64,6 +64,23 @@ impl Zoom {
     }
 }
 
+/// How a layer around a flight draws what is in it: scaled by `scale` about `center`, then moved
+/// by `shift`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lens {
+    pub center: Point<Pixels>,
+    pub scale: f32,
+    pub shift: Point<Pixels>,
+}
+
+impl Lens {
+    /// How far the lens draws something centred on `at` from there.
+    fn offset(self, at: Point<Pixels>) -> Point<Pixels> {
+        let arm = at - self.center;
+        point(arm.x * (self.scale - 1.), arm.y * (self.scale - 1.)) + self.shift
+    }
+}
+
 /// Carries its child from where it last drew to where layout puts it, sliding and scaling it
 /// through the compositor so it moves by fractions of a pixel. Keep the id stable across frames.
 /// Scaling is uniform, by the change in width, so it suits square things such as a cover.
@@ -74,6 +91,7 @@ pub struct Flight {
     seen_as: Option<SharedString>,
     lands_from: Option<SharedString>,
     heads_to: Option<SharedString>,
+    through: Option<Lens>,
     recent: bool,
     follows: bool,
     reach: Rc<Cell<Pixels>>,
@@ -99,6 +117,8 @@ struct Course {
     /// The scale the flight under way started from, and the one it ends at.
     from: f32,
     to: f32,
+    /// Whether it was leaving for another place last frame.
+    away: bool,
 }
 
 /// Where each named flight was last seen, for another to start from as it appears.
@@ -132,6 +152,7 @@ impl Flight {
             seen_as: None,
             lands_from: None,
             heads_to: None,
+            through: None,
             recent: false,
             follows: true,
             reach,
@@ -164,6 +185,13 @@ impl Flight {
     /// for one that hands over to its counterpart as its screen closes. `None` flies it home.
     pub fn heads_to(mut self, name: Option<impl Into<SharedString>>) -> Self {
         self.heads_to = name.map(Into::into);
+        self
+    }
+
+    /// Where the layer that held this element drew it, for one that [`heads_to`](Self::heads_to)
+    /// another place [`above`](Self::above) that layer. It sets off from there.
+    pub fn leaves_through(mut self, lens: Option<Lens>) -> Self {
+        self.through = lens;
         self
     }
 
@@ -282,6 +310,7 @@ impl Element for Flight {
             .filter(|(_, seen)| !recent || seen.elapsed() < RECENT)
             .map(|(bounds, _)| bounds);
         let (spring, scales, follows) = (self.spring, self.scales, self.follows);
+        let through = self.through;
         // The width the element shows at a flight scale of 1, which the scales it starts from
         // and heads for are measured against.
         let width = self.shown.unwrap_or(bounds.size.width);
@@ -303,6 +332,7 @@ impl Element for Flight {
                     scale: Sprung::at(1.),
                     from: 1.,
                     to: 1.,
+                    away: false,
                 });
                 match course.drawn {
                     Some(last) if follows && course.viewport == viewport && moved(last, bounds) => {
@@ -353,6 +383,14 @@ impl Element for Flight {
                 if heading.is_some() {
                     course.spring = transfer_spring;
                 }
+                let away = heading.is_some();
+                if let Some(lens) = through.filter(|_| away && !course.away) {
+                    let from = lens.offset(bounds.center());
+                    course.x.jump(f32::from(from.x));
+                    course.y.jump(f32::from(from.y));
+                    course.scale.jump(lens.scale);
+                }
+                course.away = away;
                 let spring = course.spring;
                 let (home, size) = match heading.filter(|_| width > Pixels::ZERO) {
                     Some(there) => (there.center() - bounds.center(), there.size.width / width),

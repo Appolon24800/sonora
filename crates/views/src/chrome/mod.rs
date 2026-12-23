@@ -263,12 +263,32 @@ struct Status {
     allowed: bool,
     /// Whether the page runs up under the icons, as Home does, rather than starting below them.
     under: bool,
+    /// Whether a back gesture shows a page that may not stay, so the icons wait for its end.
+    held: bool,
+    /// What the page on show asks for, and what the system was last told.
+    asked: Option<host::StatusBar>,
     last: Option<host::StatusBar>,
 }
 
 impl Global for Status {}
 
 impl Status {
+    /// Tells the system what the page on show asks for. While that is held, the page only gets
+    /// the room it keeps for the icons.
+    fn tell(&mut self) {
+        use host::StatusBar;
+
+        let mode = match (self.held, self.last, self.asked) {
+            (_, _, None) | (true, Some(StatusBar::Visible { .. }), _) => return,
+            (true, _, Some(StatusBar::Visible { .. })) => StatusBar::Scrolled,
+            (_, _, Some(asked)) => asked,
+        };
+        if self.last != Some(mode) {
+            host::status_bar(mode);
+            self.last = Some(mode);
+        }
+    }
+
     /// What the status bar shows over the page on show once its main scroller is `offset` down.
     /// Only a page that runs up under the icons hides them as it scrolls. The strip above any
     /// other page stays empty, so the icons stay there.
@@ -307,10 +327,16 @@ impl Chrome {
         let dark_icons = cx.theme().background.l >= 0.5;
         let status = cx.default_global::<Status>();
         let mode = status.mode(offset, dark_icons);
-        if status.last != Some(mode) {
-            host::status_bar(mode);
-            status.last = Some(mode);
-        }
+        status.asked = Some(mode);
+        status.tell();
+    }
+
+    /// Keeps the status icons as they are while a back gesture shows the page before, and lets
+    /// the page on show have its own once the gesture has ended.
+    pub(crate) fn hold_status(held: bool, cx: &mut App) {
+        let status = cx.default_global::<Status>();
+        status.held = held;
+        status.tell();
     }
 
     /// A visible alternative to the sidebar gesture on a phone.

@@ -1,3 +1,5 @@
+mod back;
+
 use gpui::{AnyView, Context, Entity, MouseButton, NavigationDirection, Render, Task};
 use gpui::{App, Edges, Font, FontFallbacks, SharedString, StyleRefinement, font, prelude::*};
 use gpui::{Pixels, Window, deferred, div};
@@ -34,6 +36,7 @@ use crate::shared::ambient::{self, Ambient};
 use crate::shared::confirm::Confirm;
 use crate::shared::menus::CardMenu;
 use crate::shared::overlay::Overlays;
+use crate::shared::peel::Peeling as _;
 use crate::shared::playlist_editor::PlaylistEditor;
 use crate::shared::powerbar::{Powerbar, PowerbarEvent};
 use crate::shared::shell_swap::{Phase, ShellSwap};
@@ -233,6 +236,8 @@ pub struct Root {
     /// already wears the window's.
     parted: Option<Theme>,
     screens: Screens,
+    /// What the system's back gesture previews.
+    backing: back::Backing,
     adaptive: Entity<Adaptive>,
     background: Option<gpui::WindowBackgroundAppearance>,
     /// The font the window is set in and the name it was built from, rebuilt only when the
@@ -264,6 +269,7 @@ impl Root {
                 this.shell_zoom = None;
                 this.shell_leave = None;
                 this.shell_left = false;
+                this.backing = back::Backing::default();
                 this.shells
                     .workspace
                     .update(cx, |workspace, cx| workspace.finish_transition(cx));
@@ -278,6 +284,7 @@ impl Root {
         })
         .detach();
 
+        Self::watch_menus(cx);
         let login = cx.new(|cx| LoginView::new(session.clone(), cx));
 
         let navigation = router::trail(cx);
@@ -500,6 +507,7 @@ impl Root {
                 equalizer,
                 settings_open: false,
             },
+            backing: back::Backing::default(),
             adaptive,
             ambient,
             jam_invite: cx.new(JamInvite::new),
@@ -979,6 +987,9 @@ impl Root {
     fn transition_to(&mut self, destination: Destination, cx: &mut Context<Self>) {
         // The reload a pull asked for belongs to the page it was made on.
         ui::PullRefresh::dismiss(cx);
+        if self.turned(&destination, cx) {
+            return;
+        }
         if self.screens.song_detail.read(cx).lyrics_loading() {
             self.screens
                 .song_detail
@@ -1011,7 +1022,10 @@ impl Root {
                     RootView::Fullscreen => self.shell_zoom = Some(Sprung::at(1.)),
                     RootView::Workspace => {
                         self.shell_leave = Some(Sprung::at(1.));
-                        self.reveal_shell(cx);
+                        // A back gesture has shown the workspace already.
+                        if !self.uncovered() {
+                            self.reveal_shell(cx);
+                        }
                     }
                 }
             }
@@ -1464,6 +1478,8 @@ impl Render for Root {
         };
         self.signing_in = show_sign_in;
         self.follow_focus_fallback(cx);
+        self.tell_back(window, cx);
+        self.turn_after(window, cx);
 
         match self.pending.take() {
             Some(Focus::Search) => self
@@ -1592,6 +1608,7 @@ impl Render for Root {
         // lets go as soon as what is left of it is under half a pixel.
         let zooming = self.fullscreen_hidden(window, cx);
         let left = self.fullscreen_left(window, cx);
+        let peeled = self.peeled_player(left, window, cx);
         let away = (zooming > 0. || left.is_some_and(|left| left > 0.))
             && self.shells.fullscreen.read(cx).cover_flies(window);
         // A player opening on its artwork tab below `Room::Wide` tucks the bar's cover away as
@@ -1599,7 +1616,10 @@ impl Render for Root {
         // bar under the fade moves along with the player's. The player is read only while it is
         // drawn, so a closed one redraws nothing when it changes.
         let drawn = matches!(self.view, RootView::Fullscreen) || left.is_some();
-        let room = match drawn && self.shells.fullscreen.read(cx).tucks_cover(window) {
+        let room = match peeled.is_none()
+            && drawn
+            && self.shells.fullscreen.read(cx).tucks_cover(window)
+        {
             false => 1.,
             true => match self.view {
                 RootView::Fullscreen => zooming,
@@ -1660,6 +1680,12 @@ impl Render for Root {
                 .cached(StyleRefinement::default().flex_1().min_h_0().w_full())
                 .into_any_element(),
             RootView::Fullscreen => self.shells.fullscreen.clone().into_any_element(),
+        };
+        let shell = match (self.view, peeled) {
+            (RootView::Fullscreen, Some(pose)) => {
+                self.over_workspace(shell, ambient, pose, radius, window, cx)
+            }
+            _ => self.marked(shell),
         };
         let footing = match self.view {
             RootView::Workspace => self.shells.workspace.read(cx).footing(window, cx),
@@ -1734,6 +1760,7 @@ impl Render for Root {
                         .when_some(radius, |this, radius| this.rounded(radius)),
                 })
         });
+        let over = self.peeled_page(window, cx);
         let shell = div()
             .relative()
             .flex()
@@ -1785,28 +1812,33 @@ impl Render for Root {
                             true => hidden,
                             false => left * left,
                         })
-                        .child(parting(
-                            &parted,
-                            bar,
-                            radius,
-                            match ambient::shown(cx) {
-                                true => Some(Ground::Field(self.ambient.clone())),
-                                // The root lays no page colour under a see-through workspace,
-                                // so the player brings its own as it fades.
-                                false => grounded.then_some(Ground::Page),
-                            },
-                            div()
-                                .flex()
-                                .flex_col()
-                                .flex_1()
-                                .min_h_0()
-                                .when(phone, |this| this.relative().top(travel * (1. - left)))
-                                .child(self.shells.fullscreen.clone().cached(
-                                    StyleRefinement::default().flex_1().min_h_0().w_full(),
-                                )),
-                        )),
+                        .children(peeled.map(|pose| pose.shade(1., cx)))
+                        .child(
+                            parting(
+                                &parted,
+                                bar,
+                                radius,
+                                match ambient::shown(cx) {
+                                    true => Some(Ground::Field(self.ambient.clone())),
+                                    // The root lays no page colour under a see-through workspace,
+                                    // so the player brings its own as it fades.
+                                    false => grounded.then_some(Ground::Page),
+                                },
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .when(phone, |this| this.relative().top(travel * (1. - left)))
+                                    .child(self.shells.fullscreen.clone().cached(
+                                        StyleRefinement::default().flex_1().min_h_0().w_full(),
+                                    )),
+                            )
+                            .peeled(peeled, window, cx),
+                        ),
                 )
             })
+            .children(over)
             // Deferred above the dialogs, which are deferred too, so a toast raised while one is
             // open shows over it and its backdrop.
             .child(
@@ -1940,7 +1972,9 @@ impl Render for Root {
                 }),
             )
             // The ambient background sits behind everything, title bar included.
-            .when(ambient && !opening, |this| this.child(self.ambient.clone()))
+            .when(ambient && !opening && peeled.is_none(), |this| {
+                this.child(self.ambient.clone())
+            })
             .children(leaving)
             .children(arriving)
             // The sign-in screen fills the whole window, under the bar.

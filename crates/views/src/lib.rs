@@ -24,6 +24,7 @@ pub use screens::settings::SettingsView;
 use screens::song::SongView;
 use screens::user::UserView;
 use shared::adaptive::Adaptive;
+pub use shared::peel::{BackEdge, BackGesture};
 use shells::fullscreen::FullscreenView;
 
 /// What the system back action does, in the order a phone expects: what Escape closes on the
@@ -39,6 +40,13 @@ pub fn system_back(cx: &mut App) -> bool {
     let Some(window) = windows.first() else {
         return false;
     };
+    let turned = window.update(cx, |_, window, cx| {
+        let root = window.root::<Root>().flatten();
+        root.is_some_and(|root| root.update(cx, |root, cx| root.commit_back(window, cx)))
+    });
+    if turned.unwrap_or(false) {
+        return true;
+    }
     let escape = Keystroke::parse("escape").expect("escape is a keystroke");
     let closed = window.update(cx, |_, window, cx| {
         let page = window.root::<Root>().flatten();
@@ -60,6 +68,21 @@ pub fn system_back(cx: &mut App) -> bool {
         }
     });
     closed.unwrap_or(false) || back_through_history(cx)
+}
+
+/// Previews what the system back action would do as the finger that leads to it moves.
+pub fn back_gesture(gesture: BackGesture, cx: &mut App) {
+    let windows = cx.windows();
+    let Some(window) = windows.first() else {
+        return;
+    };
+    window
+        .update(cx, |_, window, cx| {
+            if let Some(root) = window.root::<Root>().flatten() {
+                root.update(cx, |root, cx| root.back_gesture(gesture, window, cx));
+            }
+        })
+        .ok();
 }
 
 /// Whether the keyboard sits in something that answers Escape itself: a text field, a form, a

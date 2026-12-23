@@ -18,18 +18,14 @@ use jni::{
     sys::{jboolean, jint},
 };
 
-/// What the system back gesture does. The application installs it, since only the application
-/// knows what is open. Without one, back leaves for the background.
-static BACK: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
-
 /// How native threads reach `ActivityBridge`. Looking the class up from GPUI's thread would use
 /// the system class loader, which cannot see app classes, so it is kept from `nativeAttach`.
-static BRIDGE: OnceLock<Bridge> = OnceLock::new();
+pub(crate) static BRIDGE: OnceLock<Bridge> = OnceLock::new();
 
 /// The VM and a lasting reference to `ActivityBridge`.
-struct Bridge {
-    vm: JavaVM,
-    class: Global<JClass<'static>>,
+pub(crate) struct Bridge {
+    pub(crate) vm: JavaVM,
+    pub(crate) class: Global<JClass<'static>>,
 }
 
 /// Sends an intent to the application's link channel, from either Android or GPUI's thread.
@@ -48,13 +44,6 @@ static OPEN_URLS: Mutex<OpenUrls> = Mutex::new(OpenUrls {
 
 /// Android sends the initial appearance while the Activity is creating its surface.
 static DARK: AtomicBool = AtomicBool::new(false);
-
-/// Installs what the system back gesture does. Call once, from the application's launch.
-pub fn on_back(handler: impl Fn() + Send + Sync + 'static) {
-    if BACK.set(Box::new(handler)).is_err() {
-        log::warn!("lifecycle: the back handler was already installed");
-    }
-}
 
 /// Delivers startup intents and registers a sender for later intents. The sender runs while
 /// the intent queue is locked, so it only forwards to the application's link channel.
@@ -183,21 +172,6 @@ pub extern "system" fn Java_app_sonora_host_NativeBridge_nativeTrimMemory<'calle
     level: jint,
 ) {
     host::trim_memory(level.max(0) as u32);
-}
-
-/// The user performed the system back action.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeBack<'caller>(
-    _env: EnvUnowned<'caller>,
-    _this: JObject<'caller>,
-) {
-    // Going back starts a page's slide out, whose first frame would otherwise wait on the GPU
-    // waking from its sleep.
-    gpui::wake_gpu();
-    match BACK.get() {
-        Some(back) => back(),
-        None => leave(),
-    }
 }
 
 /// The Activity was asked to open a link or file.

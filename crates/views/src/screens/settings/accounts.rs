@@ -1213,6 +1213,19 @@ impl SettingsView {
     /// Closes the dialog that is up, topmost first, the way clicking outside it does. A
     /// prompt a sign-in raised takes the sign-in down with it. Returns false when no dialog
     /// was up.
+    /// Whether [`Self::close_dialog`] has one to close.
+    pub(super) fn dialog_open(&self, cx: &App) -> bool {
+        self.library_picker
+            || self.deleting_theme.is_some()
+            || self.credentials_for.is_some()
+            || self.scrobble_prompt.is_some()
+            || self.sign_in_for.is_some()
+            || matches!(
+                self.session.read(cx).state(),
+                SessionState::Authorizing(Some(_))
+            )
+    }
+
     pub(super) fn close_dialog(&mut self, cx: &mut Context<Self>) -> bool {
         if self.library_picker {
             self.close_library_picker(cx);

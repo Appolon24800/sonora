@@ -281,6 +281,11 @@ impl EqualizerView {
         }
     }
 
+    /// Whether [`Self::escape`] has a menu to close.
+    pub(crate) fn escapes(&self) -> bool {
+        self.popovers.any()
+    }
+
     /// Closes an open menu on escape. Returns false when none was open.
     pub(crate) fn escape(&mut self) -> bool {
         let open = self.popovers.any();
