@@ -27,6 +27,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 ## Changed
 
 - Home opens with the albums you played lately and new releases.
+- The Sonora logo moves while the app opens, in place of a black screen.
 - The Android app is based on Sonora 0.55.1.
 - Album, artist and playlist headers fold into a compact one as you scroll.
 - Settings scroll behind their blurred header, as on a computer.
