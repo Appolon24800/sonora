@@ -85,10 +85,9 @@ struct Sticky {
 impl Sticky {
     /// The scroll offsets across which the pinned hero folds, which a scroll glides straight
     /// through, so the hero folds or opens in one motion. Reduced motion folds it in one step and
-    /// needs none, and on a touch layout the hero folds under the finger, which a glide would take
-    /// the page from.
+    /// needs none.
     fn folding(&self, lead: Pixels, cx: &App) -> Option<Range<Pixels>> {
-        if cx.reduce_motion() || ui::touch::touch_layout() {
+        if cx.reduce_motion() {
             return None;
         }
         let resting = self.heights.resting(lead + self.rise);

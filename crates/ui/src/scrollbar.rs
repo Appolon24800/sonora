@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use gpui::prelude::*;
 use gpui::{
     AnyWindowHandle, App, Context, DragMoveEvent, Empty, EntityId, ListState, MouseButton,
-    MouseDownEvent, Pixels, Point, Render, ScrollEvent, ScrollHandle, SpringConfig, Task,
-    WeakEntity, Window, anchored, deferred, div, img, point, px,
+    MouseDownEvent, Pixels, Point, Render, ScrollEvent, ScrollHandle, ScrollSource, SpringConfig,
+    Task, TouchPhase, WeakEntity, Window, anchored, deferred, div, img, point, px,
 };
 
 use crate::glide::Glide;
@@ -215,6 +215,9 @@ pub struct Scrollbar {
     /// The way an auto-scroll that ended inside the snap band was crossing it, down when true,
     /// which the region keeps to on its way out.
     heading: Option<bool>,
+    /// Whether a finger scrolls the region or its fling still carries it. The region stays with the
+    /// finger inside the snap band and leaves the band once both are done.
+    touched: bool,
 }
 
 impl Scrollbar {
@@ -248,6 +251,7 @@ impl Scrollbar {
             snapping: false,
             checked: Pixels::ZERO,
             heading: None,
+            touched: false,
         }
     }
 
@@ -502,6 +506,12 @@ impl Scrollbar {
     /// on to the band's end in the scroll's direction instead. A touchpad scroll during that glide
     /// is carried along by it rather than stopping it.
     pub fn heard(&mut self, event: &ScrollEvent, window: &mut Window) {
+        if event.source == ScrollSource::Touch {
+            self.touched = !matches!(event.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled);
+            self.stirred();
+            self.checked = self.offset();
+            return self.keep_out_of_band(window);
+        }
         let delta = event.delta.pixel_delta(window.line_height()).y;
         let carried = event.delta.precise() && self.snapping && self.glide.gliding();
         let landing = match event.delta.precise() {
@@ -554,6 +564,9 @@ impl Scrollbar {
         let Some(band) = self.snap_band.clone() else {
             return;
         };
+        if self.touched {
+            return;
+        }
         let band = band.start..band.end.min(self.hidden());
         if self.glide.gliding() || self.middle_scroll.is_some_and(|m| m.crossing.is_some()) {
             return;

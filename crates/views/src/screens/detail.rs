@@ -1014,14 +1014,15 @@ impl DetailView {
 
 impl DetailView {
     /// How far the page scrolls to bring its tracks, its third child, to the top, just under
-    /// the search field that floats there.
+    /// the folded header and the search field that floats over it.
     fn tracks_top(&self, cx: &App) -> Pixels {
         let metrics = cx.theme().metrics;
         let scroll = self.scrollbar.read(cx).scroll();
         let top = |place: usize| scroll.bounds_for_item(place).map(|bounds| bounds.origin.y);
         match (top(0), top(2)) {
             (Some(first), Some(table)) => {
-                (table - first + metrics.inset - metrics.control - metrics.pad).max(Pixels::ZERO)
+                let header = metrics.table_thumb.max(metrics.control) + metrics.pad * 2.5;
+                (table - first + metrics.inset - header).max(Pixels::ZERO)
             }
             _ => Pixels::ZERO,
         }

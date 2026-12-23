@@ -776,7 +776,7 @@ impl RenderOnce for PageHero {
                     meta: Some(skeleton_line(theme.text(Text::Small)).child(meta)),
                     actions: Some(Actions::known(actions, ACTION_SKELETON)),
                 }
-                .place(&pose, &folding, window),
+                .place(&pose, &folding, window, cx),
                 None => column
                     .children(eyebrow)
                     .child(skeleton_line(title_size).child(title))
@@ -920,13 +920,20 @@ impl RenderOnce for PageHero {
                 };
                 match pose {
                     Some(pose) => {
-                        let actions = (!self.actions.is_empty()).then(|| {
-                            Actions::measured(
-                                self.actions,
-                                (self.id.clone(), "hero-actions-width"),
-                                window,
-                                cx,
-                            )
+                        let below = pose.below > 0.;
+                        let mut buttons = self.actions;
+                        // A phone's compact header has room for the title and Play alone.
+                        if stacked && !below {
+                            buttons.truncate(1);
+                        }
+                        let actions = (!buttons.is_empty()).then(|| {
+                            let key = (self.id.clone(), "hero-actions-width");
+                            let mut actions = Actions::measured(buttons, key, window, cx);
+                            // The text makes way for the row at the edge, not the longer one below.
+                            if stacked && below {
+                                actions.measured = None;
+                            }
+                            actions
                         });
                         Column {
                             eyebrow,
@@ -934,14 +941,14 @@ impl RenderOnce for PageHero {
                             meta: self.meta.map(|strip| meta(strip.one_line(SHADOW_ROOM))),
                             actions,
                         }
-                        .place(&pose, &folding, window)
+                        .place(&pose, &folding, window, cx)
                     }
                     None => column
                         .children(eyebrow)
                         .child(title)
                         .children(self.meta.map(meta))
                         .when(!self.actions.is_empty(), |column| {
-                            column.child(div().pt(ACTIONS_LIFT).child(action_row(self.actions)))
+                            column.child(div().pt(ACTIONS_LIFT).child(action_row(self.actions, cx)))
                         }),
                 }
             })
@@ -1255,7 +1262,7 @@ impl Folding {
 impl Column {
     /// Stands the parts where `pose` puts them, the text at the left, which keeps clear of the
     /// actions wherever they stand at the right edge.
-    fn place(self, pose: &Pose, folding: &Folding, window: &Window) -> Div {
+    fn place(self, pose: &Pose, folding: &Folding, window: &Window, cx: &App) -> Div {
         let actions = self
             .actions
             .as_ref()
@@ -1317,7 +1324,7 @@ impl Column {
                             .right(-overhang),
                     )
             }))
-            .children(self.actions.and_then(|actions| actions.place(pose)))
+            .children(self.actions.and_then(|actions| actions.place(pose, cx)))
     }
 }
 
@@ -1351,14 +1358,14 @@ impl Actions {
     /// centred against the right edge in the reverse order near compact. In between it stands
     /// nowhere, so the buttons are never laid out twice in one frame. A row the text has not
     /// made way for yet, since it was never measured, stands unseen for the frame it takes.
-    fn place(self, pose: &Pose) -> Option<Div> {
+    fn place(self, pose: &Pose, cx: &App) -> Option<Div> {
         let (row, alpha) = match (pose.below > 0., pose.edge > 0.) {
             (true, _) => (
                 div()
                     .absolute()
                     .left_0()
                     .top(pose.below_top)
-                    .child(action_row(self.buttons)),
+                    .child(action_row(self.buttons, cx)),
                 pose.below,
             ),
             (false, true) => (
@@ -1366,7 +1373,7 @@ impl Actions {
                     .absolute()
                     .right(-pose.slide)
                     .top(pose.edge_top)
-                    .child(action_row(self.buttons.into_iter().rev())),
+                    .child(action_row(self.buttons.into_iter().rev(), cx)),
                 match self.width {
                     Some(_) => pose.edge,
                     None => 0.,
@@ -1401,10 +1408,14 @@ fn radii(theme: &Theme) -> (Pixels, Pixels) {
 }
 
 /// A hero's buttons side by side, in the order given.
-fn action_row(buttons: impl IntoIterator<Item = AnyElement>) -> Div {
+///
+/// It stands as tall as a button. An icon's finger-sized area on a touch layout is taller, and
+/// reaches past the row by as much above as below.
+fn action_row(buttons: impl IntoIterator<Item = AnyElement>, cx: &App) -> Div {
     div()
         .flex()
         .items_center()
+        .h(cx.theme().metrics.control)
         .gap(ACTION_GAP)
         .children(buttons)
 }
