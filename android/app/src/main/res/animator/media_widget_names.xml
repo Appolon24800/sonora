@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The old names leave before the new ones arrive, so the two are not read as one. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_enabled="true">
+        <objectAnimator
+            android:duration="250"
+            android:interpolator="@android:interpolator/fast_out_slow_in"
+            android:propertyName="alpha"
+            android:startOffset="150"
+            android:valueTo="1"
+            android:valueType="floatType" />
+    </item>
+    <item android:state_enabled="false">
+        <objectAnimator
+            android:duration="150"
+            android:interpolator="@android:interpolator/fast_out_slow_in"
+            android:propertyName="alpha"
+            android:valueTo="0"
+            android:valueType="floatType" />
+    </item>
+</selector>

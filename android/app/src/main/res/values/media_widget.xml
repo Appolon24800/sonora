@@ -7,12 +7,14 @@
     <dimen name="widget_text_inset">12dp</dimen>
     <dimen name="widget_title_size">14sp</dimen>
     <dimen name="widget_artist_size">12sp</dimen>
+    <dimen name="widget_names_height">36sp</dimen>
     <dimen name="widget_button_size">48dp</dimen>
     <dimen name="widget_button_gap">6dp</dimen>
     <dimen name="widget_bottom_inset">4dp</dimen>
     <dimen name="widget_icon_size">24dp</dimen>
 
     <color name="widget_background">#F2181818</color>
+    <color name="widget_cover_background">#FF181818</color>
     <color name="widget_placeholder">#FFB3B3B3</color>
     <color name="widget_scrim">#CC000000</color>
     <color name="widget_artist">#CCFFFFFF</color>
@@ -25,5 +27,41 @@
         <item name="android:background">@drawable/media_widget_button</item>
         <item name="android:scaleType">center</item>
         <item name="android:padding">0dp</item>
+    </style>
+
+    <style name="MediaWidgetCover">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:background">@color/widget_cover_background</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:scaleType">centerCrop</item>
+    </style>
+
+    <style name="MediaWidgetNames">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:gravity">bottom</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:stateListAnimator">@animator/media_widget_names</item>
+    </style>
+
+    <style name="MediaWidgetTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@android:color/white</item>
+        <item name="android:textSize">@dimen/widget_title_size</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="MediaWidgetArtist">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textColor">@color/widget_artist</item>
+        <item name="android:textSize">@dimen/widget_artist_size</item>
+        <item name="android:visibility">gone</item>
     </style>
 </resources>
