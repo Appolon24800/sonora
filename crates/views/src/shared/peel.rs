@@ -20,6 +20,8 @@ const DEPARTURE: Pixels = px(96.);
 const SHADE: f32 = 0.5;
 /// How far off the page has to be for the line around it to show in full.
 const EDGE: f32 = 0.2;
+/// How far off a page let go early has to come before it fades, so that a quick flick shows it.
+const CLEAR: f32 = 0.9;
 /// How near its end a peel has to be to count as landed.
 const REST: f32 = 1e-3;
 
@@ -120,6 +122,8 @@ impl Peel {
     pub(crate) fn commit(&mut self) {
         if self.held() {
             self.stage = Stage::Leaving;
+            // It sets off at the most speed that does not carry it past its place.
+            self.lift.fling(f32::MAX, 1., Springs::shell());
         }
     }
 
@@ -146,7 +150,8 @@ impl Peel {
                 }
             }
             Stage::Leaving => {
-                if self.exit.follow(1., Springs::shell(), REST, window, cx) >= 1. {
+                let lift = self.lift.follow(1., Springs::shell(), REST, window, cx);
+                if lift >= CLEAR && self.exit.follow(1., Springs::shell(), REST, window, cx) >= 1. {
                     return None;
                 }
             }
