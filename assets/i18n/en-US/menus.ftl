@@ -31,6 +31,9 @@ menu-folder-top = No folder
 menu-view-details = View details
 menu-copy-link = Copy link
 menu-share-link = Share link
+menu-copy-link-universal = Sonora
+menu-copy-link-universal-hint = Opens on any service through sono.rs
+menu-copy-local-path = Local path
 menu-select-all = Select all
 menu-remove-from-queue = Remove from queue
 menu-export-playlist = Export playlist…
@@ -41,6 +44,7 @@ menu-make-playlist-private = Make private
 menu-play-artist = Play artist
 menu-play-album = Play album
 menu-play-playlist = Play playlist
+menu-play-station = Play station
 
 # playlist editor
 menu-copy-link-none = This has no link to share

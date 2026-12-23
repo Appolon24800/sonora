@@ -7,6 +7,11 @@ use std::time::{Duration, SystemTime};
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+/// Spotify Connect's conventional history window. Local history can be longer.
+pub const RECENT_QUEUE_LIMIT: usize = 10;
+/// Number of upcoming songs in Spotify's Connect queue window.
+pub const UPCOMING_QUEUE_LIMIT: usize = 80;
+
 /// The collection a track plays from, as far as the remote end needs to know it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Collection {
@@ -72,6 +77,14 @@ impl QueuedTrack {
     }
 }
 
+/// Sonora's queue around the current occurrence, with history in chronological order.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct QueueWindow {
+    pub previous: Vec<QueuedTrack>,
+    pub current_uid: Option<String>,
+    pub upcoming: Vec<QueuedTrack>,
+}
+
 /// What the app is playing, including the recent and upcoming queue windows. Track IDs belong
 /// to the provider; history is chronological and each occurrence keeps its own provenance.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -125,6 +138,23 @@ impl Snapshot {
             () if self.volume != before.volume => "volume",
             _ => return None,
         })
+    }
+
+    /// What another device starts from when this app hands it playback with a play command.
+    /// The device knows the song by its uri alone, and a song queued by hand has no place in the
+    /// collection, so it starts on its own.
+    pub fn handed_over(&self) -> Self {
+        let mut state = self.clone();
+        state.position = self.live_position();
+        state.stamp = None;
+        if let Some(track) = &mut state.track {
+            track.uid.clear();
+            if track.queued {
+                state.context = None;
+                state.index = None;
+            }
+        }
+        state
     }
 
     /// Extrapolates the published clock without mutating or periodically republishing the snapshot.

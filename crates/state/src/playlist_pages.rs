@@ -1,3 +1,5 @@
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use music::{ItemId, Playlist, PlaylistDetail, Track};
 use serde::{Deserialize, Serialize};
 
@@ -52,7 +54,15 @@ impl PlaylistPages {
 
     /// The kept page of a playlist, or `None` when there is none or it no longer parses.
     pub(crate) fn read(&self, id: &ItemId) -> Option<PlaylistDetail> {
-        let kept: Kept<Playlist, Vec<Track>> = crate::cached::read(&self.cache, &self.key(id))?;
+        let kept = self
+            .cache
+            .read(&self.key(id), |value| {
+                serde_json::from_str::<Kept<Playlist, Vec<Track>>>(value)
+            })
+            .inspect_err(|error| log::warn!("catalog: cannot read a kept playlist: {error:#}"))
+            .ok()??
+            .inspect_err(|error| log::debug!("catalog: a kept playlist no longer parses: {error}"))
+            .ok()?;
         let mut tracks = kept.tracks;
         music::share_text(&mut tracks);
         Some(PlaylistDetail {
@@ -99,6 +109,13 @@ impl PlaylistPages {
     fn key(&self, id: &ItemId) -> String {
         format!("{}/{PART}/{}", self.provider, id.as_str())
     }
+}
+
+/// Now, in milliseconds since the epoch, which is what [`PlaylistPages::keep`] compares.
+pub(crate) fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as i64)
 }
 
 #[cfg(test)]

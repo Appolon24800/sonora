@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.os.Handler
+import android.os.Looper
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.PlaybackStateCompat
 import android.view.KeyEvent
@@ -25,11 +27,33 @@ class MediaWidget : AppWidgetProvider() {
     internal companion object {
         // A 320 px ARGB cover takes at most 400 KiB in the launcher's RemoteViews.
         private const val COVER_PX = 320
+
+        // A new track is published before its cover file. The old cover stays up this long.
+        private const val COVER_WAIT_MS = 1000L
+
+        private val COVERS = intArrayOf(R.id.widget_cover_a, R.id.widget_cover_b)
+        private val NAMES = intArrayOf(R.id.widget_names_a, R.id.widget_names_b)
+        private val TITLES = intArrayOf(R.id.widget_title_a, R.id.widget_title_b)
+        private val ARTISTS = intArrayOf(R.id.widget_artist_a, R.id.widget_artist_b)
+
+        private val main = Handler(Looper.getMainLooper())
         private val loader = Executors.newSingleThreadExecutor()
+
+        /** The file the current track asks for, which may still be loading. */
+        private var wantedPath: String? = null
+
+        /** The cover on show and its file. */
         private var coverPath: String? = null
         private var cover: Bitmap? = null
 
-        /** Replaces the view for every instance. Position changes do not affect the widget. */
+        /** The title and artist on show. */
+        private var names: Pair<String, String>? = null
+
+        /** The layer that shows the cover, and the one that shows the names. */
+        private var coverLayer = 0
+        private var namesLayer = 0
+
+        /** Updates every instance. Position changes do not affect the widget. */
         fun update(
             context: Context,
             track: MediaMetadataCompat?,
@@ -42,13 +66,40 @@ class MediaWidget : AppWidgetProvider() {
             if (ids.isEmpty()) return
 
             val current = track.takeIf { state != null }
-            val path = artworkPath.takeIf { current != null }
-            if (path != coverPath) {
-                coverPath = path
-                cover = null
-                if (path != null) loadCover(context.applicationContext, path)
+            wantCover(context.applicationContext, artworkPath.takeIf { current != null }, current != null)
+            val title = current?.getString(MediaMetadataCompat.METADATA_KEY_TITLE).orEmpty()
+                .ifEmpty { context.getString(R.string.app_name) }
+            val artist = current?.getString(MediaMetadataCompat.METADATA_KEY_ARTIST).orEmpty()
+            val next = title to artist
+            if (next != names) {
+                names = next
+                namesLayer = 1 - namesLayer
             }
-            manager.updateAppWidget(ids, views(context, current, state, cover))
+            manager.updateAppWidget(ids, views(context, title, artist, state))
+        }
+
+        /** Loads the cover at [path]. A track without one keeps the old cover for a moment. */
+        private fun wantCover(context: Context, path: String?, playing: Boolean) {
+            if (path == wantedPath && (path != null || playing)) return
+            wantedPath = path
+            main.removeCallbacksAndMessages(null)
+            when {
+                path == coverPath -> {}
+                path != null -> loadCover(context, path)
+                playing -> main.postDelayed({
+                    showCover(null, null)
+                    MediaHost.refreshWidget(context)
+                }, COVER_WAIT_MS)
+                else -> showCover(null, null)
+            }
+        }
+
+        /** Puts a cover on the hidden layer and makes that layer the visible one. */
+        private fun showCover(path: String?, bitmap: Bitmap?) {
+            coverPath = path
+            if (bitmap === cover) return
+            cover = bitmap
+            coverLayer = 1 - coverLayer
         }
 
         /** A paused queue can have a widget without a running playback service. */
@@ -67,35 +118,43 @@ class MediaWidget : AppWidgetProvider() {
                         }
                     }
                 } catch (_: IOException) {
-                    // The cache may have evicted the file. Keep the note in its place.
-                    return@execute
+                    // The cache may have evicted the file. Show the note in its place.
+                    null
                 }
                 context.mainExecutor.execute {
-                    if (coverPath == path) {
-                        cover = bitmap
+                    if (wantedPath == path) {
+                        showCover(path, bitmap)
                         MediaHost.refreshWidget(context)
                     }
                 }
             }
         }
 
+        /**
+         * Fills the visible layers only, so the launcher still has the old track to fade from.
+         * A layer fades when its enabled state changes, and an update that repeats the state
+         * starts no animation.
+         */
         private fun views(
             context: Context,
-            current: MediaMetadataCompat?,
+            title: String,
+            artist: String,
             state: PlaybackStateCompat?,
-            cover: Bitmap?,
         ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.media_widget)
-            views.setImageViewBitmap(R.id.widget_cover, cover)
-            views.setViewVisibility(R.id.widget_placeholder, if (cover == null) View.VISIBLE else View.GONE)
-            val title = current?.getString(MediaMetadataCompat.METADATA_KEY_TITLE).orEmpty()
-            val artist = current?.getString(MediaMetadataCompat.METADATA_KEY_ARTIST).orEmpty()
-            views.setTextViewText(
-                R.id.widget_title,
-                title.ifEmpty { context.getString(R.string.app_name) },
+            views.setImageViewBitmap(COVERS[coverLayer], cover)
+            // The first cover is opaque and stays put. The second one fades in and out above it.
+            views.setBoolean(R.id.widget_cover_b, "setEnabled", coverLayer == 1)
+            views.setBoolean(R.id.widget_placeholder, "setEnabled", cover == null)
+            views.setTextViewText(TITLES[namesLayer], title)
+            views.setTextViewText(ARTISTS[namesLayer], artist)
+            views.setViewVisibility(
+                ARTISTS[namesLayer],
+                if (artist.isEmpty()) View.GONE else View.VISIBLE,
             )
-            views.setTextViewText(R.id.widget_artist, artist)
-            views.setViewVisibility(R.id.widget_artist, if (artist.isEmpty()) View.GONE else View.VISIBLE)
+            for (layer in NAMES.indices) {
+                views.setBoolean(NAMES[layer], "setEnabled", layer == namesLayer)
+            }
             views.setOnClickPendingIntent(R.id.widget_track, MediaHost.open(context))
             val playing = state?.state == PlaybackStateCompat.STATE_PLAYING
             views.setImageViewResource(

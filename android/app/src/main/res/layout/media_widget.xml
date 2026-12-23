@@ -7,12 +7,15 @@
     android:background="@drawable/media_widget_background"
     android:clipToOutline="true">
 
+    <!-- Two layers for the cover and two for the names, so that a new track fades over the old. -->
     <ImageView
-        android:id="@+id/widget_cover"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:importantForAccessibility="no"
-        android:scaleType="centerCrop" />
+        android:id="@+id/widget_cover_a"
+        style="@style/MediaWidgetCover" />
+
+    <ImageView
+        android:id="@+id/widget_cover_b"
+        style="@style/MediaWidgetCover"
+        android:stateListAnimator="@animator/media_widget_cover" />
 
     <ImageView
         android:layout_width="match_parent"
@@ -28,47 +31,52 @@
         android:orientation="vertical"
         android:paddingBottom="@dimen/widget_bottom_inset">
 
-        <LinearLayout
+        <FrameLayout
             android:id="@+id/widget_track"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:gravity="bottom"
-            android:orientation="vertical"
             android:paddingHorizontal="@dimen/widget_text_inset"
             android:screenReaderFocusable="true">
 
             <ImageView
                 android:id="@+id/widget_placeholder"
                 android:layout_width="@dimen/widget_placeholder_size"
-                android:layout_height="0dp"
+                android:layout_height="match_parent"
                 android:layout_gravity="center_horizontal"
-                android:layout_weight="1"
+                android:layout_marginBottom="@dimen/widget_names_height"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_notification"
+                android:stateListAnimator="@animator/media_widget_cover"
                 android:tint="@color/widget_placeholder" />
 
-            <TextView
-                android:id="@+id/widget_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/app_name"
-                android:textColor="@android:color/white"
-                android:textSize="@dimen/widget_title_size"
-                android:textStyle="bold" />
+            <LinearLayout
+                android:id="@+id/widget_names_a"
+                style="@style/MediaWidgetNames">
 
-            <TextView
-                android:id="@+id/widget_artist"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="@color/widget_artist"
-                android:textSize="@dimen/widget_artist_size"
-                android:visibility="gone" />
-        </LinearLayout>
+                <TextView
+                    android:id="@+id/widget_title_a"
+                    style="@style/MediaWidgetTitle"
+                    android:text="@string/app_name" />
+
+                <TextView
+                    android:id="@+id/widget_artist_a"
+                    style="@style/MediaWidgetArtist" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/widget_names_b"
+                style="@style/MediaWidgetNames">
+
+                <TextView
+                    android:id="@+id/widget_title_b"
+                    style="@style/MediaWidgetTitle" />
+
+                <TextView
+                    android:id="@+id/widget_artist_b"
+                    style="@style/MediaWidgetArtist" />
+            </LinearLayout>
+        </FrameLayout>
 
         <LinearLayout
             android:layout_width="wrap_content"

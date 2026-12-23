@@ -4,8 +4,8 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, Hsla, Interactivity, MouseButton,
-    MouseDownEvent, Pixels, Point, SharedString, Stateful, StyleRefinement, Window, div, px,
-    relative, rems, svg,
+    MouseDownEvent, Pixels, SharedString, Stateful, StyleRefinement, Window, div, px, relative,
+    rems, svg,
 };
 
 use crate::artwork::{Artwork, Avatar, cover_palette, prefetching};
@@ -19,6 +19,7 @@ use crate::motion::{
 use crate::skeleton::Skeleton;
 use crate::table::STACKED_LEADING;
 use crate::theme::ActiveTheme as _;
+use crate::time::tabular;
 use crate::tooltip::{ClippedText, Perch, Tipped as _};
 use crate::{Badge, Sparkle, secondary_overlay};
 
@@ -40,7 +41,7 @@ const TEXT_GAP: f32 = 0.375;
 pub const CARD_GROUP: &str = "card";
 
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
-type Summon = Rc<dyn Fn(&Point<Pixels>, &mut Window, &mut App) + 'static>;
+type Summon = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type DragStart = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type Warm = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 type Ahead = Box<dyn Fn(bool, &mut App) + 'static>;
@@ -62,6 +63,8 @@ pub struct Card {
     fallback: Option<SharedString>,
     /// A glyph laid over the cover under the overlay veil, see [`Card::glyph`].
     glyph: Option<SharedString>,
+    /// What stands where the cover would, see [`Card::number`].
+    number: Option<SharedString>,
     accent: bool,
     art: Option<Pixels>,
     art_radius: Option<Pixels>,
@@ -115,6 +118,7 @@ impl Card {
             cover: None,
             fallback: None,
             glyph: None,
+            number: None,
             accent: false,
             art: None,
             art_radius: None,
@@ -265,6 +269,14 @@ impl Card {
         self
     }
 
+    /// Stands `number` where the cover would, for a row of a list whose rows share one cover, as
+    /// the songs of an album do. The play control takes the number's place under the pointer
+    /// and while the row plays.
+    pub fn number(mut self, number: impl Into<SharedString>) -> Self {
+        self.number = Some(number.into());
+        self
+    }
+
     pub fn accent(mut self) -> Self {
         self.accent = true;
         self
@@ -372,7 +384,7 @@ impl Card {
 
     pub fn menu(
         mut self,
-        handler: impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static,
+        handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.menu = Some(Rc::new(handler));
         self
@@ -434,6 +446,7 @@ impl RenderOnce for Card {
             cover,
             fallback,
             glyph,
+            number,
             accent,
             art,
             art_radius,
@@ -554,6 +567,26 @@ impl RenderOnce for Card {
                 )
                 .into_any_element(),
         };
+        let numbered = number.is_some() && !loading;
+        let leading = match number.filter(|_| !loading) {
+            None => leading,
+            Some(number) => div()
+                .flex()
+                .flex_none()
+                .size(art)
+                .items_center()
+                .justify_center()
+                .text_size(theme.text(Text::Small))
+                .text_color(theme.muted_foreground)
+                .font_features(tabular())
+                // the play control stands here instead while it shows
+                .when(play.is_some(), |this| match playing {
+                    true => this.invisible(),
+                    false => this.group_hover(CARD_GROUP, |style| style.invisible()),
+                })
+                .child(number)
+                .into_any_element(),
+        };
         let leading = match play.filter(|_| !glance) {
             None => leading,
             Some(play) => {
@@ -624,7 +657,8 @@ impl RenderOnce for Card {
                                     .justify_center()
                                     .rounded(corner)
                                     .cursor_pointer()
-                                    .bg(theme.overlay)
+                                    // a number has no picture for a veil to dim
+                                    .when(!numbered, |this| this.bg(theme.overlay))
                                     .role(gpui::accesskit::Role::Button)
                                     .aria_label(i18n::lookup(hint, None))
                                     .tip(hint, Perch::Below)
@@ -633,7 +667,10 @@ impl RenderOnce for Card {
                                             .path(icons::path(glyph))
                                             .size(size)
                                             .flex_none()
-                                            .text_color(theme.overlay_foreground),
+                                            .text_color(match numbered {
+                                                true => tint.unwrap_or(theme.foreground),
+                                                false => theme.overlay_foreground,
+                                            }),
                                     )
                                     .on_click(move |event, window, cx| {
                                         play(event, window, cx);
@@ -796,7 +833,7 @@ impl RenderOnce for Card {
                 this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
-                    menu(&event.position, window, cx);
+                    menu(event, window, cx);
                 })
             })
             .child(match drag_start.clone() {
@@ -886,8 +923,8 @@ impl RenderOnce for Card {
                     .child(action)
             }))
             .when_some(touch_menu, |this, menu| {
-                this.child(secondary_overlay(move |position, window, cx| {
-                    menu(position, window, cx);
+                this.child(secondary_overlay(move |event, window, cx| {
+                    menu(event, window, cx);
                 }))
             });
 

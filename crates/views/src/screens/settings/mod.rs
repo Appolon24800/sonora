@@ -97,8 +97,13 @@ enum Slot {
     CommunityThemes,
     Icons,
     Corners,
+    /// How large the whole interface draws, as a stepper of percents.
+    Scale,
     /// The typeface and the text size, chosen in one row.
     Font,
+    /// The image laid behind the whole window: its file's name, and the buttons that pick
+    /// another and take it away.
+    BackgroundImage,
     Opacity,
     /// The blur of the window over the desktop and of the menus over the app, as chips.
     Blur,
@@ -311,6 +316,9 @@ pub struct SettingsView {
     /// The fields of a sign-in to a server of the user's own.
     credentials: Credentials,
     credentials_for: Option<&'static str>,
+    /// Whether the credentials dialog edits the stored sign-in of `credentials_for` rather than
+    /// making a new one.
+    editing_credentials: bool,
     secret: Entity<Input>,
     manual_secret: Option<(&'static str, &'static str)>,
     scrobbling: Entity<Scrobbling>,
@@ -361,6 +369,8 @@ pub struct SettingsView {
     installed: Option<Vec<SharedString>>,
     loading_fonts: bool,
     font_task: Option<Task<()>>,
+    /// The file dialog a background image is being picked in.
+    background_task: Option<Task<()>>,
     /// What the pages' previews keep between frames.
     previews: preview::Previews,
     /// Each page's groups as a view of its own, made the first time the page shows, so a preview
@@ -453,13 +463,10 @@ impl SettingsView {
         })
         .detach();
         let search = cx.new(|cx| {
-            let search = Input::new("settings-search", cx)
+            Input::new("settings-search", cx)
                 .icon("icons/search.svg")
-                .clearable();
-            match host::capabilities().layered_scrolling {
-                true => search.blurred(),
-                false => search,
-            }
+                .blurred()
+                .clearable()
         });
         let filter =
             input::shown(OPEN_FILTER, settings.read(cx).keybinds()).map(SharedString::from);
@@ -561,6 +568,7 @@ impl SettingsView {
             deleting_theme: None,
             credentials: Credentials::new(cx),
             credentials_for: None,
+            editing_credentials: false,
             secret: cx.new(|cx| Input::new("login-cookie-hint", cx)),
             manual_secret: None,
             sign_in_for: None,
@@ -587,6 +595,7 @@ impl SettingsView {
             installed: None,
             loading_fonts: false,
             font_task: None,
+            background_task: None,
             previews,
             parts: Vec::new(),
             recording: None,
@@ -700,12 +709,7 @@ impl SettingsView {
     /// closing stops what they keep running.
     pub(crate) fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
         match open {
-            true => {
-                self.previews.opened();
-                if ui::touch::touch_layout() {
-                    self.scrollbar.update(cx, |bar, _| bar.place(Pixels::ZERO));
-                }
-            }
+            true => self.previews.opened(),
             false => {
                 self.previews.closed();
                 self.stop_recording(cx);
@@ -894,7 +898,7 @@ impl SettingsView {
     fn groups(&self, page: SettingsPage, cx: &App) -> Vec<Group> {
         match page {
             SettingsPage::Providers => self.accounts_groups(),
-            SettingsPage::Appearance => self.appearance_groups(),
+            SettingsPage::Appearance => self.appearance_groups(cx),
             SettingsPage::PlayerBar => self.player_bar_groups(),
             SettingsPage::NowPlaying => self.now_playing_groups(cx),
             SettingsPage::Lyrics => self.lyrics_groups(cx),
@@ -1138,6 +1142,10 @@ impl SettingsView {
                 t!("settings-visualizer-absolute-detail"),
             ),
             Slot::Icons => (t!("settings-icons"), t!("settings-icons-detail")),
+            Slot::BackgroundImage => (
+                t!("settings-background-image"),
+                t!("settings-background-image-detail"),
+            ),
             Slot::Opacity => (t!("settings-opacity"), t!("settings-opacity-detail")),
             Slot::Blur => (
                 t!("settings-blur-title"),
@@ -1188,6 +1196,7 @@ impl SettingsView {
                 )
                 .into(),
             ),
+            Slot::Scale => (t!("settings-scale"), t!("settings-scale-detail")),
             Slot::Motion => (t!("settings-motion"), t!("settings-motion-detail")),
             Slot::Pace => (t!("settings-pace"), t!("settings-pace-detail")),
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -1432,6 +1441,7 @@ impl SettingsView {
             Slot::PlayerBarTimeLeft => self.player_bar_time_left_row(cx),
             Slot::VisualizerScreens => self.visualizer_screens_row(cx),
             Slot::VisualizerAbsolute => self.visualizer_absolute_row(cx),
+            Slot::BackgroundImage => self.background_image_row(cx),
             Slot::Opacity => self.opacity_row(cx),
             Slot::Blur => self.blur_row(cx),
             Slot::FullscreenControlsAutohide => self.fullscreen_controls_autohide_row(cx),
@@ -1440,6 +1450,7 @@ impl SettingsView {
             Slot::FullscreenLyricsSize => self.fullscreen_lyrics_size_row(cx),
             Slot::BlurLyrics => self.blur_lyrics_row(cx),
             Slot::ScrollPlainLyrics => self.scroll_plain_lyrics_row(cx),
+            Slot::Scale => self.scale_row(cx),
             Slot::Font => self.font_row(cx),
             Slot::Motion => self.motion_row(cx),
             Slot::Pace => self.pace_row(cx),

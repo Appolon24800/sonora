@@ -1,15 +1,16 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, ClickEvent, Entity, Pixels, Point, SharedString, Window, div};
+use gpui::{App, ClickEvent, Entity, MouseDownEvent, Pixels, SharedString, Window, div};
 use music::{GenreItem, Track};
 use state::Playback;
-use ui::{ActiveTheme as _, Card, Label, Replay, snapped};
+use ui::{ActiveTheme as _, Button, Card, Label, Replay, snapped};
 
 use crate::shared::cards::{self, Standing};
 use crate::shared::shelves::{PagedHead, PagingClick};
 use crate::shared::track_card::{ContextHandler, StartHandler, TrackCard};
 
+/// How many rows a column of the deck holds unless the screen asks for another depth.
 const ROWS: usize = 5;
 const MAX_COLUMNS: usize = 3;
 const MIN_COLUMN_WIDTH: Pixels = gpui::px(280.);
@@ -22,20 +23,29 @@ pub(crate) fn column_count(width: Pixels) -> usize {
 pub(crate) struct Shape {
     pub(crate) columns: usize,
     pub(crate) pages: usize,
+    /// How many rows each column holds.
+    rows: usize,
 }
 
 impl Shape {
     pub(crate) fn new(width: Pixels, count: usize) -> Self {
+        Self::deep(width, count, ROWS)
+    }
+
+    /// The shape of a deck whose columns hold `rows` rows each, as [`Picks::rows`] sets it.
+    pub(crate) fn deep(width: Pixels, count: usize, rows: usize) -> Self {
         let columns = column_count(width);
+        let rows = rows.max(1);
 
         Self {
             columns,
-            pages: count.div_ceil(columns * ROWS).max(1),
+            pages: count.div_ceil(columns * rows).max(1),
+            rows,
         }
     }
 
     fn slots(self) -> usize {
-        self.columns * ROWS
+        self.columns * self.rows
     }
 }
 
@@ -53,6 +63,7 @@ struct RowLook {
     rows: Rows,
     standing: Standing,
     detailed: bool,
+    credited: bool,
 }
 
 impl PartialEq for RowLook {
@@ -62,7 +73,10 @@ impl PartialEq for RowLook {
             (Rows::Mixed(own), Rows::Mixed(other)) => Rc::ptr_eq(own, other),
             _ => false,
         };
-        listed && self.standing == other.standing && self.detailed == other.detailed
+        listed
+            && self.standing == other.standing
+            && self.detailed == other.detailed
+            && self.credited == other.credited
     }
 }
 
@@ -97,6 +111,7 @@ impl RowLook {
         match &self.rows {
             Rows::Tracks(tracks) => TrackCard::new(id, place, tracks.clone(), playback.clone())
                 .detailed(self.detailed)
+                .credited(self.credited)
                 .context(context)
                 .start(start)
                 .render(cx),
@@ -104,7 +119,7 @@ impl RowLook {
                 .aria_position_in_set(place + 1)
                 .aria_size_of_set(items.len())
                 .when_some(context, |card, handler| {
-                    card.menu(move |position, window, cx| handler(place, position, window, cx))
+                    card.menu(move |event, window, cx| handler(place, event, window, cx))
                 }),
         }
     }
@@ -116,12 +131,15 @@ impl RowLook {
 pub(crate) struct Picks {
     id: &'static str,
     title: &'static str,
+    action: Option<Button>,
     vacancy: &'static str,
     rows: Rows,
     playback: Entity<Playback>,
     width: Pixels,
     page: usize,
+    depth: usize,
     detailed: bool,
+    credited: bool,
     loading: bool,
     leading: Option<ui::Button>,
     on_previous: Option<PagingClick>,
@@ -141,12 +159,15 @@ impl Picks {
         Self {
             id,
             title: "",
+            action: None,
             vacancy: "",
             rows: Rows::Tracks(tracks),
             playback,
             width,
             page,
+            depth: ROWS,
             detailed: false,
+            credited: false,
             loading: false,
             leading: None,
             on_previous: None,
@@ -168,12 +189,15 @@ impl Picks {
         Self {
             id,
             title: "",
+            action: None,
             vacancy: "",
             rows: Rows::Mixed(items),
             playback,
             width,
             page,
+            depth: ROWS,
             detailed: false,
+            credited: false,
             loading: false,
             leading: None,
             on_previous: None,
@@ -181,6 +205,11 @@ impl Picks {
             on_context_menu: None,
             on_start: None,
         }
+    }
+
+    pub(crate) fn action(mut self, action: Option<Button>) -> Self {
+        self.action = action;
+        self
     }
 
     pub(crate) fn title(mut self, key: &'static str) -> Self {
@@ -193,8 +222,21 @@ impl Picks {
         self
     }
 
+    /// Holds `rows` rows in each column rather than five, for a deck that should stand lower.
+    /// Whoever pages it counts the pages with [`Shape::deep`].
+    pub(crate) fn rows(mut self, rows: usize) -> Self {
+        self.depth = rows.max(1);
+        self
+    }
+
     pub(crate) fn detailed(mut self) -> Self {
         self.detailed = true;
+        self
+    }
+
+    /// Names the artists on every detailed row, for a deck of songs by different artists.
+    pub(crate) fn credited(mut self) -> Self {
+        self.credited = true;
         self
     }
 
@@ -226,7 +268,7 @@ impl Picks {
 
     pub(crate) fn on_context_menu(
         mut self,
-        handler: impl Fn(usize, &Point<Pixels>, &mut Window, &mut App) + 'static,
+        handler: impl Fn(usize, &MouseDownEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_context_menu = Some(Rc::new(handler));
         self
@@ -241,7 +283,8 @@ impl Picks {
 impl RenderOnce for Picks {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = *cx.theme();
-        let shape = Shape::new(self.width, self.rows.len());
+        let shape = Shape::deep(self.width, self.rows.len(), self.depth);
+        let depth = shape.rows;
         let page = self.page.min(shape.pages.saturating_sub(1));
         let touch = ui::touch::touch_layout();
         let start = if touch { 0 } else { page * shape.slots() };
@@ -255,14 +298,16 @@ impl RenderOnce for Picks {
         let on_context_menu = self.on_context_menu;
         let on_start = self.on_start;
 
-        let heading = PagedHead::new(id, i18n::lookup(self.title, None)).when(!touch, |head| {
-            head.arrows(
-                (empty || page == 0, on_previous),
-                (empty || page + 1 >= shape.pages, on_next),
-            )
-        });
+        let heading = PagedHead::new(id, i18n::lookup(self.title, None))
+            .action(self.action)
+            .when(!touch, |head| {
+                head.arrows(
+                    (empty || page == 0, on_previous),
+                    (empty || page + 1 >= shape.pages, on_next),
+                )
+            });
         let columns = match touch && !empty {
-            true => rows.len().div_ceil(ROWS).max(shape.columns),
+            true => rows.len().div_ceil(depth).max(shape.columns),
             false => shape.columns,
         };
         let scroll = (columns > shape.columns)
@@ -304,7 +349,7 @@ impl RenderOnce for Picks {
                             |this| {
                                 this.children((0..shape.columns).map(|column| {
                                     column_shell(column, theme.border).children(
-                                        (0..ROWS).map(|slot| skeleton(id, column * ROWS + slot)),
+                                        (0..depth).map(|slot| skeleton(id, column * depth + slot)),
                                     )
                                 }))
                             },
@@ -315,8 +360,8 @@ impl RenderOnce for Picks {
                                         .when(scroll.is_some(), |column| {
                                             column.flex_none().w(width - theme.metrics.inset)
                                         })
-                                        .children((0..ROWS).map(|slot| {
-                                            let place = start + column * ROWS + slot;
+                                        .children((0..depth).map(|slot| {
+                                            let place = start + column * depth + slot;
 
                                             if place >= rows.len() {
                                                 return div().flex_none().h(row).into_any_element();
@@ -325,6 +370,7 @@ impl RenderOnce for Picks {
                                                 standing: rows.standing(place, &self.playback, cx),
                                                 rows: rows.clone(),
                                                 detailed: self.detailed,
+                                                credited: self.credited,
                                             };
                                             let playback = self.playback.clone();
                                             let context = on_context_menu.clone();
@@ -414,5 +460,12 @@ mod tests {
                 assert!((shape.pages - 1) * shape.slots() < count.max(1));
             }
         }
+    }
+
+    #[test]
+    fn a_lower_deck_pages_more_often() {
+        assert_eq!(Shape::deep(px(560.), 30, 3).pages, 5);
+        assert_eq!(Shape::deep(px(840.), 30, 3).slots(), 9);
+        assert_eq!(Shape::deep(px(840.), 0, 3).pages, 1);
     }
 }

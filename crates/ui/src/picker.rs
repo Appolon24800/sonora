@@ -38,6 +38,8 @@ pub struct Picker {
     /// Draws a labelled trigger without its outline, like the icon buttons around it.
     ghost: bool,
     width: Pixels,
+    /// Lets the menu grow past `width` to fit its widest row, so `width` is only its floor.
+    fit: bool,
     left: bool,
     sticky: bool,
     disabled: bool,
@@ -72,6 +74,7 @@ impl Picker {
             min_hit_size: None,
             ghost: false,
             width: Self::REGULAR,
+            fit: false,
             left: false,
             sticky: false,
             disabled: false,
@@ -169,6 +172,12 @@ impl Picker {
         self
     }
 
+    /// Sizes the menu to its widest row, never narrower than the picker's width.
+    pub fn fit(mut self) -> Self {
+        self.fit = true;
+        self
+    }
+
     pub fn left(mut self) -> Self {
         self.left = true;
         self
@@ -246,6 +255,7 @@ impl RenderOnce for Picker {
             min_hit_size,
             ghost,
             width,
+            fit,
             left,
             sticky,
             disabled,
@@ -304,7 +314,10 @@ impl RenderOnce for Picker {
                     Scrollbar::inset().watching(view)
                 });
             Menu::new(SharedString::from(id))
-                .w(width)
+                .map(|menu| match fit {
+                    true => menu.min_w(width),
+                    false => menu.w(width),
+                })
                 .scrollbar(scrollbar)
                 .when_some(scroll_after, |menu, height| menu.max_h(height))
         };

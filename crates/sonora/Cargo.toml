@@ -21,6 +21,7 @@ env_logger.workspace = true
 futures.workspace = true
 log.workspace = true
 gpui.workspace = true
+host.workspace = true
 i18n.workspace = true
 icons.workspace = true
 music = { workspace = true, features = ["widevine"] }

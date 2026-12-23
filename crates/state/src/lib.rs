@@ -2,7 +2,6 @@ mod ahead;
 mod ai_filter;
 mod artist;
 mod autostart;
-mod cached;
 mod catalog;
 mod challenge;
 mod comments;
@@ -57,7 +56,6 @@ mod sponsorblock;
 mod tags;
 mod tally;
 mod toast;
-mod unix_time;
 mod updates;
 mod usage;
 mod vault;
@@ -126,7 +124,8 @@ pub use settings::{
     AppSettings, ConnectName, DiscordBadge, DiscordName, FilterValue, FullscreenControlsAutohide,
     LYRICS_SOURCES, PageWidth, PlayerBarIsland, PlayerBarLayout, Reloaded, RomanizationScripts,
     SYSTEM_FONT, SideTab, ThemeFamily, ThemeOffer, ThemeVariant, VisualizerScreens,
-    equalizer_profile_label, remember_window, window_placement,
+    equalizer_profile_label, mini_player_placement, remember_mini_player, remember_window,
+    window_placement,
 };
 pub use signal::{Change, Equalizing, FLOAT_BITS, Following, Signal, SignalPath};
 pub use soloist::{Soloist, SoloistProblem, SoloistState, SoloistStep, SoloistSwitched};

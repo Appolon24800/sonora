@@ -184,6 +184,10 @@ pub struct FullscreenView {
     /// The height the controls take with nothing clamping them, measured a frame ago. The dock
     /// shrinks from it while it fades, so the column moves in step with the cover.
     dock_natural: Rc<Cell<Pixels>>,
+    /// How wide the corner's leave button stands with whatever shares its row, measured as it
+    /// last drew. The room the corner keeps for it opens and closes from there as it wakes and
+    /// sleeps, so the pill glides into the corner after it instead of jumping there.
+    leave_width: Rc<Cell<Pixels>>,
     /// The volume slider beside the mute button below `Room::Wide`, where the controls lie the
     /// way the player bar's do, and where the pointer hovers it.
     volume_bar: ScrubberState,
@@ -335,6 +339,7 @@ impl FullscreenView {
             cover_bounds: Rc::default(),
             landing: false,
             dock_natural: Rc::new(Cell::new(Pixels::ZERO)),
+            leave_width: Rc::default(),
             volume_bar: ScrubberState::new("fullscreen-volume"),
             sessions: cx.new(SessionsButton::new),
             over_volume: None,
@@ -516,7 +521,6 @@ impl FullscreenView {
             || self.scrollbar_held(cx);
         (self.inside && parked)
             || self.volume.held
-            || self.volume.menu_open()
             || self.pending.is_some()
             || self.context_menu.is_some()
             || cx.has_active_drag()
@@ -928,12 +932,12 @@ impl FullscreenView {
                             .child(ui::ClippedText::new("text", title))
                             .relative()
                             .child(secondary_overlay(cx.listener(
-                                move |this, position: &Point<Pixels>, window, cx| {
+                                move |this, event: &MouseDownEvent, window, cx| {
                                     let Some(track) = this.playback.read(cx).shown_track(cx) else {
                                         return;
                                     };
                                     window.prevent_default();
-                                    this.open_context_menu(track, *position, cx);
+                                    this.open_context_menu(track, event.position, cx);
                                     cx.stop_propagation();
                                 },
                             ))),
@@ -1096,11 +1100,8 @@ impl FullscreenView {
                 hide,
             )
             .into_any_element(),
-            Volume::Rising => dozing(
-                rising_volume(&self.volume, &self.playback, false, touch, cx),
-                hide,
-            )
-            .into_any_element(),
+            Volume::Rising => dozing(rising_volume(&self.volume, &self.playback, false, cx), hide)
+                .into_any_element(),
         });
         let parts = BarParts {
             now_playing: div()
@@ -1127,7 +1128,7 @@ impl FullscreenView {
             corner: div()
                 .flex_none()
                 .when_some(drowse(idle), |this, blur| this.blur(blur))
-                .child(self.leave(idle, false, true, touch, cx))
+                .child(self.leave(idle, false, true, window, cx))
                 .into_any_element(),
         };
         let base = div()
@@ -1447,7 +1448,7 @@ impl FullscreenView {
     }
 
     fn sound(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        rising_volume(&self.volume, &self.playback, ambient::shown(cx), false, cx)
+        rising_volume(&self.volume, &self.playback, ambient::shown(cx), cx)
     }
 
     /// Covers the whole view while the controls sleep and the cursor is hidden, so nothing under
@@ -1488,26 +1489,25 @@ impl FullscreenView {
         )
     }
 
-    /// The fullscreen leave button follows the idle spring and hands off to the player bar.
-    /// `frosted` blurs its hover fill, and `holds` keeps its room while it sleeps.
+    /// The fullscreen leave button, among the items of the bar's end slot that stand beside
+    /// it, follows the idle spring and hands off to the player bar. `frosted` blurs its hover
+    /// fill, and `holds` keeps its room while it sleeps.
     fn leave(
         &self,
         idle: f32,
         frosted: bool,
         holds: bool,
-        touch: bool,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let leave = Button::new("leave-fullscreen")
             .ghost()
             .when(frosted, Button::frosted)
             .small()
-            .when(touch, |button| {
-                button.min_hit_size(cx.theme().metrics.touch_target)
-            })
             .icon("icons/minimize.svg")
             .tooltip_above("player-fullscreen-leave")
             .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleFullscreen), cx));
+        let leave = PlayerBar::corner_like(leave.into_any_element(), window, cx);
         let leave = ShellSwap::global(cx).handoff(leave, Phase::Opening);
         div()
             .id("leave-fullscreen-hover")
@@ -1552,7 +1552,6 @@ impl FullscreenView {
             .h(snapped(theme.metrics.player_bar, window))
             .flex()
             .items_center()
-            .gap(px(CORNER_GAP))
             .when(hide < 1., |this| {
                 this.child(
                     div()
@@ -1562,7 +1561,47 @@ impl FullscreenView {
                         .child(self.pill(false, cx)),
                 )
             })
-            .child(self.leave(idle, ambient::shown(cx), false, false, cx))
+            .child(self.corner_leave(idle, window, cx))
+    }
+
+    /// The corner's leave button inside the room the corner keeps for it, which opens as the
+    /// button wakes and closes as it sleeps, so the pill beside it glides into the corner and
+    /// back out of it rather than jumping. The button hangs off the right edge of that room,
+    /// which never moves, and keeps its own size whatever the room does: its row is measured as
+    /// it draws and the room follows it a frame later. Until it has been measured once the room
+    /// is simply what the row asks for.
+    fn corner_leave(&self, idle: f32, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let measured = self.leave_width.get();
+        let known = measured > Pixels::ZERO;
+        let width = self.leave_width.clone();
+        let me = cx.entity_id();
+
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_end()
+            .relative()
+            .h_full()
+            .ml(px(CORNER_GAP) * (1. - idle))
+            .when(known, |this| this.w(measured * (1. - idle)))
+            .when(idle < 1., |this| {
+                this.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .when(known, |this| this.absolute().top_0().bottom_0().right_0())
+                        .child(
+                            canvas(
+                                move |at, window, _| keep(&width, at.size.width, me, window),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                        .child(self.leave(idle, ambient::shown(cx), false, window, cx)),
+                )
+            })
     }
 
     /// The pill below `Room::Wide`, floating centred over whatever lies above the bar along the
@@ -1641,7 +1680,6 @@ impl Shell for FullscreenView {
             sheet: false,
             content: None,
             transparent: ambient::shown(cx),
-            dev_badge: !ui::touch::touch_layout(),
         }
     }
 
@@ -2046,6 +2084,23 @@ impl Render for FullscreenView {
                 .top_0()
                 .left_0()
             })
+            // A panel the pill closed fades out where it stood while the cover takes the middle.
+            // It goes under the visualizer and its band, which blur and cover it as they did
+            // while it was open.
+            .when_some(leaving.filter(|_| self.panel.is_none()), |this, left| {
+                let at = self.panel_bounds.get();
+                let origin = at.origin - self.root_origin.get();
+                this.child(
+                    div()
+                        .absolute()
+                        .left(origin.x)
+                        .top(origin.y)
+                        .w(at.size.width)
+                        .h(at.size.height)
+                        .opacity(left)
+                        .child(self.aside.clone()),
+                )
+            })
             .children(behind)
             .when(
                 ui::touch::touch_layout() && staged && self.on_show,
@@ -2165,21 +2220,6 @@ impl Render for FullscreenView {
                         .children(between)
                         .children(column),
                 }
-            })
-            // A panel the pill closed fades out where it stood while the cover takes the middle.
-            .when_some(leaving.filter(|_| self.panel.is_none()), |this, left| {
-                let at = self.panel_bounds.get();
-                let origin = at.origin - self.root_origin.get();
-                this.child(
-                    div()
-                        .absolute()
-                        .left(origin.x)
-                        .top(origin.y)
-                        .w(at.size.width)
-                        .h(at.size.height)
-                        .opacity(left)
-                        .child(self.aside.clone()),
-                )
             })
             // The panel's floating button stands over it here, above the visualizer and the band
             // over it, which would otherwise cover and blur it.

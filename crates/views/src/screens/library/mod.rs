@@ -757,7 +757,7 @@ impl LibraryView {
         cx.notify();
     }
 
-    fn header(&self, cx: &Context<Self>) -> AnyElement {
+    fn header(&self, cx: &Context<Self>) -> PageHero {
         let state = self.tracks().read(cx);
         let delegate = state.delegate();
         let kept = delegate.kept();
@@ -817,35 +817,28 @@ impl LibraryView {
             .when(Stage::shown(cx), PageHero::shadowed)
             .eyebrow(eyebrow)
             .meta(strip)
-            .actions(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(HeroPlayButton::listed(
-                        "play-library",
-                        self.tracks(),
-                        self.playback.clone(),
-                    ))
-                    .child(HeroPlayButton::shuffle_listed(
-                        "shuffle-library",
-                        self.tracks(),
-                        self.playback.clone(),
-                    )),
-            )
+            .action(HeroPlayButton::listed(
+                "play-library",
+                self.tracks(),
+                self.playback.clone(),
+            ))
+            .action(HeroPlayButton::shuffle_listed(
+                "shuffle-library",
+                self.tracks(),
+                self.playback.clone(),
+            ))
             .when(liked, |hero| {
                 let view = cx.entity().downgrade();
                 hero.pin(Some(Pin::liked()))
-                    .drag_start(move |position, window, cx| {
+                    .drag_start(move |event, window, cx| {
                         window.prevent_default();
                         view.update(cx, |this, cx| {
-                            this.context_menu = Some((LibraryMenu::Liked, *position));
+                            this.context_menu = Some((LibraryMenu::Liked, event.position));
                             cx.notify();
                         })
                         .ok();
                     })
             })
-            .into_any_element()
     }
 
     fn play(&mut self, display: usize, cx: &mut Context<Self>) {
@@ -1286,14 +1279,16 @@ impl LibraryView {
                 .when(track.explicit, Card::explicit)
                 .map(|card| cards::marked_local(card, local))
                 .bare_meta(artists)
-                .menu(move |position, _, cx| {
+                .menu(move |event, _, cx| {
                     let Some(view) = view.upgrade() else {
                         return;
                     };
                     view.update(cx, |this, cx| {
                         this.tracks().read(cx).delegate().source().menu().reset(cx);
-                        this.context_menu =
-                            Some((LibraryMenu::Track(Box::new(context.clone())), *position));
+                        this.context_menu = Some((
+                            LibraryMenu::Track(Box::new(context.clone())),
+                            event.position,
+                        ));
                         cx.notify();
                     });
                 })
@@ -1451,9 +1446,9 @@ impl Render for LibraryView {
                     .when(header || Page::framed(window, cx), |page| page.pt(inset))
                     .pb(inset)
                     .when(header, |page| {
-                        let mut stage = Stage::new(self.header(cx), &self.scrollbar).accent();
+                        let mut stage = Stage::backdrop(&self.scrollbar).accent();
                         backdrop = stage.take_backdrop(window, cx);
-                        page.child(stage)
+                        page.sticky_header(stage, self.header(cx), window, cx)
                     });
                 match section {
                     Section::Songs => page.table(&self.songs),
@@ -1489,7 +1484,7 @@ impl Render for LibraryView {
                     cx.notify();
                 });
             })
-            .child(secondary_overlay(move |position, window, cx| {
+            .child(secondary_overlay(move |event, window, cx| {
                 if section != Section::Playlists {
                     return;
                 }
@@ -1498,7 +1493,7 @@ impl Render for LibraryView {
                     return;
                 };
                 view.update(cx, |this, cx| {
-                    this.context_menu = Some((LibraryMenu::Background, *position));
+                    this.context_menu = Some((LibraryMenu::Background, event.position));
                     cx.notify();
                 });
             }))
