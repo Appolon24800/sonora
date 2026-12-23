@@ -12,9 +12,9 @@ use music::features::{
     SkipSegments,
 };
 use music::{
-    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, Feed,
-    Genre, GenreDetail, HomeFeed, MediaKind, MusicApi, Pages, Playlist, PlaylistDetail, RadioSeed,
-    SUGGESTIONS, SavedArtist, SkipSegment, Track, UserProfile, escape,
+    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Comment, CoverSize,
+    Feed, Genre, GenreDetail, HomeFeed, MediaKind, MusicApi, Pages, Playlist, PlaylistDetail,
+    RadioSeed, SUGGESTIONS, SavedArtist, SkipSegment, Track, UserProfile, escape,
 };
 use tokio::task::JoinSet;
 use ytmusic::YtMusic;
@@ -153,6 +153,15 @@ impl YouTubeClient {
 impl MusicApi for YouTubeClient {
     fn connect(&self) -> Option<Arc<Connect>> {
         self.remote.clone()
+    }
+
+    /// A song's thumbnail is its album's cover, so the large one needs no read of the album page.
+    /// YouTube names nothing larger.
+    fn cover_at(&self, cover: &str, size: CoverSize) -> Option<String> {
+        match size {
+            CoverSize::Large => wire::large_at(cover),
+            CoverSize::Full => None,
+        }
     }
 
     fn share_url(&self, kind: MediaKind, id: &str) -> Option<String> {
