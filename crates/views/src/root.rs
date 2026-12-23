@@ -1239,6 +1239,7 @@ impl Root {
         self.follow_settings(&destination, cx);
         if let Destination::Fullscreen = destination {
             Chrome::status_page(false, false, Pixels::ZERO, cx);
+            host::hide_gesture_bar(true);
             self.view = RootView::Fullscreen;
             self.announce_fullscreen(true, cx);
             self.pending = Some(Focus::Fullscreen);
@@ -1372,6 +1373,7 @@ impl Root {
             false => Pixels::ZERO,
         };
         Chrome::status_page(toolbar.is_none(), home, offset, cx);
+        host::hide_gesture_bar(false);
         self.toolbar = toolbar;
 
         self.shells.workspace.update(cx, |workspace, cx| {

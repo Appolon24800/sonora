@@ -233,9 +233,8 @@ class SonoraActivity : Activity() {
     private fun enterEdgeToEdge() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             isAppearanceLightNavigationBars = false
-            show(WindowInsetsCompat.Type.navigationBars())
+            ActivityBridge.applyGestureBar(this)
             ActivityBridge.applyStatusBar(this)
         }
         window.statusBarColor = Color.TRANSPARENT
@@ -351,6 +350,49 @@ internal object ActivityBridge {
             applyStatusBar(WindowCompat.getInsetsController(window, window.decorView))
             if (changed) window.decorView.requestApplyInsets()
         }
+    }
+
+    /** Whether the player is on show, which hides the gesture bar. */
+    private var hideGestures = false
+    private val rehide = Runnable { applyBars() }
+
+    private fun applyBars() {
+        val window = current?.get()?.window ?: return
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        applyGestureBar(controller)
+        applyStatusBar(controller)
+    }
+
+    /**
+     * Hides or shows the gesture bar. The default behavior leaves home and back to a single swipe
+     * while it is hidden, where transient bars would take the first one to show themselves.
+     */
+    fun applyGestureBar(controller: WindowInsetsControllerCompat) {
+        val bars = WindowInsetsCompat.Type.navigationBars()
+        if (hideGestures && InsetsHost.gestures) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            controller.hide(bars)
+        } else {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.show(bars)
+        }
+    }
+
+    @JvmStatic
+    fun hideGestureBar(hidden: Boolean) {
+        mainThread.post {
+            if (hideGestures == hidden) return@post
+            hideGestures = hidden
+            mainThread.removeCallbacks(rehide)
+            applyBars()
+        }
+    }
+
+    /** Puts bars a swipe brought up over the player away again after a moment. */
+    fun barsChanged(visible: Boolean) {
+        mainThread.removeCallbacks(rehide)
+        if (hideGestures && InsetsHost.gestures && visible) mainThread.postDelayed(rehide, 3000)
     }
 
     /** Says whether back has something to do in the app, or belongs to Android. */

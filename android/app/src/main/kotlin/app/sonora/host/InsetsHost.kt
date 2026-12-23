@@ -14,6 +14,10 @@ import androidx.core.view.WindowInsetsCompat
 internal object InsetsHost {
     // Keep the content still during the system bar animation.
     var reserveStatus = false
+
+    /** Whether the system is driven by gestures, so its bar holds no buttons. */
+    var gestures = false
+        private set
     private val safeTypes =
         WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
 
@@ -27,6 +31,12 @@ internal object InsetsHost {
         var animations = 0
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
             // A running animation reports its own frames. These are already its final values.
+            gestures = insets.getInsetsIgnoringVisibility(
+                WindowInsetsCompat.Type.tappableElement(),
+            ).run { left == 0 && right == 0 && bottom == 0 }
+            ActivityBridge.barsChanged(
+                insets.isVisible(WindowInsetsCompat.Type.navigationBars()),
+            )
             if (animations == 0) report(insets, outline)
             WindowInsetsCompat.CONSUMED
         }
@@ -63,7 +73,13 @@ internal object InsetsHost {
         val status = WindowInsetsCompat.Type.statusBars()
         val top = if (reserveStatus) {
             maxOf(safe.top, insets.getInsetsIgnoringVisibility(status).top)
-        } else safe.top
+        } else {
+            // A page without the icons does not move when a swipe brings them up over it.
+            insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
+        }
+        // The gesture bar keeps its room while the player hides it, so nothing moves.
+        val bar = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())
+        val bottom = if (gestures) maxOf(safe.bottom, bar.bottom) else safe.bottom
         val ime: Insets = insets.getInsets(WindowInsetsCompat.Type.ime())
         // Toolbars stand on either side of the camera. Report it under the status bar too, or a
         // page's toolbar moves once the bar has gone.
@@ -85,7 +101,7 @@ internal object InsetsHost {
             safe.left,
             top,
             safe.right,
-            safe.bottom,
+            bottom,
             ime.left,
             ime.top,
             ime.right,

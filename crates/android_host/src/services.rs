@@ -21,6 +21,7 @@ pub(crate) fn install() {
         form_factor: Some(form_factor()),
         opener: Some(Box::new(open)),
         status_bar: Some(crate::lifecycle::status_bar),
+        gesture_bar: Some(crate::lifecycle::hide_gesture_bar),
         back: Some(crate::back::hold),
         credentials: Some(crate::keystore::credentials()),
         media: Some(crate::media::host()),

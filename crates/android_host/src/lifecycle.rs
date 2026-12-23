@@ -83,6 +83,25 @@ pub(crate) fn status_bar(mode: ::host::StatusBar) {
     }
 }
 
+/// Hides or shows the gesture bar, on the Activity on screen.
+pub(crate) fn hide_gesture_bar(hidden: bool) {
+    let Some(bridge) = BRIDGE.get() else {
+        return;
+    };
+    let result = bridge.vm.attach_current_thread(|env| -> Result<(), Error> {
+        env.call_static_method(
+            &bridge.class,
+            jni_str!("hideGestureBar"),
+            jni_sig!("(Z)V"),
+            &[jni::JValue::Bool(hidden)],
+        )?;
+        Ok(())
+    });
+    if let Err(error) = result {
+        log::error!("lifecycle: cannot update the gesture bar: {error}");
+    }
+}
+
 /// Moves the app to the background, as the Home button does, without ending the Activity.
 pub fn leave() {
     let Some(bridge) = BRIDGE.get() else {

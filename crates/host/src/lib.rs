@@ -228,6 +228,13 @@ pub fn status_bar(mode: StatusBar) {
     }
 }
 
+/// Hides the system's gesture bar, or shows it again. Its room and its gestures stay.
+pub fn hide_gesture_bar(hidden: bool) {
+    if let Some(hide) = SERVICES.get().and_then(|services| services.gesture_bar) {
+        hide(hidden);
+    }
+}
+
 /// Tells the system whether its back action has something to do in the app. Where it has not, the
 /// system goes back to what was open before the app, and shows it under the gesture.
 pub fn hold_back(held: bool) {
@@ -242,6 +249,8 @@ pub struct Services {
     pub capabilities: Option<Capabilities>,
     pub form_factor: Option<FormFactor>,
     pub status_bar: Option<fn(StatusBar)>,
+    /// Hears whether the gesture bar is hidden.
+    pub gesture_bar: Option<fn(bool)>,
     /// Hears whether the system's back action has something to do in the app.
     pub back: Option<fn(bool)>,
     pub opener: Option<Opener>,

@@ -26,6 +26,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- The gesture bar hides while the Android full-screen player is open.
 - A phone held sideways shows the computer layout, its player and its menus.
 - Home opens with the albums you played lately and new releases.
 - The Sonora logo moves while the app opens, in place of a black screen.
