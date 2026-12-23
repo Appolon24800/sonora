@@ -47,6 +47,11 @@ static GLOW_LINE: Effect = Effect::new(
     include_str!("../shaders/wave_glow.wgsl"),
 );
 
+/// Registers the glow's shader ahead of its first paint. See [`crate::register_effects`].
+pub(crate) fn register() {
+    GLOW_LINE.register();
+}
+
 /// How the spectrum is drawn behind the fullscreen artwork.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VisualizerStyle {

@@ -147,6 +147,7 @@ pub use notice::Notice;
 pub fn register_effects() {
     lattice::register();
     waves::register();
+    visualizer::register();
 }
 pub use option_card::OptionCard;
 pub use otp::{OtpInput, OtpSlots};

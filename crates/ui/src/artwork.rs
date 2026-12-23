@@ -215,6 +215,8 @@ impl Asset for ArtworkAssetLoader {
                     format,
                     source.edge,
                 )?));
+                // The renderer copies it here rather than in the frame that first shows it.
+                gpui::preload_image(&image);
                 let palette = of_image(&image);
                 Ok(Decoded { image, palette })
             })

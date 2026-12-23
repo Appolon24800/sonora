@@ -277,7 +277,10 @@ fn start(
             .update(cx, |settings, cx| settings.set_system_theme(reported, cx));
     }
     ui::Theme::init(look, &overrides, cx);
-    ui::register_effects();
+    // Checking the shaders takes a phone up to 30 ms, and the first frame paints none of them.
+    cx.background_executor()
+        .spawn(async { ui::register_effects() })
+        .detach();
     ui::set_artwork_variants(thumbnail_at, cx);
 
     let lingers = tray::install(show_window, toggle_window, cx);
