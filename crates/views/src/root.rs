@@ -1686,12 +1686,14 @@ impl Render for Root {
         // the shells renders it whole, since a cached view would replay the opacity and zoom it
         // was cached under.
         let settled = zooming == 0. && hidden == 0. && left.is_none();
+        let lifting = self.lift_page(window, cx);
         let shell = match self.view {
             RootView::Workspace if settled => self
                 .shells
                 .workspace
                 .clone()
                 .cached(StyleRefinement::default().flex_1().min_h_0().w_full())
+                .stale(lifting)
                 .into_any_element(),
             RootView::Workspace => self.shells.workspace.clone().into_any_element(),
             RootView::Fullscreen if settled => self
@@ -1706,7 +1708,7 @@ impl Render for Root {
             (RootView::Fullscreen, Some(pose)) => {
                 self.over_workspace(shell, ambient, pose, radius, window, cx)
             }
-            _ => self.marked(shell),
+            _ => shell,
         };
         let footing = match self.view {
             RootView::Workspace => self.shells.workspace.read(cx).footing(window, cx),
@@ -1766,8 +1768,7 @@ impl Render for Root {
                         .when_some(radius, |this, radius| this.rounded(radius)),
                 })
         });
-        let over = self.peeled_page(window, cx);
-        if over.is_some() || peeled.is_some() {
+        if peeled.is_some() {
             back::ease_blurs(window, cx);
         }
         let shell = div()
@@ -1847,7 +1848,6 @@ impl Render for Root {
                         ),
                 )
             })
-            .children(over)
             // Deferred above the dialogs, which are deferred too, so a toast raised while one is
             // open shows over it and its backdrop.
             .child(
