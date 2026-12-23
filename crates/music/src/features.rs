@@ -20,7 +20,7 @@ use crate::{
     Arrival, ArtistCatalogue, Comment, Filed, GenreDetail, ImportedPlaylist, Isrc, ItemId,
     MediaKind, MusicApi, Offer, OutlineEntry, Pages, PinOutcome, PinTarget, PinTargetKind,
     RadioSeed, RadioStation, RuleVocabulary, SkipSegment, SmartPlaylist, SmartPlaylistUpdate,
-    SmartRules, StationDraft, Track, TrackId, TrackTags,
+    SmartRules, Station, StationDraft, Track, TrackId, TrackTags,
 };
 
 /// A type that can sit in [`Features`]. Only the feature traits and facts of this module
@@ -93,6 +93,25 @@ pub trait CollectionRadio: Send + Sync {
         &self,
         seed: RadioSeed,
         id: &str,
+        from: Option<&str>,
+    ) -> Result<(Vec<Track>, Option<String>)>;
+}
+
+/// The provider plays stations of its own, which never end, as Apple Music does. A station goes
+/// on stretch by stretch for as long as it is listened to.
+#[async_trait]
+pub trait Stations: Send + Sync {
+    /// The station `station_id` names, as a link to it is opened.
+    async fn station(&self, station_id: &str) -> Result<Station>;
+
+    /// The link that shares `station_id`, or `None` for a station nobody else can open.
+    fn share_url(&self, station_id: &str) -> Option<String>;
+
+    /// The next stretch of `station_id`, from its start or from `from`, a continuation an
+    /// earlier call answered with. A station with no continuation has nothing more to play.
+    async fn stretch(
+        &self,
+        station_id: &str,
         from: Option<&str>,
     ) -> Result<(Vec<Track>, Option<String>)>;
 }
@@ -385,6 +404,24 @@ pub trait Reposts: Send + Sync {
     async fn set_reposted(&self, track_id: &str, reposted: bool) -> Result<()>;
 }
 
+/// The provider draws how loud a track is along its length, as SoundCloud does under its
+/// player.
+#[async_trait]
+pub trait Waveforms: Send + Sync {
+    /// How loud the track is at evenly spaced moments from its start to its end, each from 0
+    /// to 1. `None` for a track the provider drew no waveform for.
+    async fn waveform(&self, track_id: &str) -> Result<Option<Vec<f32>>>;
+}
+
+/// A song's own page learns more about it than [`MusicApi::track`] does, as YouTube Music
+/// names each artist and the album only in the song's watch panel.
+#[async_trait]
+pub trait SongPages: Send + Sync {
+    /// The track `track_id` as its page shows it. It costs more than [`MusicApi::track`], so
+    /// only the song page asks.
+    async fn song_track(&self, track_id: &str) -> Result<Track>;
+}
+
 /// Tracks carry a play count worth a column of its own.
 pub struct Playcounts;
 
@@ -482,6 +519,7 @@ pub struct TrackOpensDetails;
 impl Feature for dyn Radio {}
 impl Feature for dyn CollectionRadio {}
 impl Feature for dyn NewReleases {}
+impl Feature for dyn Stations {}
 impl Feature for dyn EditorsPicks {}
 impl Feature for dyn ShelfPages {}
 impl Feature for dyn Pins {}
@@ -504,6 +542,8 @@ impl Feature for dyn Comments {}
 impl Feature for dyn CommentLikes {}
 impl Feature for dyn CommentWriting {}
 impl Feature for dyn Reposts {}
+impl Feature for dyn Waveforms {}
+impl Feature for dyn SongPages {}
 impl Feature for Playcounts {}
 impl Feature for Transcodes {}
 impl Feature for Keeps {}

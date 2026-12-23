@@ -3,8 +3,8 @@ use std::rc::Rc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, AvailableSpace, Bounds, Div, Element, ElementId, GlobalElementId, Hsla,
-    InspectorElementId, LayoutId, MouseButton, Pixels, Point, SharedString, Size, Stateful, Style,
-    StyleRefinement, Window, div, px,
+    InspectorElementId, LayoutId, MouseButton, MouseDownEvent, Pixels, SharedString, Size,
+    Stateful, Style, StyleRefinement, Window, div, px,
 };
 
 use crate::pin::{Pin, Pinnable};
@@ -38,7 +38,7 @@ impl InlineLink {
 
 type ClickHandler = Rc<dyn Fn(SharedString, &mut App) + 'static>;
 type RestHandler = Rc<dyn Fn(SharedString, bool, &mut App) + 'static>;
-type SecondaryHandler = Rc<dyn Fn(&InlineLink, &Point<Pixels>, &mut Window, &mut App) + 'static>;
+type SecondaryHandler = Rc<dyn Fn(&InlineLink, &MouseDownEvent, &mut Window, &mut App) + 'static>;
 type PinFor = Rc<dyn Fn(&InlineLink, &App) -> Option<Pin> + 'static>;
 
 /// What a link does when it is clicked, right-clicked, dragged and rested on.
@@ -67,6 +67,7 @@ pub struct InlineLinks {
     color: Hsla,
     text_size: Option<Pixels>,
     clip: bool,
+    wrap: bool,
     handlers: Handlers,
 }
 
@@ -85,6 +86,7 @@ impl InlineLinks {
             color,
             text_size: None,
             clip: false,
+            wrap: false,
             handlers: Handlers::default(),
         }
     }
@@ -96,6 +98,13 @@ impl InlineLinks {
 
     pub fn truncate(mut self) -> Self {
         self.clip = true;
+        self
+    }
+
+    /// Runs the links onto further lines where one is too short for them all, each link whole
+    /// and the separator closing the line it ends, rather than cutting the line at its box.
+    pub fn wrap(mut self) -> Self {
+        self.wrap = true;
         self
     }
 
@@ -122,7 +131,7 @@ impl InlineLinks {
     /// line.
     pub fn on_secondary(
         mut self,
-        handler: impl Fn(&InlineLink, &Point<Pixels>, &mut Window, &mut App) + 'static,
+        handler: impl Fn(&InlineLink, &MouseDownEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.handlers.secondary = Some(Rc::new(handler));
         self
@@ -151,6 +160,7 @@ impl RenderOnce for InlineLinks {
             color,
             text_size,
             clip,
+            wrap,
             handlers,
         } = self;
         let handlers = Handlers {
@@ -167,7 +177,8 @@ impl RenderOnce for InlineLinks {
         let mut links = base
             .flex()
             .min_w_0()
-            .when(!clip, |this| this.overflow_hidden())
+            .when(!clip && !wrap, |this| this.overflow_hidden())
+            .when(wrap && !clip, |this| this.flex_wrap())
             .text_color(color)
             .when_some(text_size, |this, text_size| this.text_size(text_size))
             .when(clip, |this| this.whitespace_nowrap());
@@ -195,6 +206,19 @@ impl RenderOnce for InlineLinks {
                     .into_any_element()
             })),
             (_, true) => links.child(Fitted::new(id, items, handlers)),
+            (_, false) if wrap => {
+                links.children(items.into_iter().enumerate().map(|(index, item)| {
+                    div()
+                        .flex()
+                        .flex_none()
+                        .max_w_full()
+                        .min_w_0()
+                        .child(link(&id, index, count, item, handlers.clone(), false, None))
+                        .when(index + 1 < count, |this| {
+                            this.child(div().flex_none().child(SEPARATOR))
+                        })
+                }))
+            }
             (_, false) => links.children(items.into_iter().enumerate().map(|(index, item)| {
                 joined(
                     index,
@@ -489,7 +513,7 @@ fn link(
                 this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                     cx.stop_propagation();
                     window.prevent_default();
-                    handler(&link, &event.position, window, cx);
+                    handler(&link, event, window, cx);
                 })
             })
             .when_some(handlers.rest, |this, handler| {

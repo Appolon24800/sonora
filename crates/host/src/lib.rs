@@ -52,8 +52,6 @@ pub struct Capabilities {
     pub reveal_in_files: bool,
     /// Whether the app may change and delete the listener's music files, or only read them.
     pub edit_music_files: bool,
-    /// Allows scrolling content to use live blur and an offscreen fade under fixed chrome.
-    pub layered_scrolling: bool,
 }
 
 impl Capabilities {
@@ -69,7 +67,6 @@ impl Capabilities {
         output_picker: true,
         reveal_in_files: true,
         edit_music_files: true,
-        layered_scrolling: true,
     };
 
     /// Nothing, until the Android host says otherwise.
@@ -84,7 +81,6 @@ impl Capabilities {
         output_picker: false,
         reveal_in_files: false,
         edit_music_files: false,
-        layered_scrolling: false,
     };
 }
 

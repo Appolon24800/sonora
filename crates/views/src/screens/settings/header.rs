@@ -70,7 +70,7 @@ impl Render for SettingsHeader {
         let tabs = TabBar::new("settings-tabs")
             .name(i18n::lookup("nav-settings", None))
             .max_w_full()
-            .when(layout.layered, TabBar::blurred)
+            .blurred()
             .reveal(shown)
             .items(visible.map(|tab| {
                 Button::new(tab.id())
@@ -123,20 +123,17 @@ impl Render for SettingsHeader {
             // worse without the haze, so only the flat fallback is dropped there, since a solid
             // band over a see-through page is a slab. The haze stops at the sheet's top corners,
             // where a see-through window would show it through the chrome's colour.
-            .when(
-                layout.layered && (effects() || !theme.transparent),
-                |header| {
-                    header.child(veil(
-                        VeilEdge::Top,
-                        VeilRamp::Steep,
-                        layout.top,
-                        BLUR,
-                        theme.background,
-                        Chrome::sheet_corners(cx),
-                        window,
-                    ))
-                },
-            )
+            .when(effects() || !theme.transparent, |header| {
+                header.child(veil(
+                    VeilEdge::Top,
+                    VeilRamp::Steep,
+                    layout.top,
+                    BLUR,
+                    theme.background,
+                    Chrome::sheet_corners(cx),
+                    window,
+                ))
+            })
             .child(
                 div()
                     .relative()
@@ -168,25 +165,10 @@ impl Render for SettingsHeader {
                         div().flex().justify_center().w(layout.width).child(
                             div()
                                 .flex()
-                                .items_center()
-                                .gap_2()
                                 .min_w_0()
                                 .max_w_full()
                                 .block_mouse_except_scroll()
-                                .child(div().flex_1().min_w_0().child(tabs))
-                                .when_some(
-                                    (!named).then_some(chosen).flatten().map(|tab| {
-                                        ui::Label::new(i18n::lookup(tab.key(), None))
-                                            .eyebrow()
-                                            .steady(
-                                                SettingsTab::ALL
-                                                    .into_iter()
-                                                    .map(|tab| i18n::lookup(tab.key(), None)),
-                                            )
-                                            .spoken("settings-current-category")
-                                    }),
-                                    |row, label| row.child(label),
-                                ),
+                                .child(tabs),
                         ),
                     ),
             )

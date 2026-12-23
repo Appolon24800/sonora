@@ -7,7 +7,7 @@ use input::{
     CloseWindow, MinimizeWindow, NavigateBack, NavigateForward, OpenAlbums, OpenArtists,
     OpenFilter, OpenHistory, OpenHome, OpenPlaylists, OpenRadio, OpenSearch, OpenSettings,
     OpenSongs, Refresh, ShowMembers, Throttle as _, ToggleComments, ToggleFullscreen, ToggleLyrics,
-    TogglePowerbar, ToggleQueue, ToggleWindowFullscreen, ZoomWindow,
+    TogglePowerbar, ToggleQueue, ToggleSidebar, ToggleWindowFullscreen, ZoomWindow,
 };
 use music::TrackId;
 use music::features::Playcounts;
@@ -26,7 +26,7 @@ use ui::{
 
 use crate::chrome::{
     Busy, Chrome, JamCode, JamInvite, JamJoin, PlayerBar, SessionCode, SessionJoin, ThemeInvite,
-    TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled,
+    TitleBar, TitleBarEvent, TitleBarOptions, ToastStack, Toolbar, Tooled, Wallpaper,
 };
 use crate::screens::customize::{self, CustomizeView};
 use crate::screens::radio::RadioView;
@@ -240,14 +240,17 @@ pub struct Root {
     backing: back::Backing,
     adaptive: Entity<Adaptive>,
     background: Option<gpui::WindowBackgroundAppearance>,
+    /// The image laid behind the window, when the settings name one.
+    pub(crate) wallpaper: Wallpaper,
     /// The font the window is set in and the name it was built from, rebuilt only when the
     /// chosen font changes since the root renders every frame anything below it animates.
     font: Option<(String, Font)>,
     #[cfg(target_os = "windows")]
     rounded: Option<ui::Rounding>,
-    /// The corners and traffic-light position last handed to AppKit.
+    /// The corners and traffic-light position last handed to AppKit, with the zoom gpui scaled
+    /// that position by.
     #[cfg(target_os = "macos")]
-    framed: Option<(ui::Rounding, gpui::Point<gpui::Pixels>)>,
+    framed: Option<(ui::Rounding, gpui::Point<gpui::Pixels>, f32)>,
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     decorations: gpui::WindowDecorations,
 }
@@ -380,12 +383,8 @@ impl Root {
         let fullscreen = cx.new(|cx| FullscreenView::new(playback.clone(), queue.clone(), cx));
         let ambient = cx.new(Ambient::new);
 
-        let title_bar = cx.new(TitleBar::new);
+        let title_bar = cx.new(|cx| TitleBar::new(search.clone(), cx));
         cx.subscribe(&title_bar, |this, _, event, cx| match event {
-            TitleBarEvent::ToggleSidebar => this
-                .shells
-                .workspace
-                .update(cx, |workspace, cx| workspace.toggle_sidebar(cx)),
             TitleBarEvent::ToggleSidebarRight => this
                 .shells
                 .workspace
@@ -517,6 +516,7 @@ impl Root {
             overlays: Overlays::default(),
             toasts: cx.new(ToastStack::new),
             background: None,
+            wallpaper: Wallpaper::default(),
             font: None,
             #[cfg(target_os = "windows")]
             rounded: None,
@@ -685,6 +685,17 @@ impl Root {
             .update(cx, |workspace, cx| workspace.show_side(tab, cx));
     }
 
+    /// Shows or hides the left sidebar, from the shortcut or the title bar. Only the workspace
+    /// has one, so fullscreen and the sign-in screen leave it as it is.
+    fn toggle_sidebar(&self, cx: &mut Context<Self>) {
+        if self.signing_in || !matches!(self.view, RootView::Workspace) {
+            return;
+        }
+        self.shells
+            .workspace
+            .update(cx, |workspace, cx| workspace.toggle_sidebar(cx));
+    }
+
     /// Opens the right sidebar on `tab`, leaving it be when it already shows there.
     fn reveal_side(&self, tab: SideTab, cx: &mut Context<Self>) {
         self.shells
@@ -797,7 +808,6 @@ impl Root {
                 .artist
                 .clone()
                 .is_some_and(|artist| artist.update(cx, |view, cx| view.escape(cx))),
-            Destination::Song(_) => self.screens.song.update(cx, |view, cx| view.escape(cx)),
             Destination::Customize => {
                 customize::done(cx);
                 true
@@ -1366,7 +1376,7 @@ const SCRIPTS: [&str; 20] = [
     "Segoe UI Emoji",
 ];
 
-fn ui_font(chosen: &str, persian: bool) -> Font {
+pub(crate) fn ui_font(chosen: &str, persian: bool) -> Font {
     match chosen == SYSTEM_FONT {
         true => Font {
             fallbacks: Some(scripts(false).clone()),
@@ -1480,6 +1490,7 @@ impl Render for Root {
         self.follow_focus_fallback(cx);
         self.tell_back(window, cx);
         self.turn_after(window, cx);
+        self.settle_page(window, cx);
 
         match self.pending.take() {
             Some(Focus::Search) => self
@@ -1513,7 +1524,12 @@ impl Render for Root {
 
         let theme = *cx.theme();
         window.set_rem_size(theme.font_size);
-        let appearance = ui::backdrop(theme.blur_window, theme.transparent);
+        window.set_zoom(Sonora::global(cx).settings.read(cx).interface_scale(), cx);
+        // An image behind the window covers it whole, so the desktop never shows through and
+        // the window is opaque to it however thin its fills are.
+        let backed = self.wallpaper.follow(window, cx);
+        ui::Backed::set(backed, cx);
+        let appearance = ui::backdrop(theme.blur_window, theme.transparent && !backed);
         if self.background != Some(appearance) {
             self.background = Some(appearance);
             window.set_background_appearance(appearance);
@@ -1554,7 +1570,9 @@ impl Render for Root {
                     crate::chrome::traffic_lights(
                         settings,
                         ui::snapped(theme.metrics.title_bar, window),
+                        window.zoom(),
                     ),
+                    window.zoom(),
                 );
                 if self.framed != Some(framed) {
                     self.framed = Some(framed);
@@ -1616,11 +1634,10 @@ impl Render for Root {
         // bar under the fade moves along with the player's. The player is read only while it is
         // drawn, so a closed one redraws nothing when it changes.
         let drawn = matches!(self.view, RootView::Fullscreen) || left.is_some();
-        let room = match peeled.is_none()
-            && drawn
-            && self.shells.fullscreen.read(cx).tucks_cover(window)
-        {
+        let room = match drawn && self.shells.fullscreen.read(cx).tucks_cover(window) {
             false => 1.,
+            // The bar shows beside the player a back gesture holds, with its cover in place.
+            true if peeled.is_some() && matches!(self.view, RootView::Fullscreen) => 1.,
             true => match self.view {
                 RootView::Fullscreen => zooming,
                 RootView::Workspace => left.map_or(1., |left| 1. - left),
@@ -1636,17 +1653,18 @@ impl Render for Root {
         };
         let viewport = window.viewport_size();
         // The keyboard takes the window's foot first. The bars take the rest of the edges
-        // themselves, each keeping its controls clear of what it covers: the title bar's ground
-        // runs into the cutout's room at the top and at a side, and the player bar's down over
-        // the system bar's at the foot and on under that cutout too. A desktop window reports
+        // themselves, each keeping its controls clear of what it covers. A desktop window reports
         // none of them, so its page starts where it always did.
         let edges = window.insets().effective();
         let keyboard = window.insets().ime.bottom;
         let content = Chrome::viewport(window);
         let reach = f32::from(content.width.max(content.height));
         // Below `Room::Wide` the player keeps its controls where the player bar has them, so it
-        // only fades in, since a zoom would slide them off the bar's under the fade.
-        let grows = Chrome::window_room(window).fits(ui::Room::Wide);
+        // only fades in, since a zoom would slide them off the bar's under the fade. A see-through
+        // window only fades it in too. The zoom is a layer, and a backdrop blurred into a layer
+        // already holds the window's alpha, which the layer then lays over the window once more,
+        // so the visualizer's band would stand darker until the zoom let go and then jump.
+        let grows = Chrome::window_room(window).fits(ui::Room::Wide) && !dissolving;
         // How many pixels the zoom still takes off the window's longer side. It lets go once
         // that is under one, half a pixel at each edge.
         let spread = zooming * SHELL_ZOOM * reach;
@@ -1713,10 +1731,6 @@ impl Render for Root {
             true => (fade / PHONE_FADE_DISTANCE).clamp(0., 1.),
             false => fade,
         };
-        let ground = match bar > Pixels::ZERO {
-            true => edges,
-            false => Edges::default(),
-        };
         let leaving = (opening && background_alpha < 1.).then(|| {
             div()
                 .absolute()
@@ -1724,13 +1738,9 @@ impl Render for Root {
                 .when(dissolving, |this| {
                     this.opacity(stacked(1. - zooming, theme.background.a))
                 })
-                // The title bar turns clear for the player from the first frame, so the
-                // departing workspace covers its whole ground, cutout band included, and its
-                // copy starts under that box and keeps the page's width. With no title bar the
-                // workspace keeps itself clear of the edges, here as at rest.
                 .child(parting(
                     &parted,
-                    bar + ground.top,
+                    bar,
                     radius,
                     match (parted.transparent, bar > Pixels::ZERO) {
                         (true, true) => Some(Ground::Bar),
@@ -1738,14 +1748,7 @@ impl Render for Root {
                         // With no title bar to turn clear, nothing up there is chrome's to paint.
                         (true, false) => None,
                     },
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_h_0()
-                        .pl(ground.left)
-                        .pr(ground.right)
-                        .child(self.shells.workspace.clone()),
+                    self.shells.workspace.clone(),
                 ))
         });
         let arriving = opening.then(|| {
@@ -1864,6 +1867,9 @@ impl Render for Root {
             )
             .children(self.overlays.mount(&self.powerbar, window, cx));
 
+        // Whether the page colour goes down under everything. The ambient field, the ground
+        // fading in under an opening player and a see-through workspace each bring their own.
+        let paged = !ambient && !opening && !grounded;
         let root = div()
             .relative()
             .flex()
@@ -1878,9 +1884,7 @@ impl Render for Root {
             .when_some(radius, |this, radius| {
                 this.rounded(radius).overflow_hidden()
             })
-            .when(!ambient && !opening && !grounded, |this| {
-                this.bg(theme.background)
-            })
+            .when(paged && !backed, |this| this.bg(theme.background))
             .text_color(theme.foreground)
             .capture_any_mouse_down(|_, window, cx| {
                 if ui::MiddleScroll::cancel(cx) {
@@ -1917,7 +1921,7 @@ impl Render for Root {
                 MouseButton::Navigate(NavigationDirection::Forward),
                 |_, _, cx| forward(cx),
             )
-            // A toggle pressed twice in a row would open and close its screen mid-animation.
+            // A held toggle key would open and close its screen on every repeat.
             .throttle_toggles()
             .on_action(cx.listener(|_, _: &NavigateBack, _, cx| back(cx)))
             .on_action(cx.listener(|_, _: &NavigateForward, _, cx| forward(cx)))
@@ -1937,11 +1941,6 @@ impl Render for Root {
                 navigate(Destination::Library(LibraryTab::Playlists), cx)
             })
             .on_action(|_: &OpenRadio, _, cx| navigate(Destination::Radio, cx))
-            .on_action(cx.listener(|this, _: &input::ToggleSidebar, _, cx| {
-                this.shells
-                    .workspace
-                    .update(cx, |workspace, cx| workspace.toggle_sidebar(cx));
-            }))
             .on_action(cx.listener(|this, _: &Refresh, _, cx| this.refresh(cx)))
             .on_action(cx.listener(|this, _: &ToggleFullscreen, _, cx| this.toggle_fullscreen(cx)))
             .on_action(|_: &CloseWindow, window, _| window.remove_window())
@@ -1957,6 +1956,7 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &ToggleLyrics, _, cx| this.show_side(SideTab::Lyrics, cx)),
             )
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
             .on_action(cx.listener(|this, _: &TogglePowerbar, window, cx| {
                 // The sign-in screen stands in for every shell, so there is nothing to search.
                 if !this.signing_in {
@@ -1966,6 +1966,13 @@ impl Render for Root {
             .on_action(
                 cx.listener(|this, _: &ShowMembers, _, cx| this.reveal_side(SideTab::Members, cx)),
             )
+            // The background image lies under all of it and takes the page colour over itself.
+            .when(backed, |this| {
+                this.child(
+                    self.wallpaper
+                        .layer(radius, paged.then_some(theme.background), cx),
+                )
+            })
             .on_action(
                 cx.listener(|this, _: &ToggleComments, _, cx| {
                     this.show_side(SideTab::Comments, cx)
@@ -1995,12 +2002,9 @@ impl Render for Root {
                             this.opacity(stacked(hidden, parted.background.a))
                         })
                         .child(
-                            self.title_bar.clone().cached(
-                                StyleRefinement::default()
-                                    .w_full()
-                                    .h(bar + edges.top)
-                                    .flex_none(),
-                            ),
+                            self.title_bar
+                                .clone()
+                                .cached(StyleRefinement::default().w_full().h(bar).flex_none()),
                         ),
                 )
             })

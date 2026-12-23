@@ -10,26 +10,71 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Preview the page Android's back gesture leads to before you let go.
-- Choose a music folder in your Android device's internal storage.
-- Remove a song from the queue through its menu on phones.
-- Open the sidebar from Home, Search and Settings on Android.
-- See the clock and battery at the top of Android pages.
-- Pull past the top to refresh Android music pages.
-- Share a link to a song, album or playlist from its Android menu.
-- Save playlists, radio stations and equalizer profiles as files on Android.
-- Open songs and music links that other Android apps share.
-- Swipe through Android carousels without buttons or scrollbars.
-- Hold an Android text field to copy or paste.
-- On Android, pull the artwork down to close the player.
-- Sonora uses its own Android launcher icon and adapts to themed icons.
-- Add the Sonora home-screen widget to see the current track and control playback.
-- Resume the last track from the Android home-screen widget without opening Sonora.
+
+## [0.55.1] - 2026-12-20
+
+### Added
+
+- Turn on a limiter in the advanced equalizer to boost without clipping.
+- Find lyrics from Genius, the crowd-annotated lyrics catalogue.
+- Radio stations show the logo uploaded for them on Navidrome.
+- Volume mixers on Linux show the song Sonora is playing.
+- Edit a Subsonic server's address or sign-in, and give it a name.
+
+### Fixed
+
+- On macOS the mini player stays on top when you switch apps.
+- In Now playing the view picker glides smoothly.
+- The mini player button is gone from the player bar unless you add it back.
+- A see-through mini player shows the desktop instead of a white or black fill.
+- On wide windows the folded page header stays within the song list.
+
+## [0.55.0] - 2026-12-18
+
+### Added
+
+- Control music in an always-on-top mini player with artwork, lyrics, queue and a remembered window position.
+- Play Apple Music stations, which keep going for as long as you listen.
+- Scale the whole interface, icons included, in Settings → Appearance.
+- See new releases from artists you follow on YouTube Music.
+- Turn on Spatialize Stereo for Sonora in Control Center on macOS.
+
+### Changed
+
+- Instrumental breaks in synced lyrics show springy, breathing dots instead of notes.
+- The account menu is only as wide as its rows, with no gap before a submenu's arrow.
+
+### Fixed
+
+- Better lyrics arriving mid-song fade in only the lines they change.
+- Emoji show up on Fedora 43 and newer instead of blank space.
+- Picking a Spotify Connect speaker after a long pause no longer spins forever.
+- Opus files play at their intended volume instead of too loud and clipping.
+- Navidrome playlists sort by when songs joined the playlist, not the library.
+- Scrolling past an album or playlist header never leaves it stuck half folded.
+- The desktop no longer shows through the top corners of Settings on a see-through window.
+- Finishing a sign-in on Windows no longer drops a click or key press.
+- The Korean and Turkish translations are complete again.
+
+## [0.54.0] - 2026-12-15
+
+### Added
+
+- Join a Session whatever streaming service you and the others listen on.
+- Copy link on a song, album or artist offers a Sonora link that opens on any service, through sono.rs.
+- Settings → Appearance has a Background image. Pick a picture or an animated GIF and it shows behind the whole app, and Opacity sets how much of it shows.
+- Show or hide the sidebar with Cmd+B, or Ctrl+B on Linux and Windows.
 - Jump to Home, Recents, your library pages and Radio with keyboard shortcuts.
 - Album and playlist pages show their blurred cover behind the header.
 - Use Sonora in Traditional Chinese, picked automatically on matching systems.
 - Songs, Liked Songs, History, Radio and Releases show the accent colour behind the header.
 - Keep a file's date when editing its tags, so it holds its place.
 - Remove songs you already played from the queue history.
+- A song's page tells your plays, like date, playlists and download of it.
+- Song pages show the first comments, and seed a radio from the header.
+- SoundCloud song pages draw the waveform, and comments pop up along it.
+- Times and links in a SoundCloud song's description can be pressed.
+- YouTube Music song pages name the album and every artist.
 - Sign in to SoundCloud to play your likes, playlists, albums and followed artists.
 - SoundCloud artist pages list their singles and playlists, loading more as you scroll.
 - A SoundCloud song's album name opens the album it came out on.
@@ -46,45 +91,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The player's song title opens a SoundCloud song's own page.
 - A song's page has buttons to like it and open its comments.
 - Filter albums and playlists to your favorites only.
+- Sonora updates Soloist to the build Spotify publishes when it starts.
+- Select several songs in the queue, with Ctrl and Shift, and move them together.
+- Drag several songs at once to a new place in a playlist or the queue.
+- Deezer tracks show their bit depth or bit rate in the signal path.
+- Place buttons in the middle of the title bar, where Search becomes a field to type in.
+- Show compact headers when scrolling down in playlist, albums, and artist pages.
+- Switch between your YouTube channels and Google accounts from Settings or the account menu.
 
 ### Changed
 
-- The phone Search field fills its row, without a Search button.
-- The Android keyboard shows a Search key in Search.
-- Touch menus use full-size rows.
-- Phone Settings name every streaming service row in full.
-- The phone drawer marks the active account with a check.
-- Menus on phones open submenus with a tap.
-- Keep Android content inside the display's rounded corners.
-- Keep Android controls clear of the camera cutout.
-- Preserve Android gesture navigation and its system gesture area.
-- Pulling to refresh on Android brings down a disk, as in Chrome.
-- The Android mini player is lower and reaches the bottom edge.
-- Android lyrics no longer show the floating return arrow.
-- Long titles wrap in both Android players.
-- The phone player slides open and closed.
-- Theme changes and hover effects follow your animation speed.
-- Home shows your last feed at once while Sonora starts.
-- The resizable Android widget shows album art behind playback controls.
-- Android uses more space around the camera on library pages.
-- Android settings hide keyboard shortcuts.
-- Android sleep presets show the remaining time.
-- Switch between four portrait player layouts on Android.
-- Open downloaded songs from Android Settings.
-- Android downloads start before account restore finishes.
-- Scrolling through songs and search results takes less work on each frame.
-- Android Home fills the screen without top or bottom dividers.
-- Lyrics open more smoothly on Android.
-- On Android, adjust volume with the phone's buttons.
-- Android hides the system status bar.
-- On Android, pages have no title bar. A drag towards the right over a page opens the sidebar, which slides under the finger, and a page's tools sit at the top right.
-- On Android, tap the song on the mini player or drag it up to open the player, and drag it left or right to change song.
-- Sonora redraws only the part of the window that changed, so lyrics, playback and menus use less power.
-- The Android player draws in about a third of the GPU time, so its lyrics view reaches 120 Hz on a Galaxy S21.
-- On Android, the sidebar and the song on the mini player keep the speed of the finger that lets go of them.
-- On Android, views whose frames ran a little past one refresh, such as lyrics while lines move, draw faster instead of waiting for every other refresh.
-- On Android, the player opens and closes more smoothly, without drawing the page behind it and its blurred lyrics again on every frame of the move.
-- On Android, Home and the lists under a finger keep up with the display more often, and the player opens again after a pause without a hesitation.
 - Scrolling, lyrics and the fullscreen player use much less CPU.
 - The tag editor and other forms are more compact.
 - Settings previews show the song playing, or the last one you played.
@@ -99,74 +115,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Local releases sort by their full tagged date, not only the year.
 - Search suggestions show songs, artists and albums as each one arrives.
 - A song's page leaves out genres, tempo and other details its service lacks.
+- Song pages are redesigned around the song's album, credits and similar songs.
 - Liked songs start at once from their pin once the library has loaded.
 - Local and Deezer artists no longer show an empty About the artist card.
+- Drag either sidebar smoothly all the way closed.
 
 ### Fixed
 
-- Android animations follow the display refresh rate.
-- Enlarged covers on phones dim the whole screen and show their buttons.
-- Long shelf titles end in an ellipsis instead of running off the page.
-- Wired headset and keyboard media keys work while Sonora is on screen.
-- The Android keyboard closes when a search runs.
-- Android draws styled letters, symbols and more scripts instead of boxes.
-- Recents now identifies itself as listening history.
-- Playlist track menus hide removal for playlists you cannot edit.
-- Icon buttons on phones answer across a full finger-sized area.
-- Keep the sign-in card inside narrow phone insets.
-- Track titles on phones use the room of the hidden like button.
-- Close the phone drawer when its current page is selected.
-- Open phone Settings at the top after leaving and returning.
-- Keep phone Settings tabs still while category names change.
-- Phone Search and Settings keep the clock and battery while scrolling.
-- Long-press a card on a phone to open its menu.
-- Scroll gestures over menus no longer move the page underneath.
-- Pages no longer jump down as the Android player opens.
-- The Android status bar no longer flashes as the player closes.
-- Android page buttons keep their place from one page to the next.
-- The Android mini-player reaches the bottom edge behind the gesture area.
-- Android no longer covers the first screen with the SurfaceView background.
-- Android ignores abandoned surfaces during startup instead of staying black.
-- Android cancels interrupted touches when the app loses focus.
-- Android keeps keyboard edits in sync with text fields.
-- Backspace works in Android session codes.
-- Android Settings scroll below the fixed header.
-- The Android keyboard leaves more room for search results.
-- Play and pause respond faster on Android.
-- Android toolbar icons and search keep even side margins.
-- Opening search keeps the Android toolbar in place.
-- Closing search no longer flashes the hint before the field folds.
-- Artist banners extend behind the Android toolbar.
-- Crowded Android toolbars stay beside the camera.
-- Album and artist pages show their tracks on a phone held sideways.
-- Hiding the keyboard ends an Android search.
-- Opening search on Android leaves the page layout in place.
-- Page backgrounds reach under a sideways phone's camera.
-- Album and playlist matches stay visible above the keyboard.
-- Album and playlist artwork extends behind the Android toolbar.
-- Offline mode hides library items that need a connection.
-- Settings rows no longer light up as they scroll past your finger.
-- The mini player's artwork and title slide together when you swipe to the next or previous song.
-- Swiping through a list no longer leaves a hover highlight on a row.
-- Android lists scroll immediately after you close the sidebar.
-- Swiping through albums on Android no longer opens the sidebar.
-- The Android player's controls have even side margins.
-- The phone queue has finger-sized controls.
-- The last queued songs scroll clear of the phone player's tabs.
-- Long titles no longer move the phone player's controls.
-- Wrapped phone titles no longer cut off the bottom of letters.
-- Android no longer calls your phone "This computer".
-- Android dialogs keep their fields reachable when the keyboard opens.
-- On Android, a quick swipe closes the sidebar instead of bringing it back, and a short one changes the song on the mini player.
-- Android opens the system document picker when you import an equalizer preset, a playlist file or playlist artwork.
-- Android media controls update when the song or playback state changes, and playback can resume after a temporary audio interruption.
-- Copy and paste text between Sonora and other Android apps.
-- Android adjusts the player and sidebars to fit around display cutouts and the keyboard.
-- On Android, the title bar and the player bar run to the screen's edges around the camera cutout and the gesture bar.
-- The player's elapsed time starts where the song title does.
-- Android Settings hides controls for the desktop tray, window, updater, audio device picker and Discord.
-- Tap a song once to play it on Android.
-- Android gives library rows and the player controls more room to tap on a phone.
+- A first launch opens the sign-in page again instead of starting YouTube Music as a guest.
+- Apple Music shows every album in your library and favorites, including ones Apple lists with only a name.
+- On Linux, Sonora names its audio stream, so volume mixers list it as Sonora and remember its volume, and Discord screen share can find it.
+- Scrolling on macOS no longer falls a frame behind the trackpad or stalls while the window keeps redrawing.
 - Playing something new through Soloist no longer brings back songs left in your Spotify queue from before.
 - Album grids no longer jitter while a sidebar opens or closes.
 - Navidrome playlists show under Add to playlist whatever capitals your username uses.
@@ -174,7 +133,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Dragging several selected songs onto a playlist or the queue takes all of them.
 - Sidebars open and close at the chosen animation speed.
 - The window has rounded corners on GNOME, which draws no frame of its own.
+- Vowel marks and conjuncts in Hindi and other Indic scripts stay whole on the sung lyrics line.
+- Sung lyrics keep cursive and top-bar scripts (such as Hindi, Bengali, Punjabi and Arabic in mixed lines) shaped whole as words swell.
+- Romanized lyrics no longer show detached virama or diacritic marks.
 - Letters like "fi" and "fl" no longer overlap on the sung lyrics line.
+- A name written with reversed text no longer flips the line it is in.
 - Search suggestions no longer offer artists whose page opens nothing.
 - Local playlist counts stay in sync when adding tracks again.
 - The buttons on the Customize panels page sit centred in full rows instead of leaning to one side.
@@ -187,11 +150,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Leaving Customize panels no longer flashes a remove badge under the pointer.
 - Lyrics no longer jump a pixel as a new line settles into place.
 - Comment, like and play counts write their fraction the way your language does, as in 2,7K in German.
+- With Soloist, Spotify Connect shows recently played tracks from Sonora, and jumping within the queue keeps the current playlist and queue intact.
+- Queue history removals no longer scroll back to the playing song.
+- A reshuffled queue no longer lists songs twice after a restart.
+- The Korean, Indonesian and Persian translations are complete again.
 
 ## [0.53.0] - 2026-12-08
 
 ### Added
 
+- Place buttons beside the fullscreen button, which you can now move too.
 - Put a `banner.jpg`, `banner.jpeg`, `banner.png` or `banner.webp` file in a local artist's folder to set the banner on their artist page.
 - With Apple Music and Spotify, an Editors' Picks shelf on Home opens a page of what the service's editors picked as new: fresh albums, new songs and updated playlists, with Apple's featured picks in a larger row at the top. Add the page to the sidebar from Customize panels.
 - A New Releases shelf on Home shows the latest from the artists you follow and opens the full list from its title.
@@ -217,7 +185,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Listens sent to ListenBrainz from a streaming service name the service and link to the song on it, and every listen carries the credited artists, the track and disc number and the MusicBrainz release group and track when they are known.
 - Opening an M3U or M3U8 playlist file plays the music files it lists, and dropping one on the queue queues them all. Sonora shows up in Open With for playlist files as well. Dropping a folder on the queue adds all the music files directly inside it.
 - `"scrobble_percent"` in settings.json sets how much of a song has to play before it scrobbles, from 50 to 100, and `"scrobble_four_minutes": false` stops four minutes of listening from scrobbling a long song early.
-- Join a Session whatever streaming service you and the others listen on.
 
 ### Changed
 
@@ -3351,7 +3318,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Initial release: a native Spotify client with playback, an interactive queue, the saved library,
 search, album, playlist, artist and song pages, context menus and adaptive theming.
 
-[unreleased]: https://github.com/sonorahq/sonora/compare/v0.53.0...HEAD
+[unreleased]: https://github.com/sonorahq/sonora/compare/v0.55.1...HEAD
+[0.55.1]: https://github.com/sonorahq/sonora/compare/v0.55.0...v0.55.1
+[0.55.0]: https://github.com/sonorahq/sonora/compare/v0.54.0...v0.55.0
+[0.54.0]: https://github.com/sonorahq/sonora/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/sonorahq/sonora/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/sonorahq/sonora/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/sonorahq/sonora/compare/v0.51.0...v0.51.1

@@ -1,8 +1,7 @@
 //! Where settings put things inside the workspace's content area. The header with the search
 //! field and the page tabs floats over the top of the area, and one content column is centred
 //! under it. The header measures itself and every page starts below what it measured, so the
-//! header, the pages and the equalizer share that measurement. The scroll viewport can start
-//! below the header so the renderer can draw the settings directly.
+//! header, the pages and the equalizer all work the places out here from the same numbers.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, App, Div, Entity, Global, Pixels, SharedString, Window, div, px};
@@ -32,8 +31,6 @@ pub(crate) struct Layout {
     pub(crate) top: Pixels,
     /// Whether the header has measured itself yet. Until it has, `top` is a guess.
     pub(crate) measured: bool,
-    /// Whether content scrolls behind the header with a fade and live blur.
-    pub(crate) layered: bool,
 }
 
 /// The header's height as it last measured itself.
@@ -63,7 +60,6 @@ impl Layout {
             shift,
             top: header.unwrap_or(Pixels::ZERO),
             measured: header.is_some(),
-            layered: host::capabilities().layered_scrolling,
         }
     }
 
@@ -86,16 +82,13 @@ impl Layout {
     /// How far below the top of the scrolling page content stands clear of the fade, which is
     /// where a revealed setting or section is put.
     pub(crate) fn clear(&self) -> Pixels {
-        match self.layered {
-            true => self.top + FADE_TAIL,
-            false => Pixels::ZERO,
-        }
+        self.top + FADE_TAIL
     }
 
     /// Uses the original settings treatment across the full header and its tail. The scrolling
     /// region starts at the content area's top so the fade stays aligned with the header blur.
     pub(crate) fn fade<E: Styled>(&self, element: E) -> E {
-        match self.layered && effects() {
+        match effects() {
             true => element.fade_edges(self.clear(), Pixels::ZERO),
             false => element,
         }
@@ -220,20 +213,17 @@ impl RenderOnce for SettingsFrame {
         Chrome::status_offset(self.scrollbar.read(cx).offset(), cx);
         let layout = Layout::of(window, cx);
         let theme = *cx.theme();
-        let (viewport_top, content_top) = match layout.layered {
-            true => (Pixels::ZERO, layout.top),
-            false => (layout.top, Pixels::ZERO),
-        };
+        self.scrollbar.update(cx, |bar, cx| {
+            bar.set_track_top(layout.top, cx);
+        });
         div()
             .relative()
             .size_full()
-            .pt(viewport_top)
             .when(!layout.measured, |page| page.invisible())
             .child(
                 layout
                     .fade(
                         Scroller::new(self.id, &self.scrollbar)
-                            .top_inset(content_top)
                             .bottom_inset(crate::chrome::Chrome::track_bottom(cx)),
                     )
                     .flex()
@@ -247,7 +237,7 @@ impl RenderOnce for SettingsFrame {
                             .flex_col()
                             .flex_none()
                             .w(layout.width)
-                            .pt(content_top)
+                            .pt(layout.top)
                             .pb(theme.metrics.inset * 2.)
                             .child(
                                 title(&self.destination, self.named, self.trailing, cx)

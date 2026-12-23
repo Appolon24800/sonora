@@ -9,6 +9,12 @@ pub const LEADING: f32 = 1.25;
 /// The smallest touch target, in logical pixels, which a theme may raise but not lower.
 pub const TOUCH_TARGET: Pixels = px(48.);
 
+/// The least and the most the interface scale draws the window at, as a share of the display's
+/// own scale, and the step its stepper moves by.
+pub const MIN_SCALE: f32 = 0.5;
+pub const MAX_SCALE: f32 = 2.;
+pub const SCALE_STEP: f32 = 0.1;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rounding {
     Square,

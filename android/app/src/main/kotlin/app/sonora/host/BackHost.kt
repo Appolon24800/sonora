@@ -39,7 +39,7 @@ internal class BackHost(private val activity: Activity) {
         when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> Gesture()
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-                OnBackInvokedCallback { ActivityBridge.back() }
+                OnBackInvokedCallback { goBack() }
             else -> null
         }
     }
@@ -87,7 +87,7 @@ internal class BackHost(private val activity: Activity) {
 
         override fun onBackCancelled() = nativeBackGesture(CANCELLED, false, 0f, 0f)
 
-        override fun onBackInvoked() = ActivityBridge.back()
+        override fun onBackInvoked() = goBack()
 
         private fun report(step: Int, event: BackEvent) = nativeBackGesture(
             step,
@@ -99,6 +99,11 @@ internal class BackHost(private val activity: Activity) {
     }
 
     companion object {
+        /** Android calls back once for each press or gesture, however fast they follow. */
+        private fun goBack() {
+            ActivityBridge.current?.get()?.systemBack()
+        }
+
         private const val STARTED = 0
         private const val MOVED = 1
         private const val CANCELLED = 2

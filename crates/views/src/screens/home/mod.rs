@@ -5,7 +5,8 @@ use crate::shared::menus::{Item, ItemMenu};
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, Entity, Pixels, Point, Render, ScrollHandle, WeakEntity, Window, div,
+    AnyElement, App, Context, Entity, MouseDownEvent, Pixels, Point, Render, ScrollHandle,
+    WeakEntity, Window, div,
 };
 use i18n::t;
 use music::GenreItem;
@@ -144,8 +145,8 @@ impl HomeView {
                 this.context_menu = None;
                 cx.notify();
             }))
-            .on_context_menu(move |place, position, _, cx| {
-                open_item_menu(&home, &opened, place, position, cx);
+            .on_context_menu(move |place, event, _, cx| {
+                open_item_menu(&home, &opened, place, event, cx);
             })
             .into_any_element()
     }
@@ -276,7 +277,7 @@ fn open_item_menu(
     home: &WeakEntity<HomeView>,
     items: &Rc<Vec<GenreItem>>,
     place: usize,
-    position: &Point<Pixels>,
+    event: &MouseDownEvent,
     cx: &mut gpui::App,
 ) {
     let Some(item) = items.get(place).and_then(Item::of) else {
@@ -287,7 +288,7 @@ fn open_item_menu(
     };
     home.update(cx, |this, cx| {
         this.menus.reset(cx);
-        this.context_menu = Some((item, *position));
+        this.context_menu = Some((item, event.position));
         cx.notify();
     });
 }

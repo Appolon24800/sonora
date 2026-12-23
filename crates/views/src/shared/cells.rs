@@ -374,7 +374,7 @@ impl RenderOnce for LinkCell {
                     cx.stop_propagation();
                     window.prevent_default();
                     let playback = Sonora::global(cx).playback.clone();
-                    CardMenu::opener(item.clone(), playback)(&event.position, window, cx);
+                    CardMenu::opener(item.clone(), playback)(event, window, cx);
                 })
             })
             .child(ClippedText::new("text", value).quiet(self.tipped));

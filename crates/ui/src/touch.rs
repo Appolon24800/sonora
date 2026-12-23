@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 use gpui::prelude::*;
 use gpui::{
-    App, DispatchPhase, HitboxBehavior, LongPressEvent, MouseButton, Pixels, Point, Size,
+    App, DispatchPhase, HitboxBehavior, LongPressEvent, MouseButton, MouseDownEvent, Pixels, Size,
     TouchPhase, Window, canvas, px, size,
 };
 
@@ -30,9 +30,10 @@ pub fn phone_size() -> Option<Size<Pixels>> {
 }
 
 /// Adds a long-press listener over an element without changing its layout or tap handling.
-/// Claiming the started event keeps GPUI from synthesizing a tap after the menu opens.
+/// Claiming the started event keeps GPUI from synthesizing a tap after the menu opens. The handler
+/// gets the event a right click at the finger would bring, so one handler serves both.
 pub fn secondary_overlay(
-    handler: impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static,
+    handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -48,28 +49,19 @@ pub fn secondary_overlay(
 
                 window.prevent_default();
                 cx.stop_propagation();
-                handler(&event.start_position, window, cx);
+                let press = MouseDownEvent {
+                    button: MouseButton::Right,
+                    position: event.start_position,
+                    click_count: 1,
+                    ..MouseDownEvent::default()
+                };
+                handler(&press, window, cx);
             });
         },
     )
     .absolute()
     .inset_0()
 }
-
-/// An element with a pointer secondary action. Long-press listeners use `secondary_overlay`.
-pub trait Secondary: InteractiveElement + Sized {
-    /// Opens the secondary action from a right-click.
-    fn on_secondary(
-        self,
-        handler: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,
-    ) -> Self {
-        self.on_mouse_down(MouseButton::Right, move |event, window, cx| {
-            handler(event.position, window, cx);
-        })
-    }
-}
-
-impl<E: InteractiveElement> Secondary for E {}
 
 /// Reads `<width>x<height>` in logical pixels, refusing anything that is not a positive size.
 fn parse_phone(value: &str) -> Option<Size<Pixels>> {

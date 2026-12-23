@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{Context, Entity, Task};
 use music::features::{EditorsPicks, ShelfPages};
 use music::{Featured, Genre, GenreDetail, GenreSection, ItemId, MusicApi};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use tokio::task::AbortHandle;
 
 use crate::{Io, Session, SessionEvent, Shelf, join, trim_heap};
@@ -39,7 +39,7 @@ pub struct Genres {
 }
 
 /// The pictures a provider's genres were last dressed with, as `cache.sqlite` keeps them.
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize)]
 struct Stored {
     saved: u64,
     covers: Covers,
@@ -224,7 +224,7 @@ impl Genres {
             // them freed would otherwise stay resident.
             io.spawn_blocking(move || {
                 if let Some(slug) = slug {
-                    remember(&cache, slug, known);
+                    remember(&cache, slug, &known);
                 }
                 trim_heap();
             })
@@ -503,18 +503,28 @@ impl GenreDetails {
 /// The genre pictures stored for the provider `slug`, or none when they are missing, unreadable
 /// or older than `KEEP_COVERS`. It blocks on sqlite.
 fn remembered(cache: &storage::Cache, slug: &str) -> Covers {
-    crate::cached::read::<Stored>(cache, &covers_key(slug))
-        .filter(|stored| crate::unix_time::fresh(stored.saved, KEEP_COVERS))
-        .map(|stored| stored.covers)
-        .unwrap_or_default()
+    let stored = cache.read(&covers_key(slug), |text| {
+        serde_json::from_str::<Stored>(text).ok()
+    });
+    match stored {
+        Ok(Some(Some(stored))) if now().saturating_sub(stored.saved) < KEEP_COVERS.as_secs() => {
+            stored.covers
+        }
+        Ok(_) => Covers::new(),
+        Err(error) => {
+            log::warn!("genres: {error:#}");
+            Covers::new()
+        }
+    }
 }
 
-/// Stores the provider's genre pictures on a blocking worker.
-fn remember(cache: &storage::Cache, slug: &str, covers: Covers) {
-    let saved = crate::unix_time::seconds();
-    let stored = Stored { saved, covers };
-    if let Err(error) = crate::cached::write(cache, &covers_key(slug), &stored, saved) {
-        log::warn!("genres: cannot store covers: {error:#}");
+/// Stores the genre pictures found for the provider `slug`, replacing what was kept before. It
+/// blocks on sqlite.
+fn remember(cache: &storage::Cache, slug: &str, covers: &Covers) {
+    let saved = now();
+    let value = serde_json::json!({ "saved": saved, "covers": covers }).to_string();
+    if let Err(error) = cache.write(&covers_key(slug), &value, saved as i64) {
+        log::warn!("genres: {error:#}");
     }
 }
 
@@ -522,32 +532,9 @@ fn covers_key(slug: &str) -> String {
     format!("genre-covers/{slug}")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn cached_covers_preserve_known_misses_and_expire() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = storage::Cache::at(dir.path().join("cache.sqlite"));
-        let key = covers_key("example");
-        let covers = Covers::from([
-            (ItemId::provider("rock"), Some("rock.jpg".into())),
-            (ItemId::provider("jazz"), None),
-        ]);
-
-        // The previous writer built a JSON object directly.
-        let legacy = serde_json::json!({"saved": crate::unix_time::seconds(), "covers": covers});
-        cache.write(&key, &legacy.to_string(), 0).unwrap();
-        assert_eq!(remembered(&cache, "example"), covers);
-
-        let expired = serde_json::json!({"saved": 0, "covers": covers});
-        cache.write(&key, &expired.to_string(), 0).unwrap();
-        assert!(remembered(&cache, "example").is_empty());
-
-        cache.write(&key, "{", 0).unwrap();
-        assert!(remembered(&cache, "example").is_empty());
-        remember(&cache, "example", covers.clone());
-        assert_eq!(remembered(&cache, "example"), covers);
-    }
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }

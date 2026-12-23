@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, Context, Entity, Task};
 use music::features::EditorsPicks;
@@ -11,6 +11,7 @@ use music::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::releases::account;
 use crate::{
     Io, Library, LibraryPart, LibraryState, Network, Releases, Session, SessionEvent, Shelf, join,
 };
@@ -111,7 +112,7 @@ struct StoredFeed {
 
 /// The shelf of editors' picks as `cache.sqlite` keeps it.
 #[derive(Serialize, Deserialize)]
-struct StoredEditors {
+struct Stored {
     saved: u64,
     shelf: GenreSection,
 }
@@ -244,8 +245,9 @@ impl Home {
         let Some(snapshot) = &self.snapshot else {
             return false;
         };
+        let signed = account(self.session.read(cx));
         self.feed_key(cx).as_ref() == Some(&snapshot.key)
-            && self.session.read(cx).profile_id() == Some(snapshot.account.as_str())
+            && signed.as_ref() == Some(&snapshot.account)
     }
 
     /// Asks the provider for the feed again and keeps what the page shows meanwhile.
@@ -306,7 +308,7 @@ impl Home {
         }
         let client = self.client(cx);
         let key = self.feed_key(cx);
-        let signed = self.session.read(cx).profile_id().map(str::to_owned);
+        let signed = account(self.session.read(cx));
         let stored = key.clone().filter(|_| self.snapshot.is_none());
         if client.is_none() && stored.is_none() {
             return;
@@ -369,9 +371,7 @@ impl Home {
                 let landed = this.update(cx, |this, cx| {
                     match lot {
                         Ok(feed) => {
-                            if key.is_some() && signed.is_some() {
-                                last = Some(feed.clone());
-                            }
+                            last = Some(feed.clone());
                             this.land(feed, cx);
                         }
                         Err(error) => {
@@ -402,13 +402,17 @@ impl Home {
         self.error = None;
         Network::reached(cx);
         // A stored feed stands in for this one until a lot brings shelves, then goes whole.
-        if let Some(snapshot) = &mut self.snapshot
-            && feed.sections.is_empty()
-        {
-            snapshot.early = Some(feed);
+        if let Some(snapshot) = &mut self.snapshot {
+            if feed.sections.is_empty() {
+                snapshot.early = Some(feed);
+                return;
+            }
+            self.snapshot = None;
+            self.pending = None;
+            self.take(feed, cx);
             return;
         }
-        if self.snapshot.take().is_some() || !self.visible {
+        if !self.visible {
             self.pending = None;
             self.take(feed, cx);
             return;
@@ -477,11 +481,11 @@ impl Home {
             .features_of(Shelf::Streaming)
             .get::<dyn EditorsPicks>();
         let (Some(picks), Some(slug), Some(account)) =
-            (picks, session.provider_slug(), session.profile_id())
+            (picks, session.provider_slug(), account(session))
         else {
             return;
         };
-        let key = editors_key(slug, account);
+        let key = editors_key(slug, &account);
         self.unpicked = false;
 
         let io = self.io.clone();
@@ -790,17 +794,27 @@ fn editors_shelf(detail: GenreDetail) -> Option<GenreSection> {
 /// The shelf of editors' picks stored under `key` within `KEEP_EDITORS`. This blocks on
 /// sqlite.
 fn remembered(cache: &storage::Cache, key: &str) -> Option<GenreSection> {
-    crate::cached::read::<StoredEditors>(cache, key)
-        .filter(|stored| crate::unix_time::fresh(stored.saved, KEEP_EDITORS))
-        .map(|stored| stored.shelf)
+    let stored = cache.read(key, |text| serde_json::from_str::<Stored>(text).ok());
+    match stored {
+        Ok(stored) => stored
+            .flatten()
+            .filter(|stored| now().saturating_sub(stored.saved) < KEEP_EDITORS.as_secs())
+            .map(|stored| stored.shelf),
+        Err(error) => {
+            log::warn!("home: {error:#}");
+            None
+        }
+    }
 }
 
 /// Stores the shelf of editors' picks under `key`, replacing the one kept before. This blocks
 /// on sqlite.
 fn remember(cache: &storage::Cache, key: &str, shelf: GenreSection) {
-    let saved = crate::unix_time::seconds();
-    let stored = StoredEditors { saved, shelf };
-    if let Err(error) = crate::cached::write(cache, key, &stored, saved) {
+    let saved = now();
+    let written = serde_json::to_string(&Stored { saved, shelf })
+        .map_err(anyhow::Error::from)
+        .and_then(|value| cache.write(key, &value, saved as i64));
+    if let Err(error) = written {
         log::warn!("home: cannot store the editors' picks: {error:#}");
     }
 }
@@ -812,22 +826,32 @@ fn remembered_feed(
     key: &str,
     signed: Option<&str>,
 ) -> Option<(String, HomeFeed)> {
-    crate::cached::read::<StoredFeed>(cache, key)
-        .filter(|stored| crate::unix_time::fresh(stored.saved, KEEP_FEED))
-        .filter(|stored| signed.is_none_or(|signed| signed == stored.account))
-        .map(|stored| (stored.account, stored.feed))
+    let stored = cache.read(key, |text| serde_json::from_str::<StoredFeed>(text).ok());
+    match stored {
+        Ok(stored) => stored
+            .flatten()
+            .filter(|stored| now().saturating_sub(stored.saved) < KEEP_FEED.as_secs())
+            .filter(|stored| signed.is_none_or(|signed| signed == stored.account))
+            .map(|stored| (stored.account, stored.feed)),
+        Err(error) => {
+            log::warn!("home: {error:#}");
+            None
+        }
+    }
 }
 
 /// Stores the feed `account`'s provider sent, replacing the one kept before. This blocks on
 /// sqlite.
 fn remember_feed(cache: &storage::Cache, key: &str, account: String, feed: HomeFeed) {
-    let saved = crate::unix_time::seconds();
-    let stored = StoredFeed {
+    let saved = now();
+    let written = serde_json::to_string(&StoredFeed {
         saved,
         account,
         feed,
-    };
-    if let Err(error) = crate::cached::write(cache, key, &stored, saved) {
+    })
+    .map_err(anyhow::Error::from)
+    .and_then(|value| cache.write(key, &value, saved as i64));
+    if let Err(error) = written {
         log::warn!("home: cannot store the feed: {error:#}");
     }
 }
@@ -842,6 +866,13 @@ fn feed_key(slug: &str) -> String {
 /// country, so another account on the same provider never reads them.
 fn editors_key(slug: &str, account: &str) -> String {
     format!("home-editors-v2/{slug}/{account}")
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 fn picks(library: &Entity<Library>, shelf: Shelf, seed: u64, cx: &App) -> Rc<Vec<Track>> {

@@ -11,9 +11,9 @@ use ui::{
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, DragMoveEvent, Entity, EventEmitter, FontWeight, MouseButton, Pixels,
-    Point, Render, ScrollEvent, ScrollHandle, SharedString, SpringConfig, StyleRefinement,
-    TouchPhase, svg,
+    AnyElement, App, Context, DragMoveEvent, Entity, EventEmitter, FontWeight, MouseButton,
+    MouseDownEvent, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString, SpringConfig,
+    StyleRefinement, TouchPhase, svg,
 };
 use gpui::{Window, div, px};
 use music::{ItemId, Shape, Track};
@@ -97,20 +97,11 @@ pub(crate) struct SidebarLeft {
     narrow: bool,
     cramped: bool,
     forced: Option<bool>,
-    /// The width and fold an edge drag started from, which a drag that closes the sidebar
-    /// puts back so it reopens the way it was.
-    grabbed: Option<(Pixels, bool)>,
-    /// Whether an edge drag is held below half the rail, which closes the sidebar on release.
-    closing: bool,
-    /// Whether the sidebar still slides away after closing, so it keeps drawing until it is gone.
-    lingering: bool,
-    /// How many times the listener has opened or closed the sidebar. The page springs aside only
-    /// when this moves, so an edge drag or a window resize never sets the sidebar sliding.
-    slides: usize,
-    /// How far the overlaid sidebar stands out of the window's edge, from hidden at 0 to open at
-    /// 1. It springs there and back, and follows a finger dragging it.
+    resize: super::SidebarResize,
+    /// How far a phone's drawer stands out of the window's edge, from hidden at 0 to open at 1.
+    /// It springs there and back, and follows a finger dragging it.
     slide: Option<Sprung>,
-    /// The finger dragging at the moment, if it started over the page or the sidebar.
+    /// The finger dragging at the moment, if it started over the page or the drawer.
     pull: Option<Pull>,
     /// Whether a back gesture holds the overlaid sidebar partly shut.
     receding: bool,
@@ -186,10 +177,7 @@ impl SidebarLeft {
             narrow: false,
             forced: None,
             cramped: false,
-            grabbed: None,
-            closing: false,
-            lingering: false,
-            slides: 0,
+            resize: Default::default(),
             slide: None,
             pull: None,
             receding: false,
@@ -236,10 +224,14 @@ impl SidebarLeft {
 
     /// Whether the sidebar is drawn over the page: open, or on its way there or back.
     pub fn overlays(&self) -> bool {
-        self.cramped && (self.is_open() || self.shown() > 0.)
+        let shows = match ui::touch::touch_layout() {
+            true => self.shown() > 0.,
+            false => self.resize.shown > Pixels::ZERO,
+        };
+        self.cramped && (self.is_open() || shows)
     }
 
-    /// How far the overlaid sidebar stands out of the window's edge, from hidden at 0 to open at 1.
+    /// How far a phone's drawer stands out of the window's edge, from hidden at 0 to open at 1.
     fn shown(&self) -> f32 {
         self.slide.map_or_else(
             || match self.is_open() {
@@ -256,35 +248,41 @@ impl SidebarLeft {
         self.narrow && !self.cramped
     }
 
-    /// Whether the sidebar is drawn as the rail, by choice or because the window is narrow.
+    /// Whether the sidebar is drawn as the rail, which it is whenever its current width is
+    /// below halfway between the rail and the minimum, partway through a slide or drag too.
     fn folded(&self) -> bool {
-        self.rail || self.squeezed()
+        self.breadth() < (self.rail_width + MIN_WIDTH) / 2.
     }
 
-    /// Keeps a closed sidebar drawn while it slides away beside the page.
-    pub fn linger(&mut self, lingering: bool, cx: &mut Context<Self>) {
-        if self.lingering != lingering {
-            self.lingering = lingering;
+    /// Takes the width the workspace shows this frame, so the sidebar keeps drawing until a
+    /// slide or drag is over.
+    pub(crate) fn present(&mut self, shown: Pixels, target: Pixels, cx: &mut Context<Self>) {
+        if self.resize.present(shown, target, self.rail_width) {
             cx.notify();
         }
     }
 
     pub fn slides(&self) -> usize {
-        self.slides
+        self.resize.slides
     }
 
     /// How wide the sidebar is when it shows, whether or not it shows now.
     pub fn breadth(&self) -> Pixels {
-        match (self.closing, self.folded()) {
-            (true, _) => Pixels::ZERO,
-            (false, true) => self.rail_width,
-            (false, false) => self.width,
+        self.resize.panel.unwrap_or_else(|| self.rest_width())
+    }
+
+    /// The width the sidebar settles at once no drag or slide moves it.
+    fn rest_width(&self) -> Pixels {
+        match self.rail || self.squeezed() {
+            true => self.rail_width,
+            false => self.width,
         }
     }
 
-    /// Step before the workspace decides whether to mount the overlay. On the last
-    /// frame the page must lose the shield as soon as the drawer reaches zero.
-    pub fn advance_overlay(&mut self, window: &Window, cx: &App) -> Pixels {
+    /// Steps a phone's drawer and answers how much of it shows. This runs before the workspace
+    /// decides whether to mount the drawer, so on the last frame the page loses the shield as
+    /// soon as the drawer is gone.
+    pub fn advance_drawer(&mut self, window: &Window, cx: &App) -> Pixels {
         if !self.cramped {
             self.slide = None;
             return Pixels::ZERO;
@@ -370,6 +368,7 @@ impl SidebarLeft {
         if !self.covers() {
             return;
         }
+        self.resize.slides += 1;
         self.forced = Some(false);
         cx.emit(Pulled);
         cx.notify();
@@ -401,14 +400,19 @@ impl SidebarLeft {
     }
 
     pub fn occupied_width(&self) -> Pixels {
-        match self.is_open() && !self.overlays() {
-            true => self.breadth(),
+        match self.is_open() {
+            true => self.resize.drag.unwrap_or_else(|| self.rest_width()),
             false => Pixels::ZERO,
         }
     }
 
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
-        self.slides += 1;
+        // Arranging panels holds a full sidebar open, so a toggle there would only flip the saved
+        // state and hide it once the user is done.
+        if self.arranging && !self.cramped {
+            return;
+        }
+        self.resize.slides += 1;
         match self.cramped {
             true => {
                 self.forced = Some(!self.is_open());
@@ -456,41 +460,26 @@ impl SidebarLeft {
         cx.refresh_windows();
     }
 
-    /// Follows a drag of the edge. Below half the rail the sidebar shrinks to nothing but keeps
-    /// its edge, so the drag can still bring it back, and it closes once the drag lets go.
-    /// Otherwise it folds to the rail below halfway between the rail and `MIN_WIDTH` and
-    /// unfolds above it, except while the window holds the sidebar on the rail.
-    fn resize(&mut self, width: Pixels, cx: &mut Context<Self>) {
-        self.grabbed.get_or_insert((self.width, self.rail));
-        self.closing = width < self.rail_width / 2.;
-        if !self.closing && !self.squeezed() {
-            let rail = width < (self.rail_width + MIN_WIDTH) / 2.;
-            if !rail {
-                self.width = width.max(MIN_WIDTH);
-            }
-            self.rail = rail;
-            self.persist(cx);
-        }
-        cx.notify();
-    }
-
-    /// Ends an edge drag. One let go of below half the rail closes the sidebar with the width
-    /// and fold the drag started from, so the toggle reopens it as it was. Runs inside a render,
-    /// so it asks for a window refresh for the title bar's toggle to follow.
-    fn settle(&mut self, cx: &mut Context<Self>) {
-        let grabbed = self.grabbed.take();
-        if !std::mem::take(&mut self.closing) {
+    /// Ends an edge drag. One let go of at zero closes the sidebar and keeps the saved width and
+    /// fold, so the toggle reopens it as it was. Runs inside a render, so it asks for a window
+    /// refresh for the title bar's toggle to follow.
+    pub(crate) fn settle(&mut self, cx: &mut Context<Self>) {
+        let Some(width) = self.resize.drag.take() else {
             return;
-        }
-        if let Some((width, rail)) = grabbed {
-            self.width = width;
-            self.rail = rail;
-        }
-        match self.cramped {
-            true => self.forced = Some(false),
-            false => self.open = false,
+        };
+        if width == Pixels::ZERO {
+            match self.cramped {
+                true => self.forced = Some(false),
+                false => self.open = false,
+            }
+        } else if !self.squeezed() {
+            self.rail = width == self.rail_width;
+            if !self.rail {
+                self.width = width;
+            }
         }
         self.persist(cx);
+        cx.notify();
         cx.refresh_windows();
     }
 
@@ -520,7 +509,11 @@ impl SidebarLeft {
                         .into_any_element(),
                 );
             }
-            rows.extend(self.accounts(cx));
+            // With no title bar on a phone, its account menu and settings button stand here.
+            match ui::touch::touch_layout() {
+                true => rows.extend(self.accounts(cx)),
+                false => rows.push(self.gap(cx)),
+            }
             return rows;
         }
         let draw = |slot: Slot, cx: &App| {
@@ -544,7 +537,9 @@ impl SidebarLeft {
         if some_library && !folded {
             rows.push(self.gap(cx));
         }
-        rows.extend(self.accounts(cx));
+        if ui::touch::touch_layout() {
+            rows.extend(self.accounts(cx));
+        }
         rows
     }
 
@@ -957,14 +952,16 @@ impl SidebarLeft {
         let accent = theme.sidebar_accent;
         let destination = Destination::from(&pin);
         // A station has no page of its own, so its row tunes in rather than opening one
-        let station = (pin.kind == PinKind::Station).then(|| Track {
+        let station = (pin.kind == PinKind::Radio).then(|| Track {
             id: Some(state::pinned_track(&pin)),
             name: pin.title.clone(),
             cover: pin.cover.as_deref().map(Into::into),
             playable: true,
             ..Track::default()
         });
-        let active = station.is_none() && destination == self.trail.read(cx).current();
+        // and a provider's station has none either, so its row plays it
+        let starts = pin.kind == PinKind::Station;
+        let active = station.is_none() && !starts && destination == self.trail.read(cx).current();
         let opened = pin.clone();
         let target = pin.clone();
         let aimed = self.drop_into.as_ref() == Some(&pin);
@@ -988,6 +985,7 @@ impl SidebarLeft {
         let warmed = origin.clone();
         let live = station.is_some();
         let (started, pressed) = (station.clone(), station);
+        let played = origin.clone().filter(|_| starts);
 
         let folded = self.folded();
         let key = format!("{}-{}", pin.kind.key(), pin.id);
@@ -1038,12 +1036,17 @@ impl SidebarLeft {
                         .playback
                         .update(cx, |playback, cx| playback.toggle_play(cx)),
                     Some(track) => tune_all(track, cx),
-                    None => navigate(destination.clone(), cx),
+                    None => match &played {
+                        Some(origin) => this
+                            .playback
+                            .update(cx, |playback, cx| playback.toggle_origin(origin, cx)),
+                        None => navigate(destination.clone(), cx),
+                    },
                 }
             }))
-            .menu(cx.listener(move |this, position: &Point<Pixels>, _, cx| {
+            .menu(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                 this.track_menu.reset(cx);
-                this.context_menu = Some((opened.clone(), *position));
+                this.context_menu = Some((opened.clone(), event.position));
                 cx.notify();
             }))
             .when_else(
@@ -1189,12 +1192,11 @@ impl Render for SidebarLeft {
             self.dropping = false;
             self.drop_gap = None;
             self.drop_into = None;
-            self.settle(cx);
         }
-        let closing = self.closing;
 
         let overlaid = self.overlays();
-        if self.cramped && !overlaid {
+        let drawer = ui::touch::touch_layout();
+        if drawer && !overlaid {
             return div().hidden().into_any_element();
         }
 
@@ -1203,11 +1205,17 @@ impl Render for SidebarLeft {
         rows.extend(self.pins(window, cx));
 
         let rail = self.folded();
-        // With no title bar over the sidebar, its first row keeps clear of the cutout itself.
-        let cutout = match ui::touch::touch_layout() {
+        // With no title bar over a phone's drawer, its first row keeps clear of the cutout itself.
+        let cutout = match drawer {
             true => window.insets().effective().top,
             false => Pixels::ZERO,
         };
+        let bottom = super::Chrome::bottom(cx);
+        let perch = ui::return_top("sidebar-return-top", &self.scrollbar, cx);
+        // Fade through the layout change using the spring's actual width, so reversing
+        // the grip reverses the fade too.
+        let fold = ((MIN_WIDTH - self.breadth()) / (MIN_WIDTH - self.rail_width)).clamp(0., 1.);
+        let opacity = 0.25 + 0.75 * (1. - 2. * fold).abs();
         // The rail is too narrow to give the bar a strip of its own, so there it only marks
         // where the rows are while they scroll.
         self.scrollbar
@@ -1216,10 +1224,23 @@ impl Render for SidebarLeft {
         let panel = Panel::new("sidebar-left", Side::Left, self.breadth())
             .limits(Pixels::ZERO, MAX_WIDTH)
             .reach(self.ceiling(window, cx))
-            .grip_above(super::Chrome::bottom(cx))
+            .grip_above(bottom)
             .clears_scrollbar(!rail)
-            .when(!overlaid || self.shown() == 1., |panel| {
-                panel.on_resize(cx.listener(|this, width: &Pixels, _, cx| this.resize(*width, cx)))
+            .when(!drawer, |panel| {
+                panel.on_resize(cx.listener(|this, width: &Pixels, _, cx| {
+                    let width = match this.squeezed() {
+                        true => (*width).min(this.rail_width),
+                        false => *width,
+                    };
+                    // Arranging the bars holds a full sidebar open, so a drag stops at the rail.
+                    let width = match this.arranging && !this.cramped {
+                        true => width.max(this.rail_width),
+                        false => width,
+                    };
+                    this.resize
+                        .drag_to(width, this.rest_width(), this.rail_width, MIN_WIDTH);
+                    cx.notify();
+                }))
             })
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<DraggedPin>, _, cx| {
@@ -1255,9 +1276,10 @@ impl Render for SidebarLeft {
                 }
                 cx.notify();
             }))
-            .when(!overlaid && !self.is_open() && !self.lingering, |this| {
-                this.hidden()
-            })
+            .when(
+                !drawer && !self.is_open() && self.resize.shown == Pixels::ZERO,
+                |this| this.hidden(),
+            )
             .bg(sidebar_bg)
             .rounded_bl(foot)
             // Beside the page the sheet's own edge parts them. An overlaid sidebar floats over
@@ -1266,32 +1288,29 @@ impl Render for SidebarLeft {
                 true => sidebar_border,
                 false => gpui::transparent_black(),
             })
-            // A sidebar dragged shut keeps only its edge until the drag lets go.
-            .when(closing, |this| this.border_r_0())
-            // Its rows start clear of a cutout at that edge.
             .when(overlaid, |this| {
-                this.occlude()
-                    .absolute()
-                    .left_0()
-                    .top_0()
-                    .bottom_0()
-                    .pl(window.insets().effective().left)
+                let this = this.occlude().absolute().top_0().bottom_0();
+                match drawer {
+                    // The overlay moves the drawer, whose rows start clear of a cutout at that
+                    // edge.
+                    true => this.left_0().pl(window.insets().effective().left),
+                    false => this.left(self.resize.shown - self.breadth()),
+                }
             })
             .child(
                 div()
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .when(closing, |this| this.hidden())
                     .child(
                         Scroller::new("sidebar-left-rows", &self.scrollbar)
-                            .bottom_inset(super::Chrome::bottom(cx))
+                            .bottom_inset(bottom)
                             // The rows start right under the title bar, so they fade out there
                             // as they scroll away instead of being cut off at its edge.
                             .fade_scrolled(theme.metrics.inset)
                             // Above an opaque player bar they end at its edge, so they fade out
                             // there too. A translucent one lets them pass under it instead.
-                            .fade_remaining(match super::Chrome::bottom(cx) > Pixels::ZERO {
+                            .fade_remaining(match bottom > Pixels::ZERO {
                                 true => Pixels::ZERO,
                                 false => theme.metrics.inset,
                             })
@@ -1314,30 +1333,51 @@ impl Render for SidebarLeft {
                                     .pt(theme.metrics.pad.max(cutout))
                                     .pb_3()
                                     .map(|column| match rail {
-                                        true => column.px(window.rem_size() * RAIL_INSET),
+                                        true => column.px(window.rem_size() * RAIL_INSET
+                                            + (self.breadth() - self.rail_width) / 2.),
                                         false => column.px_3(),
                                     })
                                     // Leave the last row somewhere to go, clear of the
                                     // button that floats over the bottom.
                                     .pb(ui::perch_room(cx))
+                                    .when(opacity < 1., |column| column.opacity(opacity))
                                     .children(rows),
                             ),
                     )
-                    .children(
-                        ui::return_top("sidebar-return-top", &self.scrollbar, cx)
-                            .map(|perch| super::Chrome::sidebar_perch(perch, cx)),
-                    ),
+                    .children(perch.map(|perch| super::Chrome::sidebar_perch(perch, cx))),
             )
             .children(self.menu(cx));
 
-        panel.into_any_element()
+        match overlaid && !drawer {
+            false => panel.into_any_element(),
+            true => div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .child(
+                    Shield::new("sidebar-shield")
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _: &MouseDownEvent, _, cx| this.dismiss(cx)),
+                        ),
+                )
+                .child(panel)
+                .into_any_element(),
+        }
     }
 }
 
 impl SidebarLeft {
-    /// Move the drawer as a unit. The shield changes opacity independently of the rows.
+    /// A phone's drawer over the page, moved as a unit. The shield changes opacity independently of the rows.
     /// Redraw at rest so the resize grip and scroll measurements are current.
-    pub(crate) fn overlay(sidebar: &Entity<Self>, cx: &App) -> impl IntoElement {
+    pub(crate) fn drawer(sidebar: &Entity<Self>, cx: &App) -> impl IntoElement {
         let view = sidebar.read(cx);
         let width = view.breadth();
         let shown = view.shown();

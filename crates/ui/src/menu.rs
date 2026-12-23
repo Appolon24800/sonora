@@ -50,6 +50,7 @@ const PRIORITY: usize = 2;
 type Close = Rc<dyn Fn(&(), &mut Window, &mut App) + 'static>;
 type Action = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 type StillHeld = Rc<dyn Fn(&App) -> bool>;
+type Shown = Rc<dyn Fn(&mut App)>;
 type Header = Box<dyn FnOnce(Option<MenuPress>) -> AnyElement + 'static>;
 
 /// The open menu's close, with the mark of the menu that armed it.
@@ -646,6 +647,7 @@ pub struct Menu {
     touch_parent: Option<TouchParent>,
     /// On a phone, closes every open submenu, so the menu opens on its first list next time.
     touch_reset: Option<Rc<dyn Fn()>>,
+    shown: Option<Shown>,
 }
 
 impl Menu {
@@ -670,7 +672,16 @@ impl Menu {
             beside: None,
             touch_parent: None,
             touch_reset: None,
+            shown: None,
         }
+    }
+
+    /// Runs `shown` after each frame that draws the menu, so a submenu can start work the
+    /// moment it opens, such as fetching what one of its items copies. It runs again every
+    /// frame the menu stays open, so it has to be cheap to repeat.
+    pub fn on_shown(mut self, shown: impl Fn(&mut App) + 'static) -> Self {
+        self.shown = Some(Rc::new(shown));
+        self
     }
 
     pub fn item(mut self, item: MenuItem) -> Self {
@@ -854,12 +865,16 @@ impl RenderOnce for Menu {
             beside,
             touch_parent: _,
             touch_reset,
+            shown,
         } = menu;
         let touch = crate::touch::touch_layout();
         // Long-press menus are opened by the touch gesture itself. The pointer must be free to
         // lift without the desktop drag-to-pick behavior selecting a row.
         let pressed = pressed.filter(|_| !touch);
         let header = header.map(|header| header(pressed.clone()));
+        if let Some(shown) = shown {
+            cx.defer(move |cx| shown(cx));
+        }
 
         if let Some(search) = search.as_ref() {
             search.hold(window, cx);
@@ -1092,7 +1107,6 @@ impl RenderOnce for Menu {
                                 .flex_col()
                                 .flex_1()
                                 .min_w_0()
-                                .gap_1()
                                 .child(
                                     div()
                                         .truncate()

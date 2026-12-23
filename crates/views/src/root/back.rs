@@ -4,22 +4,21 @@
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Bounds, Context, Entity, Pixels, Point, SpanId, StyleRefinement, Window, div,
+    AnyElement, App, Bounds, Context, Entity, Pixels, Point, SpanId, StyleRefinement, Window, div,
 };
 use router::{Destination, back, forward};
 use state::{ArtistDetail, Detail, GenreDetails, Profile, SongDetail};
-use ui::{ActiveTheme as _, INPUT_CONTEXT};
+use ui::{ActiveTheme as _, INPUT_CONTEXT, Scrollbar};
 
 use super::{Ground, Root, RootView, Screens, parting};
 use crate::chrome::{Chrome, PlayerBar};
-use crate::screens::library::Place as LibraryPlace;
-use crate::screens::settings::Place as SettingsPlace;
+use crate::screens::settings::WayBack;
 use crate::shared::peel::{BackGesture, Marked, Peel, Peeled, Pose};
 use crate::{ArtistView, DetailView, FolderView, GenreView, SongView, UserView};
 
-/// How many frames a page turned forward again stays under its last frame, which the window's
-/// insets and a list's scroll may take to settle.
-const COVER: u8 = 8;
+/// How many frames a page just turned draws again under the last frame of another. A page that
+/// measures itself, as a table under a folding header does, only stands right after a few.
+const SETTLE: u8 = 8;
 
 /// What the system back action would do now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +43,8 @@ enum Preview {
         peel: Peel,
         origin: Destination,
         kept: Kept,
+        /// How far the page being left is scrolled, which it holds until it has settled again.
+        scrolls: Vec<(Entity<Scrollbar>, Point<Pixels>)>,
         /// The frames left to cover the page turned forward again, once it is.
         cover: Option<u8>,
     },
@@ -59,6 +60,8 @@ pub(super) struct Backing {
     turn: SpanId,
     /// Where the root itself is turning to, which it shows without an entrance.
     turning: Option<Destination>,
+    /// How many more frames the page on show draws again to settle.
+    settling: u8,
     /// Whether the system was last told that back has something to do here.
     held: Option<bool>,
 }
@@ -75,8 +78,7 @@ enum Kept {
     Folder(Option<Entity<FolderView>>),
     Song(Entity<SongView>, Entity<SongDetail>),
     User(Entity<UserView>, Entity<Profile>),
-    Library(LibraryPlace),
-    Settings(SettingsPlace),
+    Settings(WayBack),
 }
 
 impl Kept {
@@ -109,14 +111,15 @@ impl Kept {
                 screens.user = view;
                 screens.user_profile = profile;
             }
-            Self::Library(place) => screens.library.update(cx, |view, cx| view.put(place, cx)),
-            Self::Settings(place) => screens.settings.update(cx, |view, cx| view.put(place, cx)),
+            Self::Settings(way) => screens
+                .settings
+                .update(cx, |view, _| view.find_way_back(way)),
         }
     }
 
     /// Whether this has to wait until the page is on show again, rather than come before it.
     fn waits(&self) -> bool {
-        matches!(self, Self::Library(_) | Self::Settings(_))
+        matches!(self, Self::Settings(_))
     }
 }
 
@@ -136,7 +139,6 @@ impl Root {
                 .artist
                 .as_ref()
                 .is_some_and(|artist| artist.read(cx).escapes()),
-            Destination::Song(_) => screens.song.read(cx).escapes(),
             Destination::Customize => true,
             Destination::Library(_) => screens.library.read(cx).showing_downloads(),
             _ => false,
@@ -296,8 +298,17 @@ impl Root {
     fn turn_back(&mut self, peel: Peel, cx: &mut Context<Self>) -> Option<Preview> {
         let trail = router::trail(cx).read(cx);
         let (origin, before) = (trail.current(), trail.previous()?);
+        let scrolls = self
+            .bars(&origin, cx)
+            .into_iter()
+            .map(|bar| {
+                let at = bar.read(cx).scroll().offset();
+                (bar, at)
+            })
+            .collect();
         let kept = self.keep(&origin, &before, cx);
         self.backing.turn += 1;
+        self.backing.settling = SETTLE;
         self.backing.turning = Some(before);
         Chrome::hold_status(true, cx);
         back(cx);
@@ -305,8 +316,58 @@ impl Root {
             peel,
             origin,
             kept,
+            scrolls,
             cover: None,
         })
+    }
+
+    /// What scrolls `page`, for the pages whose scroll does not outlive being left for a moment.
+    fn bars(&self, page: &Destination, cx: &App) -> Vec<Entity<Scrollbar>> {
+        let screens = &self.screens;
+        let detail = |view: &Option<Entity<DetailView>>| {
+            view.as_ref()
+                .map(|view| view.read(cx).bars())
+                .unwrap_or_default()
+        };
+        match page {
+            Destination::Album(_) => detail(&screens.album),
+            Destination::Playlist(_) => detail(&screens.playlist),
+            Destination::Artist(_) => screens
+                .artist
+                .as_ref()
+                .map(|view| view.read(cx).bars())
+                .unwrap_or_default(),
+            Destination::Library(_) => screens.library.read(cx).bars(),
+            Destination::Settings(_) => screens.settings.read(cx).bars(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Draws a page just turned again for the frames it takes to settle, and holds one that came
+    /// back at the scroll it was left at.
+    pub(super) fn settle_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(left) = self.backing.settling.checked_sub(1) else {
+            return;
+        };
+        self.backing.settling = left;
+        cx.on_next_frame(window, |this, _, cx| {
+            if let Some(Preview::Page {
+                scrolls,
+                cover: Some(_),
+                ..
+            }) = &this.backing.preview
+            {
+                for (bar, at) in scrolls {
+                    let scroll = bar.read(cx).scroll();
+                    if scroll.offset() != *at {
+                        scroll.set_offset(*at);
+                    }
+                }
+            }
+            let page = this.shells.workspace.read(cx).page();
+            App::notify(cx, page);
+            cx.notify();
+        });
     }
 
     /// Goes forward again to the page a gesture had turned back.
@@ -371,8 +432,7 @@ impl Root {
                     std::mem::replace(&mut screens.user_profile, profile),
                 )
             }
-            (Destination::Library(_), _) => Kept::Library(screens.library.read(cx).place(cx)),
-            (page, _) if page.in_settings() => Kept::Settings(screens.settings.read(cx).place(cx)),
+            (page, _) if page.in_settings() => Kept::Settings(screens.settings.read(cx).way_back()),
             _ => Kept::Nothing,
         }
     }
@@ -478,7 +538,8 @@ impl Root {
                 return None;
             }
             // Flat again: its view takes over, under the last frame until it stands as it did.
-            *cover = Some(COVER);
+            *cover = Some(SETTLE + 1);
+            self.backing.settling = SETTLE;
             let pose = peel.still();
             cx.defer_in(window, |this, _, cx| this.lay_down(cx));
             window.request_animation_frame();

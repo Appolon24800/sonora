@@ -918,14 +918,9 @@ impl Theme {
         cx.refresh_windows();
     }
 
-    /// Crossfades to `look` at the listener's pace, or switches at once under reduced motion.
     pub fn fade(look: Look, overrides: &ThemeOverrides, cx: &mut App) {
-        if cx.reduce_motion() {
-            return Self::set(look, overrides, cx);
-        }
         let from = *cx.theme();
         let to = Self::for_look(resolve(look, cx), overrides);
-        let span = crate::motion::paced(FADE).as_secs_f32().max(f32::EPSILON);
 
         cx.default_global::<Transition>().task = None;
         cx.set_global(from.mixed(&to, 0.));
@@ -944,7 +939,8 @@ impl Theme {
             let start = Instant::now();
             loop {
                 cx.background_executor().timer(interval).await;
-                let delta = start.elapsed().as_secs_f32() / span;
+
+                let delta = start.elapsed().as_secs_f32() / FADE.as_secs_f32();
                 let step = match delta >= 1. {
                     true => to,
                     false => from.mixed(&to, ease_out(delta)),

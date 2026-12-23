@@ -6,10 +6,7 @@ use gpui::{
 };
 use i18n::t;
 use state::Playback;
-use ui::{
-    ActiveTheme as _, Button, GLASS_FILL, Glass as _, Menu, MenuItem, Picker, Popover, Popovers,
-    Rising as _, Scrubber, ScrubberState,
-};
+use ui::{ActiveTheme as _, Button, GLASS_FILL, Glass as _, Rising as _, Scrubber, ScrubberState};
 
 use crate::shared::format::percent;
 
@@ -23,7 +20,6 @@ pub(crate) const VOLUME_BUBBLE_LIFT: Pixels = px(18.);
 const ZONE: f32 = 14.;
 /// The space between the button and the panel over it.
 const GAP: f32 = 2.;
-const VOLUME_MENU: &str = "volume-controls";
 
 /// What a view keeps for a volume button whose slider rises over it while the pointer is on
 /// the button, the slider or the space between them.
@@ -34,7 +30,6 @@ pub(crate) struct RisingVolume {
     /// Whether the slider is being dragged, which keeps it up wherever the pointer goes.
     pub(crate) held: bool,
     slider: ScrubberState,
-    popovers: Popovers,
 }
 
 impl RisingVolume {
@@ -45,7 +40,6 @@ impl RisingVolume {
             over_panel: false,
             held: false,
             slider: ScrubberState::new(id),
-            popovers: Popovers::default(),
         }
     }
 
@@ -57,11 +51,6 @@ impl RisingVolume {
     /// Whether the pointer rests on any part of the control.
     pub(crate) fn parked(&self) -> bool {
         self.over_button || self.over_zone || self.over_panel
-    }
-
-    /// Whether a tap opened the volume popover.
-    pub(crate) fn menu_open(&self) -> bool {
-        self.popovers.shows(VOLUME_MENU)
     }
 
     /// Forgets where the pointer was, for a view that is shown again and hears hover afresh.
@@ -76,6 +65,8 @@ impl RisingVolume {
 pub(crate) trait VolumeHost: Sized + 'static {
     fn volume(&mut self) -> &mut RisingVolume;
     fn playback(&self) -> &Entity<Playback>;
+    /// Called when a volume drag ends, for a host that paused something while it was held.
+    fn released(&mut self, _cx: &mut Context<Self>) {}
 }
 
 /// Turns the volume by one notch for each step of the wheel, and keeps the wheel from the page.
@@ -143,55 +134,19 @@ pub(crate) fn volume_slider<V: VolumeHost>(
         )
 }
 
-/// A compact volume control. On touch layouts a tap opens the slider and mute button. With a
-/// pointer, hovering over the mute button reveals a vertical slider.
+/// The mute button with a vertical slider that rises over it on hover, for a place with no room
+/// for a slider beside the button. `volume` and `playback` are the host's own. A `frosted` button and
+/// panel float over artwork and blur what is under them.
 pub(crate) fn rising_volume<V: VolumeHost>(
     volume: &RisingVolume,
     playback: &Entity<Playback>,
     frosted: bool,
-    touch: bool,
     cx: &mut Context<V>,
 ) -> gpui::Div {
     let theme = *cx.theme();
-    let level = playback.read(cx).shown_volume(cx);
-    if ui::touch::touch_layout() {
-        let controls = volume_slider(
-            &volume.slider,
-            None,
-            volume.held,
-            theme.metrics.cover,
-            playback,
-            cx,
-        );
-        return div().flex_none().child(
-            Popover::new(VOLUME_MENU, volume.popovers.clone())
-                .button(
-                    Button::new("volume")
-                        .ghost()
-                        .when(frosted, Button::frosted)
-                        .small()
-                        .when(touch, |button| {
-                            button.min_hit_size(theme.metrics.touch_target)
-                        })
-                        .icon(volume_icon(level))
-                        .snapping()
-                        .tooltip_above("equalizer-status-volume"),
-                )
-                .menu(
-                    Menu::new(VOLUME_MENU)
-                        .name(t!("equalizer-status-volume"))
-                        .w(Picker::WIDE)
-                        .right_0()
-                        .item(
-                            MenuItem::new("volume-controls-row", t!("equalizer-status-volume"))
-                                .content(controls),
-                        ),
-                ),
-        );
-    }
-
     let hazy = frosted && ui::blurring(cx);
     let zone = px(ZONE);
+    let level = playback.read(cx).shown_volume(cx);
     let muted = playback.read(cx).muted(cx);
     let open = volume.open();
     let span = theme.metrics.control_small + zone * 2.;
@@ -332,6 +287,7 @@ fn volume_scrubber<V: VolumeHost>(
             this.volume().held = false;
             this.playback()
                 .update(cx, |playback, cx| playback.end_volume_slide(cx));
+            this.released(cx);
             cx.notify();
         }))
 }

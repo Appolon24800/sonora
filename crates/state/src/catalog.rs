@@ -6,13 +6,15 @@ use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use futures::StreamExt as _;
 use moka::{future::Cache, sync::Cache as SyncCache};
+use music::Features;
+use music::features::SongPages;
 use music::{
     Album, AlbumCatalogue, AlbumDetail, Artist, ArtistCatalogue, ArtistProfile, Credit,
     GenreDetail, ItemId, MediaKind, MusicApi, Playlist, PlaylistDetail, PlaylistPreview, Track,
 };
 use tokio::sync::mpsc;
 
-use crate::playlist_pages::{PlaylistPages, Stamp};
+use crate::playlist_pages::{self, PlaylistPages, Stamp};
 
 const ARTISTS: usize = 32;
 const ARTIST_PROFILES: usize = 64;
@@ -57,6 +59,11 @@ trait CatalogBackend: Send + Sync {
     async fn artist_profile(&self, id: &str) -> Result<ArtistProfile>;
     async fn artist_images(&self, ids: Vec<String>) -> Result<HashMap<String, String>>;
     async fn track(&self, id: &str) -> Result<Track>;
+    /// The track `id` as the song page shows it, which is the plain track unless the provider
+    /// learns more on a song's own page.
+    async fn song_track(&self, id: &str) -> Result<Track> {
+        self.track(id).await
+    }
     async fn credits(&self, _id: &str) -> Result<Vec<Credit>> {
         Ok(Vec::new())
     }
@@ -92,9 +99,10 @@ trait CatalogBackend: Send + Sync {
     ) -> Result<GenreDetail>;
 }
 
-/// The signed-in provider. An album or playlist it hands over is kept in the cache and copied
-/// into every queue it plays from, so its tracks share their repeated text on the way in.
-struct ApiBackend(Arc<dyn MusicApi>);
+/// The signed-in provider, with what it reads for a song's page where it reads more there. An
+/// album or playlist it hands over is kept in the cache and copied into every queue it plays
+/// from, so its tracks share their repeated text on the way in.
+struct ApiBackend(Arc<dyn MusicApi>, Option<Arc<dyn SongPages>>);
 
 #[async_trait]
 impl CatalogBackend for ApiBackend {
@@ -126,6 +134,12 @@ impl CatalogBackend for ApiBackend {
     }
     async fn track(&self, id: &str) -> Result<Track> {
         self.0.track(id).await
+    }
+    async fn song_track(&self, id: &str) -> Result<Track> {
+        match &self.1 {
+            Some(pages) => pages.song_track(id).await,
+            None => self.0.track(id).await,
+        }
     }
     async fn credits(&self, id: &str) -> Result<Vec<Credit>> {
         self.0.credits(id).await
@@ -273,8 +287,13 @@ impl Drop for Pending {
 }
 
 impl CatalogSource {
-    pub(crate) fn new(client: Arc<dyn MusicApi>) -> Self {
-        Self::from_backend(Arc::new(ApiBackend(client)))
+    /// The catalog of `client`, which reads song pages through the [`SongPages`] of `features`
+    /// where it offers them.
+    pub(crate) fn new(client: Arc<dyn MusicApi>, features: &Features) -> Self {
+        Self::from_backend(Arc::new(ApiBackend(
+            client,
+            features.get::<dyn SongPages>(),
+        )))
     }
 
     fn from_backend(backend: Arc<dyn CatalogBackend>) -> Self {
@@ -449,7 +468,7 @@ impl CatalogSource {
     /// Keeps rows a page made whole itself, by listing the playlist to the end or editing it.
     pub(crate) async fn keep_playlist(&self, playlist: Playlist, tracks: Vec<Track>) {
         let stamp = Stamp::of(&playlist);
-        self.keep(stamp, playlist, tracks, crate::unix_time::milliseconds())
+        self.keep(stamp, playlist, tracks, playlist_pages::now())
             .await;
     }
 
@@ -545,7 +564,7 @@ impl CatalogSource {
     /// not asked for by a library row. No rows of a playlist that says it has some is an error,
     /// since Apple sometimes answers a full playlist as an empty one.
     async fn read_whole(&self, id: &ItemId, stamp: Option<Stamp>) -> Result<PlaylistDetail> {
-        let started = crate::unix_time::milliseconds();
+        let started = playlist_pages::now();
         let mut detail = self.backend.playlist(id.as_str()).await?;
         let mut next = detail.continuation.take();
         while let Some(link) = next {
@@ -630,7 +649,7 @@ impl CatalogSource {
                         })
                 };
                 let (mut track, credits) =
-                    tokio::try_join!(self.backend.track(id), async { Ok(credits.await) })?;
+                    tokio::try_join!(self.backend.song_track(id), async { Ok(credits.await) })?;
                 let album_id = track.album_id.clone();
                 let artist_id = track
                     .artist_refs
