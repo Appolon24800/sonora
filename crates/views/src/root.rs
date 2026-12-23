@@ -1763,7 +1763,7 @@ impl Render for Root {
             RootView::Fullscreen => FullscreenView::crown(window, cx),
             RootView::Workspace => Chrome::crown(window, cx),
         };
-        Chrome::status_titled(bar > Pixels::ZERO, cx);
+        Chrome::status_titled(Chrome::crown(window, cx) > Pixels::ZERO, cx);
         // While fullscreen opens, the workspace it leaves stays whole under the title bar and the
         // player's ground fades in over it. gpui fades each primitive on its own rather than a
         // subtree as one, so fading the workspace out instead would keep its stacked panels

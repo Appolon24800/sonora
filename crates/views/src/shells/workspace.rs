@@ -402,15 +402,22 @@ impl Render for Workspace {
         };
         // An overlaid sidebar floats over the page with an edge of its own and takes no room
         // beside it, so the sheet stays square under it.
+        // The strip beside a phone's cutout is chrome too when no sidebar borders it.
+        let edge = match ui::touch::phone_layout(window) {
+            true => Default::default(),
+            false => window.insets().effective(),
+        };
+        let cut = |side: Pixels| f32::from(side > Pixels::ZERO);
+        let (cut_left, cut_right) = (cut(edge.left), cut(edge.right));
         Chrome::set_sheet(
-            f32::from(left_target > Pixels::ZERO),
-            f32::from(right_target > Pixels::ZERO),
+            f32::from(left_target > Pixels::ZERO).max(cut_left),
+            f32::from(right_target > Pixels::ZERO).max(cut_right),
             underlap,
             cx,
         );
         let (corners, edges) = Chrome::sheet_shape(
-            beside(left, left_breadth),
-            beside(right, right_breadth),
+            beside(left, left_breadth).max(cut_left),
+            beside(right, right_breadth).max(cut_right),
             underlap,
             cx,
         );
@@ -637,7 +644,7 @@ impl Render for Workspace {
                                 .absolute()
                                 .top_0()
                                 .bottom_0()
-                                .right_0()
+                                .right(sides.right)
                                 .w(right)
                                 .rounded_br(foot)
                                 .bg(theme.sidebar),
@@ -655,16 +662,12 @@ impl Render for Workspace {
                             .child(strip().top(top).bottom_0().left_0().w(sides.left))
                             .child(strip().top(top).bottom_0().right_0().w(sides.right))
                     })
-                    // On its side, the strip beside the cutout goes on with what it borders.
-                    .when(!touch && sides.left + sides.right > Pixels::ZERO, |this| {
-                        let strip = |beside: Pixels| {
-                            div().absolute().top_0().bottom_0().bg(match beside {
-                                Pixels::ZERO => theme.background,
-                                _ => theme.sidebar,
-                            })
-                        };
-                        this.child(strip(left).left_0().w(sides.left))
-                            .child(strip(right).right_0().w(sides.right))
+                    // On its side the strips beside the cutout are chrome, as the title bar over
+                    // them is.
+                    .when(theme.transparent && !touch, |this| {
+                        let strip = || div().absolute().top_0().bottom_0().bg(theme.sidebar);
+                        this.child(strip().left_0().w(sides.left))
+                            .child(strip().right_0().w(sides.right))
                     })
                     .when(!overlay, |this| this.child(sidebar))
                     .child(
