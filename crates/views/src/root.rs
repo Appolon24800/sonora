@@ -1626,6 +1626,9 @@ impl Render for Root {
         // lets go as soon as what is left of it is under half a pixel.
         let zooming = self.fullscreen_hidden(window, cx);
         let left = self.fullscreen_left(window, cx);
+        if zooming > 0. || left.is_some() {
+            back::ease_blurs(window, cx);
+        }
         let peeled = self.peeled_player(left, window, cx);
         let away = (zooming > 0. || left.is_some_and(|left| left > 0.))
             && self.shells.fullscreen.read(cx).cover_flies(window);

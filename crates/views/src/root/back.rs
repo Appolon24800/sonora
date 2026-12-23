@@ -601,8 +601,8 @@ impl Root {
     }
 }
 
-/// Blurs at less cost while a gesture moves a page, as scrolling does. The full blur comes back
-/// once it rests.
+/// Blurs at less cost while a gesture moves a page or the player opens or closes, as scrolling
+/// does. The full blur comes back once it rests.
 pub(super) fn ease_blurs(window: &mut Window, cx: &mut App) {
     window.coarsen_backdrops(MOTION_HOLD, cx);
 }
