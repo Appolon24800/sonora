@@ -24,6 +24,10 @@ use ui::{
 
 /// How wide the sign-in card stands.
 const CARD: Pixels = px(400.);
+/// The same card in a window too low for it on a phone's side, with the providers beside the
+/// welcome, and how low that is.
+const CARD_SIDEWAYS: Pixels = px(720.);
+const LOW: Pixels = px(600.);
 /// The app icon over the welcome.
 const ICON: Pixels = px(64.);
 /// The app icon as this platform shows it, registered by the binary's asset source.
@@ -696,37 +700,62 @@ impl Render for LoginView {
         // keeps clear of the bars and the cutout itself.
         let edges = window.insets().effective();
 
+        let low = ui::touch::touch_layout()
+            && !ui::touch::phone_layout(window)
+            && window.viewport_size().height < LOW;
+        // The cutout's room is kept at both sides there, so the card stands in the middle.
+        let (left, right) = match low {
+            true => (edges.left.max(edges.right), edges.left.max(edges.right)),
+            false => (edges.left, edges.right),
+        };
         let card = div()
             .flex()
-            .flex_col()
+            .map(|card| match low {
+                true => card.w(CARD_SIDEWAYS).flex_1().p_6(),
+                false => card.flex_col().w(CARD).p_8(),
+            })
             .gap_6()
-            .w(CARD)
             .max_w_full()
             .min_h_0()
             .max_h_full()
-            .p_8()
             .rounded(ui::corners(theme.radius))
             .border_1()
             .border_color(theme.border.opacity(0.7))
             .bg(theme.background.opacity(0.62))
             .backdrop_blur(FROST)
-            .shadow_lg()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .items_center()
-                    .gap_3()
-                    .child(self.welcome(status, cx))
-                    .when_some(failure, |this, failure| {
-                        this.child(crate::shared::trouble::trouble(failure, true, cx))
-                    })
-                    .when_some(url, |this, url| this.child(self.url_prompt(url))),
-            )
-            .child(self.rows(&providers, pending, waiting, cx))
-            .child(div().flex_none().child(self.divider(cx)))
-            .child(div().flex_none().child(self.offline(pending, cx)));
+            .shadow_lg();
+        let welcome = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .items_center()
+            .gap_3()
+            .child(self.welcome(status, cx))
+            .when_some(failure, |this, failure| {
+                this.child(crate::shared::trouble::trouble(failure, true, cx))
+            })
+            .when_some(url, |this, url| this.child(self.url_prompt(url)));
+        let rows = self.rows(&providers, pending, waiting, cx);
+        let divider = div().flex_none().child(self.divider(cx));
+        let offline = div().flex_none().child(self.offline(pending, cx));
+        let half = || div().flex().flex_col().flex_1().min_w_0().min_h_0();
+        let card = match low {
+            true => card
+                .child(
+                    half()
+                        .justify_center()
+                        .gap_4()
+                        .child(welcome)
+                        .child(divider)
+                        .child(offline),
+                )
+                .child(half().child(rows)),
+            false => card
+                .child(welcome)
+                .child(rows)
+                .child(divider)
+                .child(offline),
+        };
 
         let backdrop = Lattice::new(POOLS.map(|(h, s, l, a)| hsla(h, s, l, a)))
             .stage(Hsla {
@@ -756,9 +785,12 @@ impl Render for LoginView {
                     .gap_4()
                     .size_full()
                     .p(theme.metrics.pad)
-                    .pt(crate::chrome::Chrome::crown(window, cx) + edges.top)
-                    .pl(edges.left.max(theme.metrics.pad))
-                    .pr(edges.right.max(theme.metrics.pad))
+                    .pt(match low {
+                        true => edges.top + theme.metrics.pad,
+                        false => crate::chrome::Chrome::crown(window, cx) + edges.top,
+                    })
+                    .pl(left.max(theme.metrics.pad))
+                    .pr(right.max(theme.metrics.pad))
                     .pb(edges.bottom.max(theme.metrics.pad))
                     .child(card)
                     .when(asking, |this| {
