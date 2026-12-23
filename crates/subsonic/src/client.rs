@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result, bail};
@@ -23,7 +23,7 @@ use music::{
     SmartRules, StationDraft, Track, Transcode, UserProfile, distinct_covers, iso_8601_to_epoch,
 };
 use opensubsonic::api::lists::AlbumListType;
-use opensubsonic::data::{AlbumId3, AlbumWithSongsId3, Child, Genre as SourceGenre};
+use opensubsonic::data::{AlbumId3, AlbumWithSongsId3, ArtistId3, Child, Genre as SourceGenre};
 use opensubsonic::{
     AlbumListOptions, Auth, Client, RandomSongsOptions, Search3Options, StreamOptions,
     UpdatePlaylistOptions,
@@ -52,6 +52,9 @@ const SCOPE_PAGES: i32 = 100;
 /// How long a read of the library's album ids stands before the next scoped artist call reads
 /// it again, so albums added on the server show up without a restart.
 const SCOPE_TTL: Duration = Duration::from_secs(10 * 60);
+/// How long one `getStarred2` answer serves the starred songs, albums and artists, which a
+/// library load asks for side by side.
+const STARRED_SHARE: Duration = Duration::from_secs(5);
 const API_VERSION: &str = "1.16.1";
 const CLIENT_NAME: &str = "sonora";
 /// The first Navidrome that takes a playlist picture through its own API.
@@ -97,6 +100,20 @@ const COVER_LARGE: i32 = 1200;
 /// The album ids of the chosen library and when they were read.
 type Membership = (Instant, Arc<HashSet<String>>);
 
+/// One `getStarred2` answer. Each kind is handed out once, so the next library load reads the
+/// stars afresh however soon it comes.
+struct Starred {
+    read: Instant,
+    /// How many star changes this client had made when it asked.
+    changes: u64,
+    songs: Option<Vec<Child>>,
+    albums: Option<Vec<AlbumId3>>,
+    artists: Option<Vec<ArtistId3>>,
+}
+
+/// The last read of the stars: its answer, or when it failed and why.
+type StarredRead = Result<Starred, (Instant, String)>;
+
 #[derive(Clone)]
 pub struct SubsonicClient {
     client: Client,
@@ -131,6 +148,10 @@ pub struct SubsonicClient {
     /// Set once Navidrome's own API refuses this account's sign-in, so subtitle lookups stop
     /// rather than trying the rate-limited sign-in again on every list.
     subtitles_failed: Arc<AtomicBool>,
+    /// The last read of the stars, held for the length of a read so callers share it.
+    starred: Arc<Mutex<Option<StarredRead>>>,
+    /// Counts the star changes made, so no answer from before one is handed out after it.
+    star_changes: Arc<AtomicU64>,
 }
 
 /// The request options that take a `musicFolderId`, so `SubsonicClient::scoped` can limit any
@@ -237,6 +258,8 @@ impl SubsonicClient {
             navidrome: Arc::default(),
             token: Arc::default(),
             subtitles_failed: Arc::default(),
+            starred: Arc::default(),
+            star_changes: Arc::default(),
         })
     }
 
@@ -268,6 +291,46 @@ impl SubsonicClient {
         let albums = Arc::new(self.scoped_album_ids(&self.folders).await?);
         *scope = Some((Instant::now(), albums.clone()));
         Ok(Some(albums))
+    }
+
+    /// The starred rows `part` picks out of `getStarred2`, which answers songs, albums and
+    /// artists together. Callers side by side share one read, and its failure too.
+    async fn starred<T>(&self, part: fn(&mut Starred) -> &mut Option<Vec<T>>) -> Result<Vec<T>> {
+        let asked = Instant::now();
+        let mut last = self.starred.lock().await;
+        let changes = self.star_changes.load(Ordering::Acquire);
+        match last.as_mut() {
+            Some(Ok(kept)) if kept.changes == changes && kept.read.elapsed() < STARRED_SHARE => {
+                if let Some(rows) = part(kept).take() {
+                    return Ok(rows);
+                }
+            }
+            Some(Err((failed, reason))) if asked < *failed => bail!("{reason}"),
+            _ => {}
+        }
+        let answer = self
+            .client
+            .get_starred2_in(&self.folder_refs())
+            .await
+            .map_err(bare);
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(error) => {
+                let error = anyhow::Error::from(error);
+                *last = Some(Err((Instant::now(), format!("{error:#}"))));
+                return Err(error);
+            }
+        };
+        let mut kept = Starred {
+            read: Instant::now(),
+            changes,
+            songs: Some(answer.song),
+            albums: Some(answer.album),
+            artists: Some(answer.artist),
+        };
+        let rows = part(&mut kept).take().unwrap_or_default();
+        *last = Some(Ok(kept));
+        Ok(rows)
     }
 
     /// The songs of a similar-songs answer that are in the chosen library, since those endpoints
@@ -1169,13 +1232,10 @@ impl MusicApi for SubsonicClient {
 
     async fn saved_tracks(&self) -> Result<Vec<Track>> {
         let starred = self
-            .client
-            .get_starred2_in(&self.folder_refs())
+            .starred(|starred| &mut starred.songs)
             .await
-            .map_err(bare)
             .context("cannot load the starred songs")?;
         let mut tracks = starred
-            .song
             .into_iter()
             .map(|song| {
                 let liked = iso_8601_to_epoch(song.starred.as_deref());
@@ -1381,13 +1441,10 @@ impl MusicApi for SubsonicClient {
 
     async fn saved_albums(&self) -> Result<Vec<Album>> {
         let starred = self
-            .client
-            .get_starred2_in(&self.folder_refs())
+            .starred(|starred| &mut starred.albums)
             .await
-            .map_err(bare)
             .context("cannot load the starred albums")?;
         Ok(starred
-            .album
             .into_iter()
             .map(|album| {
                 let liked = iso_8601_to_epoch(album.starred.as_deref());
@@ -1429,13 +1486,10 @@ impl MusicApi for SubsonicClient {
 
     async fn saved_artists(&self) -> Result<Vec<SavedArtist>> {
         let starred = self
-            .client
-            .get_starred2_in(&self.folder_refs())
+            .starred(|starred| &mut starred.artists)
             .await
-            .map_err(bare)
             .context("cannot load the starred artists")?;
         Ok(starred
-            .artist
             .iter()
             .map(|artist| {
                 let cover = self.artist_cover(
@@ -2079,19 +2133,13 @@ impl SubsonicClient {
         album_ids: &[&str],
         artist_ids: &[&str],
     ) -> Result<()> {
-        match saved {
-            true => self
-                .client
-                .star(ids, album_ids, artist_ids)
-                .await
-                .map_err(bare)?,
-            false => self
-                .client
-                .unstar(ids, album_ids, artist_ids)
-                .await
-                .map_err(bare)?,
-        }
-        Ok(())
+        let changed = match saved {
+            true => self.client.star(ids, album_ids, artist_ids).await,
+            false => self.client.unstar(ids, album_ids, artist_ids).await,
+        };
+        // counted once answered, so a read made while the server applied the change goes too
+        self.star_changes.fetch_add(1, Ordering::AcqRel);
+        Ok(changed.map_err(bare)?)
     }
 
     /// One Home shelf of albums, `HOME_ALBUMS` long, from `getAlbumList2` with the caller's
@@ -2739,7 +2787,7 @@ mod tests {
         // home asks for random songs and three album lists; the radio fallback asks for more
         // random songs after the similar-songs call fails its parse.
         let expected = [
-            ("getStarred2", 3),
+            ("getStarred2", 1),
             ("search3", 4),
             ("getAlbumList2", 6),
             ("getSongsByGenre", 1),
@@ -2772,6 +2820,47 @@ mod tests {
                 "{endpoint} should carry the library scope: {request}"
             );
         }
+    }
+
+    fn stars_read(stub: &Stub) -> usize {
+        let asked = endpoints(&stub.asked());
+        asked
+            .iter()
+            .filter(|endpoint| *endpoint == "getStarred2")
+            .count()
+    }
+
+    /// The three kinds of one library load share a read of the stars. The next load reads them
+    /// again however soon it comes, so a star made elsewhere shows as soon as it did before.
+    #[tokio::test]
+    async fn each_library_load_reads_the_stars_once() {
+        let stub = Stub::start().await;
+        let client = stub.client(None);
+
+        for load in 1..=2 {
+            let (songs, albums, artists) = tokio::join!(
+                client.saved_tracks(),
+                client.saved_albums(),
+                client.saved_artists()
+            );
+            songs.unwrap();
+            albums.unwrap();
+            artists.unwrap();
+            assert_eq!(stars_read(&stub), load);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_star_change_drops_the_shared_read() {
+        let stub = Stub::start().await;
+        let client = stub.client(None);
+
+        client.saved_tracks().await.unwrap();
+        client.set_track_saved("song-1", true).await.unwrap();
+        client.saved_albums().await.unwrap();
+        client.saved_artists().await.unwrap();
+
+        assert_eq!(stars_read(&stub), 2);
     }
 
     /// A whole-server account sends no scope at all, so old servers never see a parameter
