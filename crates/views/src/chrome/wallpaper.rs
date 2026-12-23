@@ -140,16 +140,25 @@ impl Wallpaper {
 }
 
 /// The size in device pixels of the screen the window is on, which is the most a background is
-/// ever drawn at. A window that cannot name its screen answers with its own size. The screen's
-/// size is in its own scale, which the interface scale does not enlarge.
+/// ever drawn at. A window that cannot name its screen, or whose screen has no size as on Android,
+/// answers with its own size. The screen's size is in its own scale, which the interface scale does
+/// not enlarge. A phone turns on its side, so there the longest side counts both ways.
 pub(crate) fn room(window: &Window, cx: &App) -> (u32, u32) {
-    let (size, scale) = match window.display(cx) {
-        Some(display) => (display.bounds().size, window.scale_factor() / window.zoom()),
+    let screen = window
+        .display(cx)
+        .map(|display| display.bounds().size)
+        .filter(|size| size.width > Pixels::ZERO && size.height > Pixels::ZERO);
+    let (size, scale) = match screen {
+        Some(size) => (size, window.scale_factor() / window.zoom()),
         None => (window.viewport_size(), window.scale_factor()),
     };
     let device = |side: Pixels| (side.as_f32() * scale).ceil().max(1.) as u32;
+    let room = (device(size.width), device(size.height));
 
-    (device(size.width), device(size.height))
+    match ui::touch::touch_layout() {
+        true => (room.0.max(room.1), room.0.max(room.1)),
+        false => room,
+    }
 }
 
 /// Reads the file at `path` and decodes it for a screen of `room` device pixels.
