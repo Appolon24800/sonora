@@ -7,10 +7,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- Preview the page Android's back gesture leads to before you let go.
-
 ## [0.55.1] - 2026-12-20
 
 ### Added
