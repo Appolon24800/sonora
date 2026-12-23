@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -13,6 +14,8 @@ use crate::shared::track_card::{ContextHandler, StartHandler, TrackCard};
 /// How many rows a column of the deck holds unless the screen asks for another depth.
 const ROWS: usize = 5;
 const MAX_COLUMNS: usize = 3;
+/// The gap between two columns in rems, the `gap_2` they are laid out with.
+const COLUMN_GAP: f32 = 0.5;
 const MIN_COLUMN_WIDTH: Pixels = gpui::px(280.);
 
 pub(crate) fn column_count(width: Pixels) -> usize {
@@ -355,12 +358,24 @@ impl RenderOnce for Picks {
                             },
                             |this| {
                                 let width = self.width / shape.columns as f32;
+                                let wide = width - theme.metrics.inset;
+                                let near = match scroll.as_ref() {
+                                    Some(rail) => near(
+                                        rail.handle().offset().x,
+                                        rail.handle().bounds().size.width,
+                                        wide + window.rem_size() * COLUMN_GAP,
+                                        columns,
+                                    ),
+                                    None => 0..columns,
+                                };
                                 let items = (0..columns).map(|column| {
+                                    let built = match near.contains(&column) {
+                                        true => depth,
+                                        false => 0,
+                                    };
                                     column_shell(column, theme.border)
-                                        .when(scroll.is_some(), |column| {
-                                            column.flex_none().w(width - theme.metrics.inset)
-                                        })
-                                        .children((0..depth).map(|slot| {
+                                        .when(scroll.is_some(), |column| column.flex_none().w(wide))
+                                        .children((0..built).map(|slot| {
                                             let place = start + column * depth + slot;
 
                                             if place >= rows.len() {
@@ -410,6 +425,20 @@ impl RenderOnce for Picks {
     }
 }
 
+/// The columns of a deck scrolled sideways that show, and once it is scrolled the one past them on
+/// either side, whose covers load before it comes in. The scroll stands at `offset` and shows
+/// `shown` of the deck, whose columns start `pitch` apart. The others stand empty, since a deck
+/// lists far more rows than a phone shows and a row out of sight to the side cannot replay as the
+/// page scrolls.
+fn near(offset: Pixels, shown: Pixels, pitch: Pixels, columns: usize) -> Range<usize> {
+    let hidden = (-offset).max(Pixels::ZERO);
+    let ahead = usize::from(hidden > Pixels::ZERO);
+    let shown = shown.max(pitch);
+    let first = (hidden / pitch).floor() as usize;
+    let last = ((hidden + shown) / pitch).ceil() as usize;
+    first.saturating_sub(ahead).min(columns)..(last + ahead).min(columns)
+}
+
 /// One column of rows, parted from the column before it by a rule.
 fn column_shell(column: usize, border: gpui::Hsla) -> gpui::Div {
     div()
@@ -431,7 +460,17 @@ fn skeleton(id: &'static str, place: usize) -> Card {
 mod tests {
     use gpui::px;
 
-    use super::{ROWS, Shape, column_count};
+    use super::{ROWS, Shape, column_count, near};
+
+    #[test]
+    fn a_deck_scrolled_sideways_builds_the_columns_near_the_view() {
+        let near = |offset: f32, shown: f32| near(px(offset), px(shown), px(300.), 6);
+        assert_eq!(near(0., 340.), 0..2, "at rest, the next column peeks in");
+        assert_eq!(near(0., 0.), 0..1, "before the first layout");
+        assert_eq!(near(-1., 340.), 0..3, "one more loads once it moves");
+        assert_eq!(near(-900., 340.), 2..6);
+        assert_eq!(near(-1500., 340.), 4..6, "at the end");
+    }
 
     #[test]
     fn columns_follow_width_and_stop_at_three() {
