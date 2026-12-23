@@ -4,9 +4,9 @@ use gpui::prelude::*;
 use gpui::{App, ClickEvent, Entity, Pixels, Point, SharedString, Window, div};
 use music::{GenreItem, Track};
 use state::Playback;
-use ui::{ActiveTheme as _, Card, Label, snapped};
+use ui::{ActiveTheme as _, Card, Label, Replay, snapped};
 
-use crate::shared::cards;
+use crate::shared::cards::{self, Standing};
 use crate::shared::shelves::{PagedHead, PagingClick};
 use crate::shared::track_card::{ContextHandler, StartHandler, TrackCard};
 
@@ -41,9 +41,29 @@ impl Shape {
 
 /// What the deck lists: a run of tracks that queue together, or shelf items of any kind that
 /// each stand alone.
+#[derive(Clone)]
 enum Rows {
     Tracks(Rc<Vec<Track>>),
     Mixed(Rc<Vec<GenreItem>>),
+}
+
+/// What a row of the deck is drawn from. The lists compare by identity, since a row's handlers
+/// act on the list it was built from.
+struct RowLook {
+    rows: Rows,
+    standing: Standing,
+    detailed: bool,
+}
+
+impl PartialEq for RowLook {
+    fn eq(&self, other: &Self) -> bool {
+        let listed = match (&self.rows, &other.rows) {
+            (Rows::Tracks(own), Rows::Tracks(other)) => Rc::ptr_eq(own, other),
+            (Rows::Mixed(own), Rows::Mixed(other)) => Rc::ptr_eq(own, other),
+            _ => false,
+        };
+        listed && self.standing == other.standing && self.detailed == other.detailed
+    }
 }
 
 impl Rows {
@@ -51,6 +71,41 @@ impl Rows {
         match self {
             Self::Tracks(tracks) => tracks.len(),
             Self::Mixed(items) => items.len(),
+        }
+    }
+
+    /// What the row at `place` shows that its item does not say.
+    fn standing(&self, place: usize, playback: &Entity<Playback>, cx: &App) -> Standing {
+        match self {
+            Self::Tracks(tracks) => cards::track_standing(&tracks[place], playback, cx),
+            Self::Mixed(items) => cards::standing(&items[place], playback, cx),
+        }
+    }
+}
+
+impl RowLook {
+    /// The row at `place`, with `context` for its menu and `start` for a press on a track.
+    fn card(
+        &self,
+        id: &'static str,
+        place: usize,
+        playback: &Entity<Playback>,
+        context: Option<ContextHandler>,
+        start: Option<StartHandler>,
+        cx: &App,
+    ) -> Card {
+        match &self.rows {
+            Rows::Tracks(tracks) => TrackCard::new(id, place, tracks.clone(), playback.clone())
+                .detailed(self.detailed)
+                .context(context)
+                .start(start)
+                .render(cx),
+            Rows::Mixed(items) => cards::listed((id, place), &items[place], playback, cx)
+                .aria_position_in_set(place + 1)
+                .aria_size_of_set(items.len())
+                .when_some(context, |card, handler| {
+                    card.menu(move |position, window, cx| handler(place, position, window, cx))
+                }),
         }
     }
 }
@@ -263,42 +318,32 @@ impl RenderOnce for Picks {
                                         .children((0..ROWS).map(|slot| {
                                             let place = start + column * ROWS + slot;
 
-                                            match &rows {
-                                                Rows::Tracks(tracks) if place < tracks.len() => {
-                                                    TrackCard::new(
-                                                        id,
-                                                        place,
-                                                        tracks.clone(),
-                                                        self.playback.clone(),
-                                                    )
-                                                    .detailed(self.detailed)
-                                                    .context(on_context_menu.clone())
-                                                    .start(on_start.clone())
-                                                    .render(cx)
-                                                    .into_any_element()
-                                                }
-
-                                                Rows::Mixed(items) if place < items.len() => {
-                                                    let context = on_context_menu.clone();
-
-                                                    cards::listed(
-                                                        (id, place),
-                                                        &items[place],
-                                                        &self.playback,
-                                                        cx,
-                                                    )
-                                                    .aria_position_in_set(place + 1)
-                                                    .aria_size_of_set(items.len())
-                                                    .when_some(context, |card, handler| {
-                                                        card.menu(move |position, window, cx| {
-                                                            handler(place, position, window, cx)
-                                                        })
-                                                    })
-                                                    .into_any_element()
-                                                }
-
-                                                _ => div().flex_none().h(row).into_any_element(),
+                                            if place >= rows.len() {
+                                                return div().flex_none().h(row).into_any_element();
                                             }
+                                            let look = RowLook {
+                                                standing: rows.standing(place, &self.playback, cx),
+                                                rows: rows.clone(),
+                                                detailed: self.detailed,
+                                            };
+                                            let playback = self.playback.clone();
+                                            let context = on_context_menu.clone();
+                                            let start = on_start.clone();
+                                            Replay::new((id, place), look, move |look, _, cx| {
+                                                look.card(
+                                                    id,
+                                                    place,
+                                                    &playback,
+                                                    context.clone(),
+                                                    start.clone(),
+                                                    cx,
+                                                )
+                                                .into_any_element()
+                                            })
+                                            .flex_none()
+                                            .w_full()
+                                            .h(row)
+                                            .into_any_element()
                                         }))
                                 });
                                 match scroll.as_ref() {

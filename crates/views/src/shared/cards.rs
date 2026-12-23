@@ -81,7 +81,7 @@ pub(crate) fn playlist_card(
     playback: &Entity<Playback>,
     cx: &App,
 ) -> Card {
-    let origin = Origin::playlist(playlist.id.clone()).named(playlist.name.clone());
+    let origin = playlist_origin(playlist);
     let playing = playback.read(cx).engaged(&origin, cx);
     let pin = playlist.pin();
     let opened = SharedString::from(playlist.id.text());
@@ -162,6 +162,78 @@ fn library_cover(id: &ItemId, cx: &App) -> Option<String> {
         .playlist(id)?
         .cover
         .clone()
+}
+
+/// What the card of a shelf item shows that the item does not say. A page reads it for each card
+/// it draws through `ui::Replay`, which builds the card again when it changes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Standing {
+    current: bool,
+    playing: bool,
+    cover: Option<String>,
+}
+
+impl Standing {
+    /// Of an item that is the `current` one in the player, or not, and `playing` or not.
+    pub(crate) fn of(current: bool, playing: bool) -> Self {
+        Self {
+            current,
+            playing,
+            cover: None,
+        }
+    }
+}
+
+pub(crate) fn standing(item: &GenreItem, playback: &Entity<Playback>, cx: &App) -> Standing {
+    match item {
+        GenreItem::Album(album) => Standing::of(false, album_playing(album, playback, cx)),
+        GenreItem::Artist(artist) => artist_standing(artist, playback, cx),
+        GenreItem::Playlist(playlist) => playlist_standing(playlist, playback, cx),
+        GenreItem::Genre(_) => Standing::default(),
+        GenreItem::Track(track) => track_standing(track, playback, cx),
+    }
+}
+
+/// [`standing`] for a track.
+pub(crate) fn track_standing(track: &Track, playback: &Entity<Playback>, cx: &App) -> Standing {
+    let (current, playing) = track_status(track, playback, cx);
+    Standing::of(current, playing)
+}
+
+/// [`standing`] for an artist.
+pub(crate) fn artist_standing(
+    artist: &SavedArtist,
+    playback: &Entity<Playback>,
+    cx: &App,
+) -> Standing {
+    Standing::of(false, playback.read(cx).engaged(&artist_origin(artist), cx))
+}
+
+/// The cover the library has for `item` when it is a playlist that brings none, as its card
+/// shows it. Nothing for every other item.
+pub(crate) fn borrowed_cover(item: &GenreItem, cx: &App) -> Option<Option<String>> {
+    match item {
+        GenreItem::Playlist(playlist) if playlist.cover.is_none() => {
+            Some(library_cover(&playlist.id, cx))
+        }
+        _ => None,
+    }
+}
+
+/// [`standing`] for a playlist, with the cover the library has for one that brings none.
+pub(crate) fn playlist_standing(
+    playlist: &Playlist,
+    playback: &Entity<Playback>,
+    cx: &App,
+) -> Standing {
+    let playing = playback.read(cx).engaged(&playlist_origin(playlist), cx);
+    Standing {
+        cover: match playlist.cover {
+            Some(_) => None,
+            None => library_cover(&playlist.id, cx),
+        },
+        ..Standing::of(false, playing)
+    }
 }
 
 /// The card of a track with nothing wired to play it: name, cover, explicit mark, pin and the
@@ -461,6 +533,16 @@ fn album_origin(album: &Album) -> Origin {
     Origin::album(album.id.clone()).named(album.name.clone())
 }
 
+/// The origin playing a playlist starts from.
+fn playlist_origin(playlist: &Playlist) -> Origin {
+    Origin::playlist(playlist.id.clone()).named(playlist.name.clone())
+}
+
+/// The origin playing an artist starts from.
+fn artist_origin(artist: &SavedArtist) -> Origin {
+    Origin::artist(artist.id.clone()).named(artist.name.clone())
+}
+
 /// What a release's caption leads with: its year, or its kind when the year is unknown.
 fn year_label(year: i32, kind: Option<ReleaseType>) -> Option<SharedString> {
     match year {
@@ -517,7 +599,7 @@ pub(crate) fn artist_card(
     playback: &Entity<Playback>,
     cx: &App,
 ) -> Card {
-    let origin = Origin::artist(artist.id.clone()).named(artist.name.clone());
+    let origin = artist_origin(artist);
     let playing = playback.read(cx).engaged(&origin, cx);
     let pin = artist.pin();
     let opened = SharedString::from(artist.id.text());

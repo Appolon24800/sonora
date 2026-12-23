@@ -51,6 +51,7 @@ mod pull_refresh;
 mod qr;
 mod radio;
 mod rail;
+mod replay;
 mod response_graph;
 mod response_sketch;
 mod scrollbar;
@@ -153,6 +154,7 @@ pub use pull_refresh::{PullRefresh, RefreshBusy};
 pub use qr::Qr;
 pub use radio::Radio;
 pub use rail::{Rail, RailScroll};
+pub use replay::Replay;
 pub use response_graph::{
     GraphEdit, ResponseAxes, ResponseGraph, ResponseGraphState, ResponseNode, ResponsePoint,
 };

@@ -29,6 +29,7 @@ pub struct Deck {
     rows: Vec<Pixels>,
     gap: Pixels,
     across: bool,
+    spilling: bool,
     held: bool,
     keys: Option<Rc<[usize]>>,
     draw: Option<Draw>,
@@ -44,6 +45,7 @@ impl Deck {
             rows: Vec::new(),
             gap: Pixels::ZERO,
             across: false,
+            spilling: false,
             held: false,
             keys: None,
             draw: None,
@@ -53,6 +55,14 @@ impl Deck {
 
     pub fn across(mut self) -> Self {
         self.across = true;
+        self
+    }
+
+    /// Leaves each row unclipped, for rows that keep to the height the deck was told. A
+    /// [`Replay`](crate::Replay) in a clipped row builds again on every frame the region's edge
+    /// cuts the row, and on a phone most rows on screen are cut.
+    pub fn spilling(mut self) -> Self {
+        self.spilling = true;
         self
     }
 
@@ -223,7 +233,7 @@ impl Element for Deck {
                 false => (bounds.size.width, self.rows[index]),
             };
             let mut element = div()
-                .overflow_hidden()
+                .when(!self.spilling, |row| row.overflow_hidden())
                 .w(width)
                 .h(height)
                 .child(draw(index, window, cx))

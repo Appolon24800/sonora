@@ -7,8 +7,9 @@ use gpui::prelude::*;
 
 use gpui::accesskit::{Role, Toggled};
 use gpui::{
-    App, Bounds, Context, Div, DragMoveEvent, Entity, ExternalPaths, FontWeight, Pixels, Point,
-    Render, SharedString, UniformListScrollHandle, Window, div, px, uniform_list,
+    AnyElement, App, Bounds, Context, Div, DragMoveEvent, ElementId, Entity, ExternalPaths,
+    FontWeight, Pixels, Point, Render, SharedString, UniformListScrollHandle, Window, div, px,
+    uniform_list,
 };
 use i18n::t;
 use music::features::Radio;
@@ -20,8 +21,8 @@ use state::{
 };
 use ui::{
     ActiveTheme as _, Avatar, Button, Card, ClippedText, DraggedPin, Edge, Glowing as _, Initials,
-    Label, MenuItem, PREFETCH_REACH, Perch, Pinnable as _, Popup, Scrollbar, Scroller, Spot,
-    Tails as _, Text, drop_gap, drop_marker, prefetch, snapped,
+    Label, MenuItem, PREFETCH_REACH, Perch, Pinnable as _, Popup, Replay, Scrollbar, Scroller,
+    Spot, Tails as _, Text, drop_gap, drop_marker, prefetch, snapped,
 };
 
 use crate::chrome::{Chrome, PlayerBar, section_label};
@@ -67,7 +68,7 @@ struct ContextMenuState {
     position: Point<Pixels>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct RowLook {
     playing: bool,
     drop_line: Option<Edge>,
@@ -77,6 +78,18 @@ struct RowLook {
     remote: bool,
     /// Whether the provider mixed the song in as a recommendation.
     recommended: bool,
+}
+
+/// What a song's row is drawn from.
+#[derive(PartialEq)]
+struct SongLook {
+    track: Track,
+    position: QueuePosition,
+    uid: Option<String>,
+    revision: u64,
+    look: RowLook,
+    /// The song's place among the songs listed, and how many there are.
+    place: (usize, usize),
 }
 
 /// The queue tab of the side panel: what plays before and after the song now playing, which a
@@ -91,6 +104,8 @@ pub(crate) struct QueuePanel {
     dragged_queue: Option<(Spot, DraggedPin)>,
     scroll: UniformListScrollHandle,
     scrollbar: Entity<Scrollbar>,
+    /// Which of the rows just past the list's edges has its cover loaded ahead next.
+    ahead: usize,
     past_len: usize,
     /// The id of the steered device's track the list was last pinned for, or `None` over this
     /// app's own queue. A change pins the now-playing row again.
@@ -152,6 +167,7 @@ impl QueuePanel {
             dragged_queue: None,
             scroll,
             scrollbar,
+            ahead: 0,
             past_len: 0,
             queue_track: None,
             anchor: true,
@@ -506,6 +522,41 @@ impl QueuePanel {
             })
     }
 
+    /// The row `look` describes at `index` of the list, as tall as the list's rows. A scroll
+    /// moves it rather than building it again until `look` changes.
+    fn replayed(
+        look: SongLook,
+        index: usize,
+        listing: QueueView,
+        height: Pixels,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let panel = cx.weak_entity();
+        let key = match &look.uid {
+            Some(uid) => SharedString::from(format!("queue-row-{uid}")).into(),
+            None => ElementId::from(("queue-row", index)),
+        };
+        Replay::new(key, look, move |look, _, cx| {
+            panel
+                .update(cx, |_, cx| {
+                    Self::row(
+                        look.track.clone(),
+                        index,
+                        look.position,
+                        look.revision,
+                        (look.look, &listing),
+                        look.place,
+                        cx,
+                    )
+                    .into_any_element()
+                })
+                .unwrap_or_else(|_| div().into_any_element())
+        })
+        .w_full()
+        .h(height)
+        .into_any_element()
+    }
+
     fn menu(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let ContextMenuState {
             track,
@@ -674,12 +725,14 @@ impl QueuePanel {
         uniform_list(
             "queue-rows",
             sections.len() + under + TAIL_ROWS,
-            cx.processor(move |_, range: Range<usize>, window, cx| {
+            cx.processor(move |this, range: Range<usize>, window, cx| {
                 let reach = (range.len() as f32 * PREFETCH_REACH).ceil() as usize;
-                let near = (range.start.saturating_sub(reach)..range.start)
-                    .chain(range.end..(range.end + reach).min(sections.len()));
+                let near: Vec<usize> = (range.start.saturating_sub(reach)..range.start)
+                    .chain(range.end..(range.end + reach).min(sections.len()))
+                    .collect();
                 let revision = listing.revision(cx);
-                let row = |index, cx: &mut Context<Self>| match sections.slot(index) {
+                let height = snapped(cx.theme().metrics.list_row, window);
+                let row = |index, seen: bool, cx: &mut Context<Self>| match sections.slot(index) {
                     None => div().into_any_element(),
                     Some(Slot::Header(key)) => {
                         let label = section_label(key, cx);
@@ -723,6 +776,18 @@ impl QueuePanel {
                             recommended: listing.recommended(position, cx),
                         };
                         let place = track_place(&sections, position);
+                        // Another device's rows act on a pick that cannot be compared.
+                        if seen && !remote {
+                            let look = SongLook {
+                                uid: listing.uid(position, cx),
+                                track,
+                                position,
+                                revision,
+                                look,
+                                place,
+                            };
+                            return Self::replayed(look, index, listing.clone(), height, cx);
+                        }
                         Self::row(
                             track,
                             index,
@@ -735,9 +800,13 @@ impl QueuePanel {
                         .into_any_element()
                     }
                 };
-                let rows = range.map(|index| row(index, cx)).collect();
-                for index in near {
-                    prefetch(row(index, cx), window, cx);
+                let rows = range.map(|index| row(index, true, cx)).collect();
+                // One row a frame in turn, since building all of them on every frame cost as much
+                // as the rows on screen.
+                if !near.is_empty() {
+                    let index = near[this.ahead % near.len()];
+                    this.ahead = this.ahead.wrapping_add(1);
+                    prefetch(row(index, false, cx), window, cx);
                 }
                 rows
             }),

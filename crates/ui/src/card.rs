@@ -815,7 +815,9 @@ impl RenderOnce for Card {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
-                    .overflow_hidden()
+                    // Clipping the height too would have a card build again on every frame the
+                    // page's edge cuts it, see `Replay`.
+                    .overflow_x_hidden()
                     .tails()
                     .line_height(relative(STACKED_LEADING))
                     .when(tile.is_some(), |this| this.w_full().flex_none())

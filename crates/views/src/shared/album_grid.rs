@@ -22,7 +22,7 @@ const CARD_GAP: Pixels = px(16.);
 /// since gpui rounds authored lengths to them before layout and a row cut finer would round past
 /// its width. While a sidebar slides the lengths keep their fractions, which gpui leaves off the
 /// grid for as long as they move.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct CardLayout {
     pub(crate) columns: usize,
     pub(crate) card: Pixels,

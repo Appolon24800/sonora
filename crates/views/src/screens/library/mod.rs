@@ -19,7 +19,7 @@ use gpui::{
 };
 use i18n::t;
 use music::features::SongArrival;
-use music::{Arrival, ItemId, Shape, Track, TrackId};
+use music::{Arrival, ItemId, Playlist, SavedArtist, Shape, Track, TrackId};
 use router::{Destination, LibraryTab, navigate};
 use state::{
     Addition, AppSettings, DownloadsChanged, Library, LibraryPart, LibraryState, Network, Origin,
@@ -27,12 +27,13 @@ use state::{
 };
 use ui::{
     ActiveTheme as _, Button, Card, Deck, FilterChange, LEADING, Label, Mode, Pin, Pinnable,
-    Popovers, Popup, Scrollbar, Sort, SortAxis, TableDelegate, TableEvent, TableSource, TableState,
-    Text, Vacancy, runtime, scrolled, secondary_overlay, snapped,
+    Popovers, Popup, Replay, Scrollbar, Sort, SortAxis, TableDelegate, TableEvent, TableSource,
+    TableState, Text, Vacancy, runtime, scrolled, secondary_overlay, snapped,
 };
 
 use crate::shared::album_grid::{AlbumTiles, CardGrid, TileLook};
 use crate::shared::blend::{self, Joined};
+use crate::shared::cards::Standing;
 use crate::shared::hero::{HeroMetaStrip, HeroPlayButton, PageHero};
 use crate::shared::page::Page;
 use crate::shared::pins::Pinned as _;
@@ -46,6 +47,45 @@ use crate::shared::{cards, local, text, trouble};
 use albums::{AlbumField, AlbumSource};
 use artists::{ArtistField, ArtistSource};
 use playlists::{PlaylistField, PlaylistSource};
+
+/// What a card of the deck is drawn from, besides its width.
+#[derive(PartialEq)]
+struct TileOf<T> {
+    item: T,
+    standing: Standing,
+    /// Whether the cards of local items carry a badge.
+    marks: bool,
+    count: usize,
+    display: usize,
+    row: usize,
+}
+
+/// Builds the card at a displayed row and a source row, this wide.
+type DrawTile = fn(&LibraryView, usize, usize, Pixels, &App) -> Option<AnyElement>;
+
+/// The card `draw` builds in the box it takes in its row. A scroll moves it rather than building
+/// it again until `look` changes.
+fn replayed<T: PartialEq + 'static>(
+    view: &Entity<LibraryView>,
+    look: TileOf<T>,
+    width: Pixels,
+    height: Pixels,
+    draw: DrawTile,
+) -> AnyElement {
+    let view = view.downgrade();
+    Replay::new(
+        ("library-tile", look.display),
+        (look, width),
+        move |(look, width), _, cx| {
+            view.upgrade()
+                .and_then(|view| draw(view.read(cx), look.display, look.row, *width, cx))
+                .unwrap_or_else(|| div().into_any_element())
+        },
+    )
+    .w(width)
+    .h(height)
+    .into_any_element()
+}
 
 impl From<LibraryTab> for Section {
     fn from(tab: LibraryTab) -> Self {
@@ -1076,6 +1116,7 @@ impl LibraryView {
             .pb(inset)
             .child(
                 Deck::new("library-deck")
+                    .spilling()
                     .rows(heights)
                     .gap(gap)
                     .draw(move |index, _, cx| {
@@ -1113,7 +1154,10 @@ impl LibraryView {
                                 let row = match section {
                                     Section::Songs => CardGrid::new(layout)
                                         .children(cards.iter().filter_map(|&(display, row)| {
-                                            view.read(cx).track_card(display, row, card, cx)
+                                            let look =
+                                                view.read(cx).track_look(display, row, cx)?;
+                                            let draw = Self::track_card;
+                                            Some(replayed(&view, look, card, tile, draw))
                                         }))
                                         .into_any_element(),
                                     Section::Albums => {
@@ -1125,12 +1169,22 @@ impl LibraryView {
                                     }
                                     Section::Playlists => CardGrid::new(layout)
                                         .children(cards.iter().filter_map(|&(display, row)| {
-                                            view.read(cx).playlist_card(display, row, card, cx)
+                                            let held = view.read(cx);
+                                            let draw = Self::playlist_card;
+                                            match held.playlist_look(display, row, cx) {
+                                                Some(look) => {
+                                                    Some(replayed(&view, look, card, tile, draw))
+                                                }
+                                                None => draw(held, display, row, card, cx),
+                                            }
                                         }))
                                         .into_any_element(),
                                     Section::Artists => CardGrid::new(layout)
                                         .children(cards.iter().filter_map(|&(display, row)| {
-                                            view.read(cx).artist_card(display, row, card, cx)
+                                            let look =
+                                                view.read(cx).artist_look(display, row, cx)?;
+                                            let draw = Self::artist_card;
+                                            Some(replayed(&view, look, card, tile, draw))
                                         }))
                                         .into_any_element(),
                                 };
@@ -1141,6 +1195,54 @@ impl LibraryView {
                     }),
             )
             .into_any_element()
+    }
+
+    /// What the card of the song at `row` is drawn from.
+    fn track_look(&self, display: usize, row: usize, cx: &App) -> Option<TileOf<Track>> {
+        let listing = self.tracks().read(cx).delegate();
+        let source = listing.source();
+        let current = source.now_playing(row, cx);
+        Some(TileOf {
+            item: source.at(row, cx)?,
+            standing: Standing::of(current.is_some(), current == Some(true)),
+            marks: source.marks_local(cx),
+            count: listing.row_count(),
+            display,
+            row,
+        })
+    }
+
+    /// What the card of the playlist at `row` is drawn from. A folder there has none.
+    fn playlist_look(&self, display: usize, row: usize, cx: &App) -> Option<TileOf<Playlist>> {
+        let listing = self.playlists.read(cx).delegate();
+        let source = listing.source();
+        if source.folder_at(row, cx).is_some() {
+            return None;
+        }
+        let playlist = source.at(row, cx)?;
+        Some(TileOf {
+            standing: cards::playlist_standing(&playlist, &self.playback, cx),
+            item: playlist,
+            marks: source.marks_local(cx),
+            count: listing.row_count(),
+            display,
+            row,
+        })
+    }
+
+    /// What the card of the artist at `row` is drawn from.
+    fn artist_look(&self, display: usize, row: usize, cx: &App) -> Option<TileOf<SavedArtist>> {
+        let listing = self.artists.read(cx).delegate();
+        let source = listing.source();
+        let artist = source.at(row, cx)?;
+        Some(TileOf {
+            standing: cards::artist_standing(&artist, &self.playback, cx),
+            item: artist,
+            marks: source.marks_local(cx),
+            count: listing.row_count(),
+            display,
+            row,
+        })
     }
 
     fn track_card(&self, display: usize, row: usize, card: Pixels, cx: &App) -> Option<AnyElement> {

@@ -11,12 +11,13 @@ use music::{GenreItem, GenreSection, SectionLink};
 use router::{Destination, Link as _};
 use state::Playback;
 use ui::{
-    ActiveTheme as _, Button, Card, Deck, Hold, Label, Mode, RailScroll, Skeleton, Tails as _,
-    Text, snapped,
+    ActiveTheme as _, Button, Card, Deck, Hold, Label, Mode, RailScroll, Replay, Skeleton,
+    Tails as _, Text, snapped,
 };
 
-use crate::shared::album_grid::CardGrid;
-use crate::shared::cards;
+use crate::shared::album_grid::{CardGrid, CardLayout};
+use crate::shared::cards::{self, Standing};
+use crate::shared::tracks::{PlaybackStatus, playback_status};
 
 const PLATE: Pixels = px(260.);
 const LANES: usize = 5;
@@ -24,6 +25,9 @@ const ROWS: usize = 3;
 const STEADY: Pixels = px(0.5);
 const PENDING: usize = 3;
 const RAIL_GAP: Pixels = px(16.);
+/// How far a rail's scroller reaches past its cards above and below. A card as tall as the clip
+/// around it cannot replay while the page's edge cuts the rail.
+const RAIL_SLACK: Pixels = px(1.);
 const STACK_GAP: Pixels = px(32.);
 const LANE_GAP: Pixels = px(8.);
 const HEADING_GAP: Pixels = px(12.);
@@ -32,6 +36,38 @@ const HEADING: Pixels = px(140.);
 const RAIL_STATE: SharedString = SharedString::new_static("rail-state");
 /// The hover group of a shelf heading that opens a page, which lights its chevron.
 const MORE: &str = "shelf-more";
+
+/// The sections of a page, equal only to the same list, which spares comparing every item.
+#[derive(Clone)]
+struct Feed(Rc<Vec<GenreSection>>);
+
+impl PartialEq for Feed {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// What a shelf's rail is drawn from. The rail builds again when any of it changes, and replays
+/// while the page only scrolls.
+#[derive(PartialEq)]
+struct RailLook {
+    feed: Feed,
+    width: Pixels,
+    layout: CardLayout,
+    generation: u64,
+    /// What plays, which the cards mark. Asking for each card costs more than drawing the rail
+    /// again when it changes.
+    status: PlaybackStatus,
+    /// The covers the library has for the playlists that bring none.
+    covers: Vec<Option<String>>,
+}
+
+/// What a card of a shelf's rail is drawn from.
+#[derive(PartialEq)]
+pub(crate) struct CardLook {
+    feed: Feed,
+    standing: Standing,
+}
 
 pub(crate) struct Shelves {
     id: &'static str,
@@ -115,6 +151,7 @@ impl Shelves {
         let me = cx.entity().downgrade();
 
         let stack = Deck::new(self.tag("stack", 0))
+            .spilling()
             .hold()
             .rows(heights)
             .gap(STACK_GAP)
@@ -130,7 +167,30 @@ impl Shelves {
 
                 match mode {
                     Mode::Grid if shelves.whole => shelves.rows(place, section, width, window, cx),
-                    Mode::Grid => shelves.rail(place, &sections, width, &holder),
+                    Mode::Grid => {
+                        let look = RailLook {
+                            feed: Feed(sections.clone()),
+                            width,
+                            layout: CardGrid::layout(width, window, cx),
+                            generation: shelves.generation,
+                            status: playback_status(&shelves.playback, cx),
+                            covers: section
+                                .items
+                                .iter()
+                                .filter_map(|item| cards::borrowed_cover(item, cx))
+                                .collect(),
+                        };
+                        Replay::new(("shelf", place), look, move |look, _, cx| {
+                            match holder.upgrade() {
+                                Some(view) => {
+                                    view.read(cx).rail(place, &look.feed.0, look.width, &holder)
+                                }
+                                None => div().into_any_element(),
+                            }
+                        })
+                        .size_full()
+                        .into_any_element()
+                    }
                     Mode::List => shelves.lane(place, section, width, window, cx),
                 }
             });
@@ -278,6 +338,7 @@ impl Shelves {
         };
         let feed = sections.clone();
         let drawn = me.clone();
+        let (looked, looks) = (sections.clone(), me.clone());
 
         CardRail::new(self.id, place, i18n::translate(&section.title), width)
             .subject(self.generation)
@@ -286,6 +347,14 @@ impl Shelves {
                 let view = drawn.upgrade()?;
                 let item = feed.get(place)?.items.get(index)?;
                 Some(view.read(cx).card(place * 100 + index, item, cx))
+            })
+            .looks(move |index, cx| {
+                let view = looks.upgrade()?;
+                let item = looked.get(place)?.items.get(index)?;
+                Some(CardLook {
+                    feed: Feed(looked.clone()),
+                    standing: cards::standing(item, &view.read(cx).playback, cx),
+                })
             })
             .into_any_element()
     }
@@ -476,7 +545,9 @@ fn dressed(card: Card, tile: Option<Pixels>, cx: &App) -> Card {
 
 /// Draws the card at a place in a rail once it scrolls into view, or nothing once what it
 /// stood for is gone.
-type DrawCard = Box<dyn Fn(usize, &mut Window, &mut App) -> Option<Card>>;
+type DrawCard = Rc<dyn Fn(usize, &mut Window, &mut App) -> Option<Card>>;
+/// Reads what the card at a place in a rail is drawn from.
+type LookCard = Box<dyn Fn(usize, &App) -> Option<CardLook>>;
 pub(crate) type PagingClick = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
 /// One horizontal card rail: its title with paging arrows centred on it, over a sideways
@@ -495,6 +566,7 @@ pub(crate) struct CardRail {
     /// fit across.
     width: Pixels,
     cards: Option<(usize, DrawCard)>,
+    looks: Option<LookCard>,
     /// A hash of what the rail recommends from, so it starts over at its first card for
     /// another one.
     subject: u64,
@@ -528,6 +600,7 @@ impl CardRail {
             title,
             width,
             cards: None,
+            looks: None,
             subject: 0,
             featured: false,
             more: None,
@@ -562,7 +635,14 @@ impl CardRail {
         count: usize,
         draw: impl Fn(usize, &mut Window, &mut App) -> Option<Card> + 'static,
     ) -> Self {
-        self.cards = Some((count, Box::new(draw)));
+        self.cards = Some((count, Rc::new(draw)));
+        self
+    }
+
+    /// Tells what each card is drawn from, so that scrolling the rail moves the cards it drew
+    /// instead of building them again.
+    fn looks(mut self, look: impl Fn(usize, &App) -> Option<CardLook> + 'static) -> Self {
+        self.looks = Some(Box::new(look));
         self
     }
 }
@@ -575,6 +655,7 @@ impl RenderOnce for CardRail {
             title,
             width,
             cards,
+            looks,
             subject,
             featured,
             more,
@@ -643,21 +724,39 @@ impl RenderOnce for CardRail {
                     .surface(div(), (tag, place), inset)
                     .w_full()
                     .px(inset)
-                    .h(tall)
+                    .py(RAIL_SLACK)
+                    .my(-RAIL_SLACK)
+                    .h(tall + RAIL_SLACK * 2.)
                     .child(
                         Deck::new(part(tag, "rail", Some(place)))
                             .across()
+                            .spilling()
                             .hold()
                             .rows(std::iter::repeat_n(card, count))
                             .gap(gap)
-                            .draw(move |index, window, cx| match draw(index, window, cx) {
-                                Some(drawn) => drawn
-                                    .tile(card)
-                                    .flat()
-                                    .aria_position_in_set(index + 1)
-                                    .aria_size_of_set(count)
+                            .draw(move |index, window, cx| {
+                                let draw = draw.clone();
+                                let tile = move |window: &mut Window, cx: &mut App| match draw(
+                                    index, window, cx,
+                                ) {
+                                    Some(drawn) => drawn
+                                        .tile(card)
+                                        .flat()
+                                        .aria_position_in_set(index + 1)
+                                        .aria_size_of_set(count)
+                                        .into_any_element(),
+                                    None => div().into_any_element(),
+                                };
+                                match looks.as_ref().and_then(|look| look(index, cx)) {
+                                    None => tile(window, cx),
+                                    Some(look) => Replay::new(
+                                        ("card", index),
+                                        (look, card, count),
+                                        move |_, window, cx| tile(window, cx),
+                                    )
+                                    .size_full()
                                     .into_any_element(),
-                                None => div().into_any_element(),
+                                }
                             }),
                     ),
             ))
