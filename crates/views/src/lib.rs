@@ -51,6 +51,10 @@ pub fn system_back(cx: &mut App) -> bool {
     }
     let escape = Keystroke::parse("escape").expect("escape is a keystroke");
     let closed = window.update(cx, |_, window, cx| {
+        // A dialog stands over everything but a menu, and may hold no key focus.
+        if ui::dialog_open(cx) && !ui::menu_open(cx) {
+            return window.dispatch_keystroke(escape, cx);
+        }
         let page = window.root::<Root>().flatten();
         let closed = match page {
             Some(root) => {

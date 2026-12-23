@@ -134,8 +134,30 @@ struct EscapeGuard {
     _keys: Subscription,
 }
 
+/// How many dialogs that escape closes are open.
+#[derive(Default)]
+struct Open(usize);
+
+impl Global for Open {}
+
+/// Whether a dialog that escape closes is open, wherever the key focus is.
+pub fn dialog_open(cx: &App) -> bool {
+    cx.try_global::<Open>().is_some_and(|open| open.0 > 0)
+}
+
+/// Runs `heard` whenever a dialog opens or closes. See [`dialog_open`].
+pub fn on_dialog(cx: &mut App, heard: impl FnMut(&mut App) + 'static) -> Subscription {
+    cx.observe_global::<Open>(heard)
+}
+
 impl EscapeGuard {
     fn new(window: WindowId, cx: &mut Context<Self>) -> Self {
+        cx.default_global::<Open>().0 += 1;
+        cx.on_release(|_, cx| {
+            let open = cx.default_global::<Open>();
+            open.0 = open.0.saturating_sub(1);
+        })
+        .detach();
         let mark = Rc::new(Cell::new(0));
         let dismiss: Rc<RefCell<Option<Dismiss>>> = Rc::default();
         let keys = cx.intercept_keystrokes({

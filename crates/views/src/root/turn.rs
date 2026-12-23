@@ -93,6 +93,7 @@ impl Root {
             && !page.in_settings()
             && page != Destination::Customize
             && !ui::menu_open(cx)
+            && !ui::dialog_open(cx)
             && !busy
     }
 }

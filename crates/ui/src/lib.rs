@@ -132,7 +132,7 @@ pub use metrics::{
     LEADING, MAX_SCALE, MIN_SCALE, Metrics, Rounding, RowSize, SCALE_STEP, Text, snapped,
     text_width, tucked,
 };
-pub use modal::{Modal, ModalFocus, corners};
+pub use modal::{Modal, ModalFocus, corners, dialog_open, on_dialog};
 pub use motion::{
     Entrance, FLICK, Fading, Glow, Glowed, Glowing, HoverFade, Motion, Motioned, PRESS_SCALE,
     PRESS_SCALE_CARD, Pace, Pressing, Rising, Springs, Sprung, Stillness, Trail, Veiled, css_ease,

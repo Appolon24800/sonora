@@ -144,7 +144,8 @@ impl Root {
             Destination::Library(_) => screens.library.read(cx).showing_downloads(),
             _ => false,
         };
-        if typing || ui::menu_open(cx) || crate::holds_escape(window) || open {
+        if typing || ui::menu_open(cx) || ui::dialog_open(cx) || crate::holds_escape(window) || open
+        {
             return Answer::Plain;
         }
         match self.view {
@@ -158,11 +159,16 @@ impl Root {
         }
     }
 
-    /// Draws the root again as a menu opens or closes, which `tell_back` has to hear of. A menu
-    /// draws inside its page, without the root.
+    /// Draws the root again as a menu or a dialog opens or closes, which `tell_back` has to hear
+    /// of. Both draw inside their page, without the root.
     pub(super) fn watch_menus(cx: &mut Context<Self>) {
         let root = cx.weak_entity();
         ui::on_menu(cx, move |cx| {
+            root.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+        let root = cx.weak_entity();
+        ui::on_dialog(cx, move |cx| {
             root.update(cx, |_, cx| cx.notify()).ok();
         })
         .detach();
