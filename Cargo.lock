@@ -2834,7 +2834,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2911,7 +2911,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "heck 0.5.0",
  "proc-macro2",
@@ -2922,7 +2922,7 @@ dependencies = [
 [[package]]
 name = "gpui-mobile"
 version = "0.1.0"
-source = "git+https://github.com/Appolon24800/gpui-mobile?rev=28f3a98b8d4159888725030a940257d5f0994e4f#28f3a98b8d4159888725030a940257d5f0994e4f"
+source = "git+https://github.com/Appolon24800/gpui-mobile?rev=6e6389582c73cf9679a40647e9d66eae48e6268d#6e6389582c73cf9679a40647e9d66eae48e6268d"
 dependencies = [
  "android-activity",
  "android_logger",
@@ -2956,7 +2956,7 @@ dependencies = [
 [[package]]
 name = "gpui_bench_metrics"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "anyhow",
  "criterion",
@@ -2967,7 +2967,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2977,7 +2977,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "anyhow",
  "bytes",
@@ -2995,7 +2995,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "anyhow",
  "gpui",
@@ -3007,7 +3007,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "anyhow",
  "async-task",
@@ -3047,7 +3047,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -3090,7 +3090,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -3129,7 +3129,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -3158,7 +3158,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -3166,7 +3166,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "anyhow",
  "etagere",
@@ -3182,7 +3182,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -3213,7 +3213,7 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "async-task",
  "backtrace",
@@ -3227,7 +3227,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "schemars",
  "serde",
@@ -3237,7 +3237,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "heapless",
  "rayon",
@@ -3246,7 +3246,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/Appolon24800/gpui?rev=7aaa641b7affef8827164a2077d7333963ef4b08#7aaa641b7affef8827164a2077d7333963ef4b08"
+source = "git+https://github.com/Appolon24800/gpui?rev=f5c8ca1df1a21ddbde00e0f09b077f448d788d2b#f5c8ca1df1a21ddbde00e0f09b077f448d788d2b"
 dependencies = [
  "anyhow",
  "log",
