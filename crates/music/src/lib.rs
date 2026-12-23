@@ -509,6 +509,12 @@ pub trait MusicApi: Send + Sync {
             .collect()
             .await
     }
+    /// Whether [`playlist_memberships`](Self::playlist_memberships) reads many playlists in one
+    /// request. Otherwise it lists each playlist, which its page can be kept from as well.
+    fn batches_memberships(&self) -> bool {
+        false
+    }
+
     /// Reads membership in request order. Each request also specifies how many covers it needs.
     async fn playlist_memberships(
         &self,
