@@ -9,7 +9,7 @@ use music::{Album, GenreItem, GenreSection, ItemId, ReleaseType, SavedArtist, Tr
 use serde::{Deserialize, Serialize};
 
 use super::ADDED_LIMIT;
-use super::leads::record_of;
+use super::leads::{played_shelf, record_of};
 use crate::library::Stock;
 
 const DAY: i64 = 24 * 60 * 60;
@@ -20,6 +20,8 @@ const HALF_LIFE: f32 = 30.;
 const REST: i64 = 21;
 /// How often an album has to have been played to be missed.
 const MISSED_PLAYS: usize = 3;
+/// The Fluent key over the shelf of albums not played in a while.
+const REDISCOVER_TITLE: &str = "home-rediscover";
 /// How many of the most played artists may have a shelf of their albums.
 const FAVORED: usize = 12;
 /// How many of them have one at a time.
@@ -34,7 +36,6 @@ enum Heading {
     MoreBy(String),
     Favorites,
     Playlists,
-    Missed,
     Collection,
 }
 
@@ -45,7 +46,6 @@ impl Heading {
             Self::Artists => "home-artists",
             Self::Favorites => "home-favorite-albums",
             Self::Playlists => "nav-playlists",
-            Self::Missed => "home-missed",
             Self::Collection => "home-collection-albums",
         };
         key.to_owned()
@@ -74,20 +74,87 @@ impl Own {
     }
 }
 
+/// The shelves the history alone fills, which lead the page.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(super) struct Heard {
+    pub(super) played: Option<GenreSection>,
+    /// Albums played often, but not in the last [`REST`] days.
+    pub(super) rediscover: Option<GenreSection>,
+}
+
+impl Heard {
+    /// The same `seed` gives the same shelves.
+    pub(super) fn of(plays: &[Track], now: i64, seed: u64) -> Self {
+        Self {
+            played: played_shelf(plays),
+            rediscover: rediscover(plays, now, seed),
+        }
+    }
+
+    /// The shelves there are.
+    pub(super) fn shelves(&self) -> impl Iterator<Item = &GenreSection> {
+        self.played.iter().chain(&self.rediscover)
+    }
+}
+
+/// Some of the albums played often but not lately, at random.
+fn rediscover(plays: &[Track], now: i64, seed: u64) -> Option<GenreSection> {
+    let mut albums: HashMap<&ItemId, (usize, i64, &Track)> = HashMap::new();
+    for play in plays {
+        if let Some(id) = &play.album_id {
+            // A provider that does not date its plays lists only the latest.
+            let at = play.added_at.unwrap_or(now);
+            let (count, last, _) = albums.entry(id).or_insert((0, at, play));
+            *count += 1;
+            *last = at.max(*last);
+        }
+    }
+    let rested = now - REST * DAY;
+    let mut missed: Vec<_> = albums
+        .into_iter()
+        .filter(|(_, (count, last, _))| *count >= MISSED_PLAYS && *last <= rested)
+        .collect();
+    missed.sort_by_key(|(id, _)| id.as_str());
+    fastrand::Rng::with_seed(seed).shuffle(&mut missed);
+    let items: Vec<GenreItem> = missed
+        .into_iter()
+        .filter_map(|(_, (_, _, play))| record_of(play))
+        .take(ADDED_LIMIT)
+        .map(GenreItem::Album)
+        .collect();
+    (items.len() >= FEWEST).then(|| GenreSection {
+        title: REDISCOVER_TITLE.to_owned(),
+        items,
+        more: None,
+    })
+}
+
+/// Where the shelf of albums to rediscover is on `page`.
+pub(super) fn rediscover_place(page: &[GenreSection]) -> Option<usize> {
+    page.iter()
+        .position(|section| section.title == REDISCOVER_TITLE)
+}
+
 /// What the plays of the history say about the listener.
 pub(super) struct Listening {
     /// The artists played, the most played lately first.
     artists: Vec<SavedArtist>,
-    /// The albums played in the last [`REST`] days.
-    recent: HashSet<ItemId>,
-    /// The albums played often but not in the last [`REST`] days, the most played first.
-    missed: Vec<Album>,
+    /// The albums played in the last [`REST`] days and those to rediscover, which the shelves of
+    /// the library leave out.
+    spent: HashSet<ItemId>,
 }
 
 impl Listening {
-    pub(super) fn of(plays: &[Track], now: i64) -> Self {
+    pub(super) fn of(plays: &[Track], heard: &Heard, now: i64) -> Self {
+        let rested = now - REST * DAY;
+        let mut spent: HashSet<ItemId> = heard
+            .rediscover
+            .iter()
+            .flat_map(|section| &section.items)
+            .filter_map(id_of)
+            .cloned()
+            .collect();
         let mut artists: HashMap<&ItemId, (f32, &str)> = HashMap::new();
-        let mut albums: HashMap<&ItemId, (usize, i64, &Track)> = HashMap::new();
         for play in plays {
             // A provider that does not date its plays lists only the latest.
             let at = play.added_at.unwrap_or(now);
@@ -96,10 +163,8 @@ impl Listening {
             if let Some((id, name)) = artist.and_then(|by| Some((by.id.as_ref()?, &by.name))) {
                 artists.entry(id).or_insert((0., name)).0 += (-age / HALF_LIFE).exp2();
             }
-            if let Some(id) = &play.album_id {
-                let (count, last, _) = albums.entry(id).or_insert((0, at, play));
-                *count += 1;
-                *last = at.max(*last);
+            if at > rested {
+                spent.extend(play.album_id.clone());
             }
         }
 
@@ -108,18 +173,6 @@ impl Listening {
             let by_id = || left.as_str().cmp(right.as_str());
             other.total_cmp(one).then_with(by_id)
         });
-        let rested = now - REST * DAY;
-        let recent = albums
-            .iter()
-            .filter(|(_, (_, last, _))| *last > rested)
-            .map(|(id, _)| (*id).clone())
-            .collect();
-        let mut missed: Vec<_> = albums
-            .into_iter()
-            .filter(|(_, (count, last, _))| *count >= MISSED_PLAYS && *last <= rested)
-            .collect();
-        missed.sort_by_key(|(id, (count, ..))| (Reverse(*count), id.as_str()));
-
         Self {
             artists: artists
                 .into_iter()
@@ -130,12 +183,7 @@ impl Listening {
                     ..SavedArtist::default()
                 })
                 .collect(),
-            recent,
-            missed: missed
-                .into_iter()
-                .filter_map(|(_, (_, _, play))| record_of(play))
-                .take(ADDED_LIMIT)
-                .collect(),
+            spent,
         }
     }
 }
@@ -144,7 +192,7 @@ impl Listening {
 /// album is on one of them only. The same `seed` gives the same shelves.
 pub(super) fn shelves(stock: &Stock, listening: &Listening, seed: u64) -> Vec<Own> {
     let mut random = fastrand::Rng::with_seed(seed);
-    let mut shown = listening.recent.clone();
+    let mut shown = listening.spent.clone();
 
     let mut by_artist = by_artists(&stock.albums, listening, &mut random).into_iter();
     let mut more_by = |shown: &mut HashSet<ItemId>| {
@@ -160,12 +208,6 @@ pub(super) fn shelves(stock: &Stock, listening: &Listening, seed: u64) -> Vec<Ow
     let favorites = sample(&stock.favorites, &shown, &mut random);
     let favorites = shelf(Heading::Favorites, favorites, &mut shown);
     let second = more_by(&mut shown);
-    let missed = listening
-        .missed
-        .iter()
-        .filter(|album| !shown.contains(&album.id))
-        .collect();
-    let missed = shelf(Heading::Missed, missed, &mut shown);
     let third = more_by(&mut shown);
     let collection = sample(&stock.albums, &shown, &mut random);
     let collection = shelf(Heading::Collection, collection, &mut shown);
@@ -176,7 +218,6 @@ pub(super) fn shelves(stock: &Stock, listening: &Listening, seed: u64) -> Vec<Ow
         favorites,
         second,
         Own::new(Heading::Playlists, playlists(stock)),
-        missed,
         third,
         collection,
     ]
@@ -277,7 +318,7 @@ fn by_artists<'a>(
     found.retain(|(_, albums)| {
         let unheard = albums
             .iter()
-            .filter(|album| !listening.recent.contains(&album.id));
+            .filter(|album| !listening.spent.contains(&album.id));
         unheard.count() >= FEWEST
     });
     if let Some((_, others)) = found.split_first_mut() {
@@ -319,7 +360,7 @@ mod tests {
 
     use music::{Album, ArtistRef, GenreItem, ItemId, Playlist, SavedArtist, Track, TrackId};
 
-    use super::{DAY, Heading, Listening, Own, REST, id_of, missing, shelves};
+    use super::{DAY, Heading, Heard, Listening, Own, REST, id_of, missing, shelves};
     use crate::library::Stock;
 
     const NOW: i64 = 1_000 * DAY;
@@ -376,6 +417,10 @@ mod tests {
         }
     }
 
+    fn listening(plays: &[Track]) -> Listening {
+        Listening::of(plays, &Heard::of(plays, NOW, 7), NOW)
+    }
+
     fn headings(own: &[Own]) -> Vec<&Heading> {
         own.iter().map(|own| &own.heading).collect()
     }
@@ -398,37 +443,51 @@ mod tests {
 
     #[test]
     fn the_page_is_made_from_what_the_listener_has_and_plays() {
-        let own = shelves(&stock(), &Listening::of(&plays(), NOW), 7);
+        let own = shelves(&stock(), &listening(&plays()), 7);
         let headings = headings(&own);
         assert_eq!(headings[0], &Heading::Artists);
         assert_eq!(headings[1], &Heading::MoreBy("Artist 1".into()));
-        for heading in [
-            Heading::Favorites,
-            Heading::Playlists,
-            Heading::Missed,
-            Heading::Collection,
-        ] {
+        for heading in [Heading::Favorites, Heading::Playlists, Heading::Collection] {
             assert!(headings.contains(&&heading), "{heading:?} is missing");
         }
         let GenreItem::Artist(first) = &own[0].items[0] else {
             panic!("the first shelf holds artists");
         };
         assert_eq!(first.cover.as_deref(), Some("portrait"));
-        assert_eq!(own, shelves(&stock(), &Listening::of(&plays(), NOW), 7));
+        assert_eq!(own, shelves(&stock(), &listening(&plays()), 7));
     }
 
     #[test]
     fn an_album_is_on_one_shelf_and_not_while_it_was_just_played() {
         for seed in 0..20 {
-            let own = shelves(&stock(), &Listening::of(&plays(), NOW), seed);
+            let own = shelves(&stock(), &listening(&plays()), seed);
             let mut seen = HashSet::new();
             for item in own.iter().flat_map(|own| &own.items) {
                 assert!(seen.insert(id_of(item).unwrap()), "{item:?} is there twice");
             }
-            for index in [10, 11, 12, 20, 30] {
+            for index in [10, 11, 12, 20, 30, 70, 71, 72] {
                 assert!(!seen.contains(&ItemId::provider(format!("album-{index}"))));
             }
         }
+    }
+
+    #[test]
+    fn albums_played_often_but_not_lately_are_there_to_rediscover() {
+        let mut plays = plays();
+        // One played as often that came back lately, and one that never was played much.
+        plays.extend(vec![play(73, REST + 60); 4]);
+        plays.push(play(73, 1));
+        plays.push(play(74, REST + 60));
+        let shelf = Heard::of(&plays, NOW, 7).rediscover.unwrap();
+        let mut ids: Vec<&str> = shelf
+            .items
+            .iter()
+            .filter_map(id_of)
+            .map(ItemId::as_str)
+            .collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["album-70", "album-71", "album-72"]);
+        assert_eq!(Heard::of(&[], NOW, 7), Heard::default());
     }
 
     #[test]
@@ -439,12 +498,12 @@ mod tests {
             artists: Arc::default(),
             playlists: Arc::default(),
         };
-        assert!(shelves(&empty, &Listening::of(&[], NOW), 7).is_empty());
+        assert!(shelves(&empty, &listening(&[]), 7).is_empty());
     }
 
     #[test]
     fn a_shelf_the_provider_has_is_not_there_twice() {
-        let own = shelves(&stock(), &Listening::of(&plays(), NOW), 7);
+        let own = shelves(&stock(), &listening(&plays()), 7);
         let count = own.len();
         assert_eq!(missing(&own, &[]).len(), count);
 

@@ -166,7 +166,7 @@ home-most-played = Most played
 home-favorite-albums = Favorite albums
 home-artists = Artists
 home-collection-albums = Albums from your collection
-home-missed = Not played in a while
+home-rediscover = Rediscover
 
 # powerbar (quick search)
 powerbar-title = Quick search

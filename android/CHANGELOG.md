@@ -5,6 +5,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Added
 
+- Rediscover on Home brings back albums you have not played in a while.
 - Home adds shelves of your artists, albums and playlists on every service.
 - Preview the page Android's back gesture leads to before you let go.
 - Choose a background image for the app in Appearance on Android.
