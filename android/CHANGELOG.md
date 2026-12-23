@@ -5,6 +5,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Added
 
+- Choose a background image for the app in Appearance on Android.
 - Choose a music folder in your Android device's internal storage.
 - Remove a song from the queue through its menu on phones.
 - Open the sidebar from Home, Search and Settings on Android.
@@ -22,6 +23,10 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- The Android app is based on Sonora 0.55.1.
+- Album, artist and playlist headers fold into a compact one as you scroll.
+- Settings scroll behind their blurred header, as on a computer.
+- The Android widget fades between covers and titles when the track changes.
 - The phone Search field fills its row, without a Search button.
 - The Android keyboard shows a Search key in Search.
 - Touch menus use full-size rows.
