@@ -213,35 +213,102 @@ impl Pose {
                     .bg(cx.theme().background),
             )
     }
+}
 
-    /// How much of its opacity the page keeps.
-    pub(crate) fn shown(self) -> f32 {
-        self.shown
+/// A part of a page that the workspace places on its own, both under the player bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Part {
+    /// The row of tools over the page.
+    Tools,
+    /// The page itself, with what stands beside it.
+    Page,
+}
+
+impl Part {
+    const ALL: [Self; 2] = [Self::Tools, Self::Page];
+
+    /// The name this part of the page shown after `turn` turns is painted under.
+    fn span(self, turn: SpanId) -> SpanId {
+        turn * Self::ALL.len() as SpanId + self as SpanId
+    }
+}
+
+/// How the page being left lies over the one before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Lifted {
+    pub(crate) pose: Pose,
+    /// Whether the pages answer no touch, as while the gesture lasts.
+    pub(crate) blocks: bool,
+}
+
+/// The pages of the workspace as a back gesture turns them. The workspace draws them under its
+/// player bar, whose glass blurs whichever page lies on top.
+#[derive(Default)]
+pub(crate) struct Pages {
+    /// Counts the pages turned, so each paints under names of its own.
+    turn: SpanId,
+    lifted: Option<Lifted>,
+}
+
+impl Pages {
+    /// Lets the next frame show another page under the last frame of this one.
+    pub(crate) fn turn(&mut self) {
+        self.turn += 1;
+    }
+
+    /// Lays the page turned last at its place for this frame, or takes it off. Answers whether
+    /// the workspace has to draw again for it.
+    pub(crate) fn lift(&mut self, lifted: Option<Lifted>) -> bool {
+        let was = std::mem::replace(&mut self.lifted, lifted);
+        was.is_some() || lifted.is_some()
+    }
+
+    /// Names what `part` of the page on show paints, so it can be painted again once it is turned.
+    pub(crate) fn marked(&self, part: Part, element: impl IntoElement) -> AnyElement {
+        match ui::touch::touch_layout() {
+            true => Marked {
+                span: part.span(self.turn),
+                page: element.into_any_element(),
+            }
+            .into_any_element(),
+            false => element.into_any_element(),
+        }
+    }
+
+    /// The last frame of the page being left, over the page before it and `bottom` clear of the
+    /// window's foot, for a bar that hides what is under it.
+    pub(crate) fn over(&self, bottom: Pixels, window: &Window, cx: &App) -> Option<AnyElement> {
+        let Lifted { pose, blocks } = self.lifted?;
+        let past = self.turn.checked_sub(1)?;
+        let over = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .bottom(bottom)
+            // Only a page that ends over an opaque bar is cut there. The glass of the other reads
+            // past the window's edge, which the shade fills.
+            .when(bottom > Pixels::ZERO, |this| this.overflow_hidden())
+            .when(blocks, |this| this.occlude())
+            .child(pose.shade(pose.shown, cx))
+            .child(Peeled::past(past, pose, window, cx));
+        Some(over.into_any_element())
     }
 }
 
 /// Names what a page paints, so that a [`Peeled`] can paint its last frame again once its view
 /// shows another page.
-pub(crate) struct Marked {
+struct Marked {
     span: SpanId,
     page: AnyElement,
-}
-
-impl Marked {
-    pub(crate) fn new(span: SpanId, page: impl IntoElement) -> Self {
-        Self {
-            span,
-            page: page.into_any_element(),
-        }
-    }
 }
 
 /// What a [`Peeled`] draws.
 enum Page {
     /// A page still drawn by its view.
     Live(AnyElement),
-    /// The last frame of a page painted under this name. Only its pixels come back, and nothing
-    /// in it answers a touch.
+    /// The last frame of the page shown after this many turns. Only its pixels come back, and
+    /// nothing in it answers a touch.
     Past(SpanId),
 }
 
@@ -260,9 +327,9 @@ impl Peeled {
         Self::of(Page::Live(page.into_any_element()), pose, window, cx)
     }
 
-    /// What was last painted under `span`.
-    pub(crate) fn past(span: SpanId, pose: Pose, window: &Window, cx: &App) -> Self {
-        Self::of(Page::Past(span), pose, window, cx)
+    /// What the page shown after `turn` turns last painted.
+    fn past(turn: SpanId, pose: Pose, window: &Window, cx: &App) -> Self {
+        Self::of(Page::Past(turn), pose, window, cx)
     }
 
     fn of(page: Page, pose: Pose, window: &Window, cx: &App) -> Self {
@@ -414,8 +481,10 @@ impl Element for Peeled {
             window.paint_quad(fill(bounds, ground));
             match page {
                 Page::Live(page) => page.paint(window, cx),
-                Page::Past(span) => {
-                    window.replay_span(*span, fade);
+                Page::Past(turn) => {
+                    for part in Part::ALL {
+                        window.replay_span(part.span(*turn), fade);
+                    }
                 }
             }
             window.paint_quad(quad(

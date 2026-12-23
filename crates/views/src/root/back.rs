@@ -5,17 +5,15 @@
 use std::time::Duration;
 
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, App, Bounds, Context, Entity, Pixels, Point, SpanId, StyleRefinement, Window, div,
-};
+use gpui::{AnyElement, App, Bounds, Context, Entity, Pixels, Point, StyleRefinement, Window, div};
 use router::{Destination, back, forward};
 use state::{ArtistDetail, Detail, GenreDetails, Profile, SongDetail};
 use ui::{ActiveTheme as _, INPUT_CONTEXT, Scrollbar};
 
 use super::{Ground, Root, RootView, Screens, parting};
-use crate::chrome::{Chrome, PlayerBar};
+use crate::chrome::Chrome;
 use crate::screens::settings::WayBack;
-use crate::shared::peel::{BackGesture, Marked, Peel, Peeled, Pose};
+use crate::shared::peel::{BackGesture, Lifted, Peel, Peeled, Pose};
 use crate::{ArtistView, DetailView, FolderView, GenreView, SongView, UserView};
 
 /// How many frames a page just turned draws again under the last frame of another. A page that
@@ -61,8 +59,6 @@ enum Preview {
 #[derive(Default)]
 pub(super) struct Backing {
     preview: Option<Preview>,
-    /// Counts the pages turned, so each paints under a name of its own.
-    turn: SpanId,
     /// Where the root itself is turning to, which it shows without an entrance.
     turning: Option<Destination>,
     /// How many more frames the page on show draws again to settle.
@@ -312,7 +308,9 @@ impl Root {
             })
             .collect();
         let kept = self.keep(&origin, &before, cx);
-        self.backing.turn += 1;
+        self.shells
+            .workspace
+            .update(cx, |workspace, _| workspace.pages.turn());
         self.backing.settling = SETTLE;
         self.backing.turning = Some(before);
         Chrome::hold_status(true, cx);
@@ -510,20 +508,20 @@ impl Root {
             .into_any_element()
     }
 
-    /// Names what the shell paints, so the page can be painted again once it is turned.
-    pub(super) fn marked(&self, shell: AnyElement) -> AnyElement {
-        match ui::touch::touch_layout() {
-            true => Marked::new(self.backing.turn, shell).into_any_element(),
-            false => shell,
+    /// Has the workspace lay the page being left over the one before it, under the player bar,
+    /// which stays. Answers whether the workspace has to draw again for it.
+    pub(super) fn lift_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let lifted = self.lifted(window, cx);
+        if lifted.is_some() {
+            ease_blurs(window, cx);
         }
+        self.shells
+            .workspace
+            .update(cx, |workspace, _| workspace.pages.lift(lifted))
     }
 
-    /// The page being left over the one before it, down to the player bar, which stays.
-    pub(super) fn peeled_page(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    /// How the page being left stands this frame.
+    fn lifted(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Lifted> {
         let Some(Preview::Page { peel, cover, .. }) = self.backing.preview.as_mut() else {
             return None;
         };
@@ -548,9 +546,12 @@ impl Root {
             let pose = peel.still();
             cx.defer_in(window, |this, _, cx| this.lay_down(cx));
             window.request_animation_frame();
-            return Some(self.over(pose, true, window, cx));
+            return Some(Lifted { pose, blocks: true });
         };
-        Some(self.over(pose, !leaving, window, cx))
+        Some(Lifted {
+            pose,
+            blocks: !leaving,
+        })
     }
 
     /// Turns the page forward again under its last frame.
@@ -559,23 +560,6 @@ impl Root {
             let (origin, kept) = (origin.clone(), std::mem::take(kept));
             self.turn_forward(origin, kept, cx);
         }
-    }
-
-    /// Lays the last frame of the page being left over the one before it. While the gesture
-    /// lasts, neither answers a touch.
-    fn over(&self, pose: Pose, blocks: bool, window: &Window, cx: &Context<Self>) -> AnyElement {
-        let past = self.backing.turn - 1;
-        div()
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .bottom(PlayerBar::height(window, cx))
-            .overflow_hidden()
-            .when(blocks, |this| this.occlude())
-            .child(pose.shade(pose.shown(), cx))
-            .child(Peeled::past(past, pose, window, cx))
-            .into_any_element()
     }
 
     /// How the player stands under a back gesture, or stood as it was let go. `left` is how much

@@ -68,6 +68,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 ## Fixed
 
 - Titles and album facts stay whole while a phone header folds.
+- The mini player's glass shows the page you hold during a back gesture.
 - Android pages follow your finger evenly instead of in uneven steps.
 - Android lists no longer jump when you start to scroll.
 - Android animations follow the display refresh rate.

@@ -19,6 +19,7 @@ use crate::chrome::{
     AppNotice, Chrome, Footing, Held, PlayerBar, Pulled, SidebarLeft, SidebarRight, SwipeCue,
     TitleBarOptions, Toolbar, foot_fade, sheet_cuts, sheet_edge,
 };
+use crate::shared::peel::{Pages, Part};
 use crate::shells::Shell;
 
 /// How close in pixels a sliding sidebar has to come to its width to count as landed.
@@ -40,6 +41,8 @@ pub(crate) struct Workspace {
     notice: Entity<AppNotice>,
     swipe_cue: Entity<SwipeCue>,
     content: AnyView,
+    /// The page on show and the one a back gesture lifts off it.
+    pub(crate) pages: Pages,
     /// A screen's own header, floated over the top of the page and outside its transition.
     /// The page pads itself to start beneath it.
     header: Option<AnyView>,
@@ -120,6 +123,7 @@ impl Workspace {
             notice: cx.new(AppNotice::new),
             swipe_cue: cx.new(SwipeCue::new),
             content,
+            pages: Pages::default(),
             header: None,
             cached: true,
             tools: None,
@@ -595,7 +599,8 @@ impl Render for Workspace {
                         .pl(sides.left)
                         .pr(sides.right)
                         // The sheet's fill starts under it.
-                        .when(theme.transparent, |this| this.bg(theme.background)),
+                        .when(theme.transparent, |this| this.bg(theme.background))
+                        .map(|tools| self.pages.marked(Part::Tools, tools)),
                 )
             })
             .on_action(on_listing_focus::<SelectNext>(Listing::select_next))
@@ -803,13 +808,19 @@ impl Render for Workspace {
                             .when(!touch, |this| this.child(sheet_edge(corners, edges, cx))),
                     )
                     .child(sidebar_right)
-                    .when(overlay && !touch, |this| this.child(self.sidebar.clone())),
+                    .when(overlay && !touch, |this| this.child(self.sidebar.clone()))
+                    .map(|row| self.pages.marked(Part::Page, row)),
             )
             // Over the row and the tools alike, from the window's top on a touch layout, where
             // no title bar stands above it.
             .when(overlay && touch, |this| {
                 this.child(SidebarLeft::drawer(&self.sidebar, cx))
             })
+            // Under the bar, so its glass blurs the page a back gesture lifts.
+            .children(
+                self.pages
+                    .over((bar_height - bottom).max(Pixels::ZERO), window, cx),
+            )
             .when(show_bar, |this| {
                 this.child(
                     div()
