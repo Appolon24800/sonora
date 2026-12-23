@@ -92,6 +92,7 @@ pub unsafe fn start(
             .name("sonora-prepare".into())
             .spawn(move || {
                 bootstrap::prepare(vm, context);
+                lifecycle::prepare_gpu_after(lifecycle::ENVIRONMENT);
                 services::install();
                 host::start_before_surface_with_assets(assets, launch());
             })

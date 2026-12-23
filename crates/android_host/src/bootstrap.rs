@@ -6,7 +6,7 @@ mod roots;
 
 use std::ffi::OsStr;
 use std::fmt::Arguments;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, OnceLock};
 
 use android_logger::{AndroidLogger, Config};
@@ -57,7 +57,13 @@ pub(crate) fn prepare(vm: JavaVM, context: Global<JObject<'static>>) {
         if let Some(folders) = &folders {
             use_folders(folders);
         }
-        trust_system_roots(env, folders.as_ref());
+        match folders.as_ref().map(Folders::root_bundle) {
+            Some(bundle) if bundle.is_file() => {
+                trust(&Trust::Bundle(bundle.clone()));
+                refresh_system_roots(bundle);
+            }
+            _ => trust_system_roots(env, folders.as_ref()),
+        }
         step(env, "cannot initialize the certificate verifier", |env| {
             let context = env.new_local_ref(context)?;
             rustls_platform_verifier::android::init_with_env(env, context)
@@ -130,37 +136,61 @@ fn use_folders(folders: &Folders) {
 /// Exports Android's trusted roots for the clients that read them from the environment, falling
 /// back to the newest certificate folder when the export fails.
 fn trust_system_roots(env: &mut Env, folders: Option<&Folders>) {
-    let bundle = folders.and_then(|folders| {
-        let der = step(env, "cannot read AndroidCAStore", jvm::system_roots)?;
-        if der.is_empty() {
-            early(
-                Level::Warn,
-                format_args!("android: AndroidCAStore is empty"),
-            );
-            return None;
-        }
-        let path = folders.root_bundle();
-        let text = roots::bundle(der.iter().map(Vec::as_slice));
-        match roots::write(&path, &text) {
-            Ok(()) => Some(path),
-            Err(error) => {
-                early(
-                    Level::Warn,
-                    format_args!("android: cannot write the system roots: {error}"),
-                );
-                None
-            }
-        }
-    });
-
+    let bundle = folders.and_then(|folders| export_system_roots(env, &folders.root_bundle()));
     let stores = roots::STORES.map(Path::new);
-    let trust = Trust::choose(bundle, &stores);
-    if trust == Trust::Missing {
+    let found = Trust::choose(bundle, &stores);
+    if found == Trust::Missing {
         early(
             Level::Error,
             format_args!("android: no certificate store was found"),
         );
     }
+    trust(&found);
+}
+
+/// Exports the trusted roots again behind an app that starts with those of its last launch.
+/// Reading them takes a phone a tenth of a second, and no client asks for them that early. The
+/// file is replaced in one step, so a client that reads it finds the old roots or the new.
+fn refresh_system_roots(bundle: PathBuf) {
+    let spawned = std::thread::Builder::new()
+        .name("sonora-roots".into())
+        .spawn(move || {
+            with_env(|env| Ok(export_system_roots(env, &bundle).is_some())).ok();
+        });
+    if let Err(error) = spawned {
+        early(
+            Level::Warn,
+            format_args!("android: cannot start the thread for the system roots: {error}"),
+        );
+    }
+}
+
+/// Writes the certificates `AndroidCAStore` trusts to `path` and returns it, or `None` when they
+/// cannot be read or written, which is logged.
+fn export_system_roots(env: &mut Env, path: &Path) -> Option<PathBuf> {
+    let der = step(env, "cannot read AndroidCAStore", jvm::system_roots)?;
+    if der.is_empty() {
+        early(
+            Level::Warn,
+            format_args!("android: AndroidCAStore is empty"),
+        );
+        return None;
+    }
+    let text = roots::bundle(der.iter().map(Vec::as_slice));
+    match roots::write(path, &text) {
+        Ok(()) => Some(path.to_owned()),
+        Err(error) => {
+            early(
+                Level::Warn,
+                format_args!("android: cannot write the system roots: {error}"),
+            );
+            None
+        }
+    }
+}
+
+/// Points the clients that read their roots from the environment at `trust`.
+fn trust(trust: &Trust) {
     for (name, path) in trust.variables() {
         set(name, path);
     }

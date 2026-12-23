@@ -1,7 +1,7 @@
 //! Activity lifecycle events. Kotlin calls these exports on Android's UI thread. They pass
 //! events and window state to GPUI without waiting for it.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use gpui::AppLifecyclePhase;
@@ -97,6 +97,20 @@ pub fn leave() {
     }
 }
 
+/// What [`prepare_gpu_after`] waits for: an Activity, since a process Android started for the
+/// widget or a media button may never draw, and the environment, which the graphics drivers read.
+const ACTIVITY: u8 = 1;
+pub(crate) const ENVIRONMENT: u8 = 2;
+
+/// Notes that one of the two is there, and has the GPU set up while the app launches once both
+/// are.
+pub(crate) fn prepare_gpu_after(ready: u8) {
+    static READY: AtomicU8 = AtomicU8::new(0);
+    if READY.fetch_or(ready, Ordering::AcqRel) | ready == ACTIVITY | ENVIRONMENT {
+        host::prepare_gpu();
+    }
+}
+
 /// Runs `work` on GPUI's thread, the only one that may touch the window.
 fn on_gpui(work: impl FnOnce(&AndroidPlatform) + Send + 'static) {
     let Some(platform) = gpui_jni::platform() else {
@@ -113,6 +127,7 @@ pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeAttach<'caller>
     mut env: EnvUnowned<'caller>,
     activity: JObject<'caller>,
 ) {
+    prepare_gpu_after(ACTIVITY);
     env.with_env(|env| -> Result<(), Error> {
         if let Err(error) = gpui_jni::set_host_activity(env, &activity) {
             log::error!("lifecycle: cannot keep the activity: {error}");
