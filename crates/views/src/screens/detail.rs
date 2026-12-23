@@ -140,6 +140,11 @@ pub(crate) struct DetailView {
 }
 
 impl DetailView {
+    /// What scrolls the page.
+    pub(crate) fn bars(&self) -> Vec<Entity<Scrollbar>> {
+        vec![self.scrollbar.clone()]
+    }
+
     pub(crate) fn new(
         detail: Entity<Detail>,
         playback: Entity<Playback>,

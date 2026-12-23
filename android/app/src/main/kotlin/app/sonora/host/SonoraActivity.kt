@@ -15,8 +15,6 @@ import android.view.SurfaceView
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -35,6 +33,9 @@ class SonoraActivity : Activity() {
         private set
 
     private lateinit var keyboard: KeyboardHost
+
+    /** Who takes the system's back gesture. */
+    internal val back by lazy { BackHost(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,7 +64,7 @@ class SonoraActivity : Activity() {
         surfaceView.requestFocus()
         InsetsHost.attach(surfaceParent, surfaceView)
         ActivityBridge.current = WeakReference(this)
-        registerBack()
+        back.hold(ActivityBridge.holdsBack)
         recordFrameStats()
         nativeAttach()
         nativeAppearance(isDark(resources.configuration))
@@ -135,9 +136,12 @@ class SonoraActivity : Activity() {
         nativeAppearance(isDark(newConfig))
     }
 
-    /** Every touch goes to GPUI before child views so cancellations cannot be dropped. */
+    /**
+     * Every touch goes to GPUI before child views so cancellations cannot be dropped. Those of a
+     * back gesture go to Android alone.
+     */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        nativeMotion(event) || super.dispatchTouchEvent(event)
+        (!back.takes(event) && nativeMotion(event)) || super.dispatchTouchEvent(event)
 
     /** GPUI handles keyboard input. Android handles back, volume and the media buttons. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -167,7 +171,7 @@ class SonoraActivity : Activity() {
         return super.dispatchKeyEvent(event)
     }
 
-    /** Only reached below Android 13. Later versions use [OnBackInvokedCallback]. */
+    /** Only reached below Android 13. Later versions use [BackHost]. */
     @Deprecated("Replaced by OnBackInvokedCallback on Android 13 and later")
     override fun onBackPressed() {
         ActivityBridge.back()
@@ -187,15 +191,6 @@ class SonoraActivity : Activity() {
         }
         val folder = getExternalFilesDir(null) ?: return
         android.system.Os.setenv("GPUI_FRAME_STATS", "$folder/frame_stats.txt", true)
-    }
-
-    /** Registers for back for the Activity's life, so the gesture never leaves the app unasked. */
-    private fun registerBack() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        onBackInvokedDispatcher.registerOnBackInvokedCallback(
-            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-            OnBackInvokedCallback { ActivityBridge.back() },
-        )
     }
 
     /**
@@ -298,6 +293,10 @@ internal object ActivityBridge {
     /** When the last back action was forwarded, so a key and a callback cannot both count. */
     private var lastBack = 0L
 
+    /** Whether back has something to do in the app. Until the app says otherwise, it has. */
+    var holdsBack = true
+        private set
+
     private var showStatus = false
     private var darkIcons = false
 
@@ -322,6 +321,15 @@ internal object ActivityBridge {
             val window = current?.get()?.window ?: return@post
             applyStatusBar(WindowCompat.getInsetsController(window, window.decorView))
             if (changed) window.decorView.requestApplyInsets()
+        }
+    }
+
+    /** Says whether back has something to do in the app, or belongs to Android. */
+    @JvmStatic
+    fun holdBack(held: Boolean) {
+        mainThread.post {
+            holdsBack = held
+            current?.get()?.back?.hold(held)
         }
     }
 

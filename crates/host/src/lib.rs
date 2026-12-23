@@ -228,12 +228,22 @@ pub fn status_bar(mode: StatusBar) {
     }
 }
 
+/// Tells the system whether its back action has something to do in the app. Where it has not, the
+/// system goes back to what was open before the app, and shows it under the gesture.
+pub fn hold_back(held: bool) {
+    if let Some(hold) = SERVICES.get().and_then(|services| services.back) {
+        hold(held);
+    }
+}
+
 /// What a platform installs at start. Anything left unset keeps the default behavior.
 #[derive(Default)]
 pub struct Services {
     pub capabilities: Option<Capabilities>,
     pub form_factor: Option<FormFactor>,
     pub status_bar: Option<fn(StatusBar)>,
+    /// Hears whether the system's back action has something to do in the app.
+    pub back: Option<fn(bool)>,
     pub opener: Option<Opener>,
     pub media: Option<Arc<dyn MediaHost>>,
     pub audio: Option<Arc<dyn AudioHost>>,

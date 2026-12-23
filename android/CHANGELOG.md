@@ -5,6 +5,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Added
 
+- Preview the page Android's back gesture leads to before you let go.
 - Choose a background image for the app in Appearance on Android.
 - Choose a music folder in your Android device's internal storage.
 - Remove a song from the queue through its menu on phones.

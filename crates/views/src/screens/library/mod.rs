@@ -744,6 +744,16 @@ impl LibraryView {
         }
     }
 
+    /// Whether the songs show the list opened from Settings.
+    pub(crate) fn showing_downloads(&self) -> bool {
+        self.showing_downloads
+    }
+
+    /// What scrolls the shown section, as a list and as cards.
+    pub(crate) fn bars(&self) -> Vec<Entity<Scrollbar>> {
+        vec![self.scrollbar.clone(), self.card_scrollbar.clone()]
+    }
+
     pub fn select(&mut self, section: Section, cx: &mut Context<Self>) {
         if self.section != section {
             self.scrollbar

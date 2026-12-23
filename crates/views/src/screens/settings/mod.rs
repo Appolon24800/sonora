@@ -200,6 +200,9 @@ enum Slot {
     Source,
 }
 
+/// The page a drill-in was opened from, as it was left. See [`SettingsView::way_back`].
+pub(crate) struct WayBack(Option<(SettingsPage, Pixels)>);
+
 /// What a tab scrolls to once it is laid out.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reveal {
@@ -874,6 +877,27 @@ impl SettingsView {
                 }
             }
         }
+    }
+
+    /// Whether [`Self::escape`] has something to step out of.
+    pub(crate) fn escapes(&self, cx: &App) -> bool {
+        self.dialog_open(cx) || self.popovers.any() || !self.search.read(cx).text().is_empty()
+    }
+
+    /// What scrolls the page.
+    pub(crate) fn bars(&self) -> Vec<Entity<Scrollbar>> {
+        vec![self.scrollbar.clone()]
+    }
+
+    /// The way back from a drill-in, which showing another page forgets.
+    pub(crate) fn way_back(&self) -> WayBack {
+        WayBack(self.drilled_from)
+    }
+
+    /// Takes the way back again, once the drill-in is on show again.
+    pub(crate) fn find_way_back(&mut self, way: WayBack) {
+        self.drilled_from = way.0;
+        self.reveal = None;
     }
 
     /// Takes one step back out of whatever is open on the page: a dialog first, then a menu,

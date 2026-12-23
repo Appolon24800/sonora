@@ -5,10 +5,10 @@ use std::time::Duration;
 use gpui::prelude::*;
 use gpui::{
     AbsoluteLength, Anchor, AnyElement, AnyWindowHandle, App, Bounds, ClickEvent, DefiniteLength,
-    Div, ElementId, Entity, FocusHandle, Focusable as _, Global, Interactivity, Length,
+    Div, ElementId, Entity, EntityId, FocusHandle, Focusable as _, Global, Interactivity, Length,
     MouseButton, MouseClickEvent, MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollEvent,
-    SharedString, Size, Stateful, StyleRefinement, Window, anchored, deferred, div, phi, point, px,
-    svg,
+    SharedString, Size, Stateful, StyleRefinement, Subscription, Window, anchored, deferred, div,
+    phi, point, px, svg,
 };
 
 use crate::Artwork;
@@ -53,8 +53,12 @@ type StillHeld = Rc<dyn Fn(&App) -> bool>;
 type Shown = Rc<dyn Fn(&mut App)>;
 type Header = Box<dyn FnOnce(Option<MenuPress>) -> AnyElement + 'static>;
 
+/// The open menu's close, with the mark of the menu that armed it.
 #[derive(Default)]
-struct Escape(Rc<RefCell<Option<Close>>>);
+struct Escape(Rc<RefCell<Option<(EntityId, Close)>>>);
+
+/// Lives as long as a menu is drawn, and disarms it as it goes, however it was closed.
+struct Mark;
 
 impl Global for Escape {}
 
@@ -1409,7 +1413,12 @@ impl RenderOnce for Menu {
             .capture_any_mouse_down(|_, window, cx| crate::input::keep_focus(window, cx))
             .child(body);
         if let Some(dismiss) = dismiss.clone().filter(|_| shielded) {
-            arm(dismiss, cx);
+            let mark = window.use_keyed_state("menu-mark", cx, |_, cx| {
+                let mark = cx.entity_id();
+                cx.on_release(move |_, cx| disarm(mark, cx)).detach();
+                Mark
+            });
+            arm(mark.entity_id(), dismiss, cx);
         }
 
         let rising = panel_looks.rising("menu-rise");
@@ -1560,20 +1569,32 @@ pub fn close_menu(window: &mut Window, cx: &mut App) {
     let close = cx
         .try_global::<Escape>()
         .and_then(|escape| escape.0.borrow_mut().take());
-    if let Some(close) = close {
+    if let Some((_, close)) = close {
         close(&(), window, cx);
     }
 }
 
-fn arm(close: Close, cx: &mut App) {
+/// Forgets the menu that armed itself as `mark`, unless another opened since. Taking the global
+/// mutably tells [`on_menu`].
+fn disarm(mark: EntityId, cx: &mut App) {
     if cx.try_global::<Escape>().is_none() {
-        let armed: Rc<RefCell<Option<Close>>> = Rc::default();
+        return;
+    }
+    cx.global_mut::<Escape>()
+        .0
+        .borrow_mut()
+        .take_if(|(armed, _)| *armed == mark);
+}
+
+fn arm(mark: EntityId, close: Close, cx: &mut App) {
+    if cx.try_global::<Escape>().is_none() {
+        let armed: Rc<RefCell<Option<(EntityId, Close)>>> = Rc::default();
         let watched = armed.clone();
         cx.observe_keystrokes(move |event, window, cx| {
             if event.keystroke.key != ESCAPE_KEY {
                 return;
             }
-            let Some(close) = watched.borrow_mut().take() else {
+            let Some((_, close)) = watched.borrow_mut().take() else {
                 return;
             };
             close(&(), window, cx);
@@ -1583,8 +1604,12 @@ fn arm(close: Close, cx: &mut App) {
         cx.set_global(Escape(armed));
     }
 
-    let armed = cx.global::<Escape>().0.clone();
-    *armed.borrow_mut() = Some(close);
+    // Taking the global mutably tells `on_menu`, which only a menu that opens has to.
+    let armed = match menu_open(cx) {
+        true => cx.global::<Escape>().0.clone(),
+        false => cx.global_mut::<Escape>().0.clone(),
+    };
+    *armed.borrow_mut() = Some((mark, close));
 }
 
 /// Picks the side a submenu of `width` opens on: the right when it fits, else the left when
@@ -1659,6 +1684,11 @@ fn step(
         scrollbar.read(cx).scroll().scroll_to_item(rows[place]);
     }
     search.input.update(cx, |_, cx| cx.notify());
+}
+
+/// Runs `heard` whenever a menu opens or closes. See [`menu_open`].
+pub fn on_menu(cx: &mut App, heard: impl FnMut(&mut App) + 'static) -> Subscription {
+    cx.observe_global::<Escape>(heard)
 }
 
 /// Whether a menu is open and waiting for escape to close it, so a dialog under it leaves that

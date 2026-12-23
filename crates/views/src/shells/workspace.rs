@@ -3,8 +3,8 @@ use std::time::Duration;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyView, App, Bounds, Context, Corners, DispatchPhase, Div, Entity, FocusHandle, Pixels,
-    Render, ScrollEvent, SpringConfig, StyleRefinement, canvas, point, px, size,
+    AnyView, App, Bounds, Context, Corners, DispatchPhase, Div, Entity, EntityId, FocusHandle,
+    Pixels, Render, ScrollEvent, SpringConfig, StyleRefinement, canvas, point, px, size,
 };
 use gpui::{Window, deferred, div};
 use input::WORKSPACE_CONTEXT;
@@ -197,6 +197,27 @@ impl Workspace {
             false => return false,
         }
         true
+    }
+
+    /// Whether the left sidebar floats over the page, for the back action to close.
+    pub(crate) fn covered(&self, cx: &App) -> bool {
+        self.sidebar.read(cx).covers()
+    }
+
+    /// Lets the floating sidebar follow a back gesture. See [`SidebarLeft::recede`].
+    pub(crate) fn recede(&self, progress: Option<f32>, cx: &mut Context<Self>) {
+        self.sidebar
+            .update(cx, |sidebar, cx| sidebar.recede(progress, cx));
+    }
+
+    /// The view of the page on show.
+    pub(crate) fn page(&self) -> EntityId {
+        self.content.entity_id()
+    }
+
+    /// Hides what the first touches of a back gesture pulled out. See [`SidebarLeft::tuck`].
+    pub(crate) fn tuck(&self, cx: &mut Context<Self>) {
+        self.sidebar.update(cx, |sidebar, cx| sidebar.tuck(cx));
     }
 
     pub fn toggle_sidebar_right(&self, cx: &mut Context<Self>) {

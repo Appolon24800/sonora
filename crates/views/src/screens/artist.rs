@@ -1095,6 +1095,16 @@ impl ArtistView {
         Some(div().pt_6().child(card).into_any_element())
     }
 
+    /// What scrolls the page.
+    pub(crate) fn bars(&self) -> Vec<Entity<Scrollbar>> {
+        vec![self.scrollbar.clone()]
+    }
+
+    /// Whether [`Self::escape`] has a dialog to close.
+    pub(crate) fn escapes(&self) -> bool {
+        self.favorites_open || self.about_open
+    }
+
     /// Closes the open artist dialog and says whether one was dismissed.
     pub(crate) fn escape(&mut self, cx: &mut Context<Self>) -> bool {
         if self.favorites_open {

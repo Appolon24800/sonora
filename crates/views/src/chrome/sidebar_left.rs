@@ -61,6 +61,8 @@ const SLOP: Pixels = px(8.);
 const FLICK_FROM: Pixels = px(16.);
 /// The spring the overlaid sidebar slides in and out on.
 const SLIDE: SpringConfig = ui::spring(0.3, 0.);
+/// How much of the overlaid sidebar a back gesture puts away before it is let go.
+const RECEDE: f32 = 0.2;
 /// How near its goal the slide has to be to stop asking for frames.
 const SLIDE_REST: f32 = 0.002;
 
@@ -101,6 +103,8 @@ pub(crate) struct SidebarLeft {
     slide: Option<Sprung>,
     /// The finger dragging at the moment, if it started over the page or the drawer.
     pull: Option<Pull>,
+    /// Whether a back gesture holds the overlaid sidebar partly shut.
+    receding: bool,
     pinned_open: bool,
     dropping: bool,
     drop_gap: Option<usize>,
@@ -176,6 +180,7 @@ impl SidebarLeft {
             resize: Default::default(),
             slide: None,
             pull: None,
+            receding: false,
             pinned_open,
             dropping: false,
             drop_gap: None,
@@ -282,7 +287,7 @@ impl SidebarLeft {
             self.slide = None;
             return Pixels::ZERO;
         }
-        if !self.dragging() {
+        if !self.dragging() && !self.receding {
             let target = f32::from(self.covers());
             self.slide
                 .get_or_insert_with(|| Sprung::at(target))
@@ -367,6 +372,31 @@ impl SidebarLeft {
         self.forced = Some(false);
         cx.emit(Pulled);
         cx.notify();
+    }
+
+    /// Follows a back gesture `progress` of the way, which shows the overlaid sidebar about to
+    /// close, and lets it settle where it belongs once that is `None`.
+    pub(crate) fn recede(&mut self, progress: Option<f32>, cx: &mut Context<Self>) {
+        self.receding = progress.is_some();
+        if let Some(progress) = progress {
+            let shown = 1. - RECEDE * ui::ease_back(progress);
+            self.slide
+                .get_or_insert_with(|| Sprung::at(shown))
+                .jump(shown);
+        }
+        cx.emit(Pulled);
+        cx.notify();
+    }
+
+    /// Puts the overlaid sidebar out of sight at once, where the first touches of a back gesture
+    /// pulled it out before the system took them over. One that stands open stays.
+    pub(crate) fn tuck(&mut self, cx: &mut Context<Self>) {
+        self.pull = None;
+        if !self.covers() && self.overlays() {
+            self.slide = None;
+            cx.emit(Pulled);
+            cx.notify();
+        }
     }
 
     pub fn occupied_width(&self) -> Pixels {

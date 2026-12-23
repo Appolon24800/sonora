@@ -73,11 +73,37 @@ const THUMBNAILS: [fn(&str, u32) -> Option<String>; 8] = [
 android_host::entry!(assets::Assets, android_start);
 
 /// The system back action: what the page closes, then history, and at the root the background.
+/// The gesture that leads to it only previews it.
 #[cfg(target_os = "android")]
-fn system_back(cx: &mut App) {
-    if !views::system_back(cx) {
-        android_host::leave();
-    }
+fn system_back(back: android_host::Back, cx: &mut App) {
+    use android_host::Back;
+
+    let scale = cx
+        .windows()
+        .first()
+        .and_then(|window| window.update(cx, |_, window, _| window.scale_factor()).ok())
+        .unwrap_or(1.);
+    let gesture = match back {
+        Back::Started { right, y } => views::BackGesture::Started {
+            edge: match right {
+                true => views::BackEdge::Right,
+                false => views::BackEdge::Left,
+            },
+            y: gpui::px(y / scale),
+        },
+        Back::Moved { progress, y } => views::BackGesture::Moved {
+            progress,
+            y: gpui::px(y / scale),
+        },
+        Back::Cancelled => views::BackGesture::Cancelled,
+        Back::Invoked => {
+            if !views::system_back(cx) {
+                android_host::leave();
+            }
+            return;
+        }
+    };
+    views::back_gesture(gesture, cx);
 }
 
 /// What a process that goes on to show the app starts with.
@@ -272,13 +298,22 @@ fn start(
         });
         // The back action arrives on Android's UI thread, so it only signals; GPUI's
         // thread answers it from its own task.
-        let (backs, mut backs_rx) = unbounded_channel::<()>();
-        android_host::on_back(move || {
-            backs.send(()).ok();
+        let (backs, mut backs_rx) = unbounded_channel::<android_host::Back>();
+        android_host::on_back(move |back| {
+            backs.send(back).ok();
         });
         cx.spawn(async move |cx| {
-            while backs_rx.recv().await.is_some() {
-                cx.update(system_back);
+            while let Some(mut back) = backs_rx.recv().await {
+                // A frame shows only where the finger is by then.
+                while let android_host::Back::Moved { .. } = back
+                    && let Ok(next) = backs_rx.try_recv()
+                {
+                    if !matches!(next, android_host::Back::Moved { .. }) {
+                        cx.update(|cx| system_back(back, cx));
+                    }
+                    back = next;
+                }
+                cx.update(|cx| system_back(back, cx));
             }
         })
         .detach();
