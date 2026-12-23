@@ -590,7 +590,13 @@ impl Render for Workspace {
             .track_focus(&self.focus)
             // The page's tools, right where the title bar would hold them.
             .when_some(tools, |this, tools| {
-                this.child(Toolbar::row(tools).pl(sides.left).pr(sides.right))
+                this.child(
+                    Toolbar::row(tools)
+                        .pl(sides.left)
+                        .pr(sides.right)
+                        // The sheet's fill starts under it.
+                        .when(theme.transparent, |this| this.bg(theme.background)),
+                )
             })
             .on_action(on_listing_focus::<SelectNext>(Listing::select_next))
             .on_action(on_listing_focus::<SelectPrevious>(Listing::select_previous))
@@ -630,6 +636,18 @@ impl Render for Workspace {
                                 .rounded_br(foot)
                                 .bg(theme.sidebar),
                         )
+                    })
+                    // A phone keeps the sheet clear of the status icons and the cutout, so a
+                    // see-through page tints the strips beside them on its own.
+                    .when(theme.transparent && touch, |this| {
+                        let top = match bare {
+                            true => sides.top,
+                            false => Pixels::ZERO,
+                        };
+                        let strip = || div().absolute().bg(theme.background);
+                        this.child(strip().top_0().left_0().right_0().h(top))
+                            .child(strip().top(top).bottom_0().left_0().w(sides.left))
+                            .child(strip().top(top).bottom_0().right_0().w(sides.right))
                     })
                     .when(!overlay, |this| this.child(sidebar))
                     .child(
