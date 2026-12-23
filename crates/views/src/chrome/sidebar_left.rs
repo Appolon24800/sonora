@@ -11,9 +11,9 @@ use ui::{
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, Context, DragMoveEvent, Entity, EventEmitter, FontWeight, MouseButton, Pixels,
-    Point, Render, ScrollEvent, ScrollHandle, SharedString, SpringConfig, StyleRefinement,
-    TouchPhase, svg,
+    AnyElement, App, Context, DragMoveEvent, Entity, EventEmitter, FontWeight, MouseButton,
+    MouseDownEvent, Pixels, Point, Render, ScrollEvent, ScrollHandle, SharedString, SpringConfig,
+    StyleRefinement, TouchPhase, svg,
 };
 use gpui::{Window, div, px};
 use music::{ItemId, Shape, Track};
@@ -490,7 +490,11 @@ impl SidebarLeft {
                         .into_any_element(),
                 );
             }
-            rows.extend(self.accounts(cx));
+            // With no title bar on a phone, its account menu and settings button stand here.
+            match ui::touch::touch_layout() {
+                true => rows.extend(self.accounts(cx)),
+                false => rows.push(self.gap(cx)),
+            }
             return rows;
         }
         let draw = |slot: Slot, cx: &App| {
@@ -514,7 +518,9 @@ impl SidebarLeft {
         if some_library && !folded {
             rows.push(self.gap(cx));
         }
-        rows.extend(self.accounts(cx));
+        if ui::touch::touch_layout() {
+            rows.extend(self.accounts(cx));
+        }
         rows
     }
 
@@ -1011,9 +1017,9 @@ impl SidebarLeft {
                     None => navigate(destination.clone(), cx),
                 }
             }))
-            .menu(cx.listener(move |this, position: &Point<Pixels>, _, cx| {
+            .menu(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                 this.track_menu.reset(cx);
-                this.context_menu = Some((opened.clone(), *position));
+                this.context_menu = Some((opened.clone(), event.position));
                 cx.notify();
             }))
             .when_else(

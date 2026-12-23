@@ -124,7 +124,8 @@ pub struct Remote {
     /// with every song it plays, under the same id.
     named: Option<(String, Arc<str>, Arc<str>)>,
     reported: Option<PlaybackState>,
-    /// The position last handed to the widget, unchanged on ticks we skip.
+    /// The position last handed to the widget. macOS runs its own clock from it, so it is not
+    /// moved by the ticks that are not sent there.
     at: Duration,
     /// When `at` was published, so the next position can be checked against steady playback.
     stamp: Instant,

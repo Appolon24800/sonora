@@ -84,8 +84,8 @@ pub(crate) fn track_details<V: 'static>(
         Some(track) => {
             let name = SharedString::from(track.name.clone());
             let page = linked.then(|| title_page(track, cx)).flatten();
-            let touch_open = cx.listener(move |this, position: &Point<Pixels>, window, cx| {
-                open_menu(this, *position, window, cx);
+            let touch_open = cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                open_menu(this, event.position, window, cx);
             });
             div()
                 .id("now-playing-track")
@@ -118,11 +118,7 @@ pub(crate) fn track_details<V: 'static>(
                         .child(ClippedText::new("title", name).perch(Perch::Above)),
                 })
                 .relative()
-                .child(secondary_overlay(move |position, window, cx| {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    touch_open(position, window, cx);
-                }))
+                .child(secondary_overlay(touch_open))
         }
         None => div()
             .id("now-playing-album")

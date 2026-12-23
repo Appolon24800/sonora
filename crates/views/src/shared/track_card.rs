@@ -1,14 +1,14 @@
 use std::rc::Rc;
 
 use gpui::prelude::*;
-use gpui::{App, Entity, Pixels, Point, SharedString, Window, div};
+use gpui::{App, Entity, MouseDownEvent, SharedString, Window, div};
 use music::Track;
 use state::Playback;
 use ui::{ActiveTheme as _, Button, Card, Text, clock, tabular};
 
 use crate::shared::cards;
 
-pub(crate) type ContextHandler = Rc<dyn Fn(usize, &Point<Pixels>, &mut Window, &mut App)>;
+pub(crate) type ContextHandler = Rc<dyn Fn(usize, &MouseDownEvent, &mut Window, &mut App)>;
 pub(crate) type StartHandler = Rc<dyn Fn(usize, &mut App)>;
 pub(crate) type RemoveHandler = Rc<dyn Fn(usize, &mut App)>;
 
@@ -108,7 +108,7 @@ impl TrackCard {
             .when_some(length, Card::trailing)
             .when_some(remove, Card::action)
             .when_some(self.context, |card, handler| {
-                card.menu(move |position, window, cx| handler(place, position, window, cx))
+                card.menu(move |event, window, cx| handler(place, event, window, cx))
             })
             .play(playing, move |_, _, cx| match current {
                 true => transport_playback.update(cx, |playback, cx| playback.toggle_play(cx)),

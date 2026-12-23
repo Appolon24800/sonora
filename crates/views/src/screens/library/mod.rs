@@ -796,10 +796,10 @@ impl LibraryView {
             .when(liked, |hero| {
                 let view = cx.entity().downgrade();
                 hero.pin(Some(Pin::liked()))
-                    .drag_start(move |position, window, cx| {
+                    .drag_start(move |event, window, cx| {
                         window.prevent_default();
                         view.update(cx, |this, cx| {
-                            this.context_menu = Some((LibraryMenu::Liked, *position));
+                            this.context_menu = Some((LibraryMenu::Liked, event.position));
                             cx.notify();
                         })
                         .ok();
@@ -1184,14 +1184,16 @@ impl LibraryView {
                 .when(track.explicit, Card::explicit)
                 .map(|card| cards::marked_local(card, local))
                 .bare_meta(artists)
-                .menu(move |position, _, cx| {
+                .menu(move |event, _, cx| {
                     let Some(view) = view.upgrade() else {
                         return;
                     };
                     view.update(cx, |this, cx| {
                         this.tracks().read(cx).delegate().source().menu().reset(cx);
-                        this.context_menu =
-                            Some((LibraryMenu::Track(Box::new(context.clone())), *position));
+                        this.context_menu = Some((
+                            LibraryMenu::Track(Box::new(context.clone())),
+                            event.position,
+                        ));
                         cx.notify();
                     });
                 })
@@ -1387,7 +1389,7 @@ impl Render for LibraryView {
                     cx.notify();
                 });
             })
-            .child(secondary_overlay(move |position, window, cx| {
+            .child(secondary_overlay(move |event, window, cx| {
                 if section != Section::Playlists {
                     return;
                 }
@@ -1396,7 +1398,7 @@ impl Render for LibraryView {
                     return;
                 };
                 view.update(cx, |this, cx| {
-                    this.context_menu = Some((LibraryMenu::Background, *position));
+                    this.context_menu = Some((LibraryMenu::Background, event.position));
                     cx.notify();
                 });
             }))

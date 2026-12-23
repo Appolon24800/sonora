@@ -466,6 +466,8 @@ impl DetailView {
         let release_date = header.and_then(|header| header.release_date);
         let owner_name = header.and_then(|header| header.owner_name.clone());
         let track_count = header.map(|header| header.track_count).unwrap_or(0);
+        let listed = self.detail.read(cx).tracks();
+        let duration: std::time::Duration = listed.iter().map(|track| track.duration).sum();
         let eyebrow = match kind {
             Collection::Playlist => t!("kind-playlist"),
             Collection::Album => i18n::lookup(cards::release_key(release), None),
@@ -506,8 +508,6 @@ impl DetailView {
         if track_count > 0 {
             strip = strip.text(t!("count-songs", count = track_count));
         }
-        let listed = self.detail.read(cx).tracks();
-        let duration: std::time::Duration = listed.iter().map(|track| track.duration).sum();
         if !duration.is_zero() {
             strip = strip.text(runtime(duration));
         }
@@ -597,10 +597,10 @@ impl DetailView {
             .eyebrow(eyebrow)
             .meta(strip)
             .actions(actions)
-            .drag_start(move |position, window, cx| {
+            .drag_start(move |event, window, cx| {
                 window.prevent_default();
                 view.update(cx, |this, cx| {
-                    this.context_menu = Some(*position);
+                    this.context_menu = Some(event.position);
                     cx.notify();
                 })
                 .ok();

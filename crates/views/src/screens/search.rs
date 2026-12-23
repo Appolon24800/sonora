@@ -1355,14 +1355,14 @@ fn pressed(
 fn menu(
     target: HitMenu,
     me: &WeakEntity<SearchView>,
-) -> impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static {
+) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
     let me = me.clone();
 
-    move |position: &Point<Pixels>, window, cx| {
+    move |event: &MouseDownEvent, window, cx| {
         window.prevent_default();
         me.update(cx, |this, cx| {
             this.track_menu.reset(cx);
-            this.context_menu = Some((target.clone(), *position));
+            this.context_menu = Some((target.clone(), event.position));
             cx.notify();
         })
         .ok();

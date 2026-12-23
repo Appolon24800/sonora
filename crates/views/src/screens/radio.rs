@@ -278,9 +278,9 @@ impl RadioView {
             false => tune(&toggled, &first, index, cx),
         })
         .press(move |_, _, cx| tune(&started, &again, index, cx))
-        .menu(move |position, _, cx| {
+        .menu(move |event, _, cx| {
             let opened = opened.clone();
-            let at = *position;
+            let at = event.position;
             me.update(cx, |view, cx| {
                 view.menu = Some((opened, at));
                 view.background = None;
@@ -439,9 +439,9 @@ impl Render for RadioView {
                 }),
             )
             .child(secondary_overlay(cx.listener(
-                |this, position: &Point<Pixels>, _, cx| {
+                |this, event: &MouseDownEvent, _, cx| {
                     this.menu = None;
-                    this.background = Some(*position);
+                    this.background = Some(event.position);
                     cx.notify();
                 },
             )))

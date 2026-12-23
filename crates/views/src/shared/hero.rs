@@ -3,8 +3,8 @@ use std::rc::Rc;
 use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, FontWeight, MouseButton, Pixels,
-    Point, Rems, SharedString, TextShadow, Window, div, px, relative, rems,
+    AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, FontWeight, MouseButton,
+    MouseDownEvent, Pixels, Rems, SharedString, TextShadow, Window, div, px, relative, rems,
 };
 use i18n::t;
 use music::{Album, Track, TrackId};
@@ -366,7 +366,7 @@ impl RenderOnce for HeroPlayButton {
     }
 }
 
-type DragStart = Box<dyn Fn(&Point<Pixels>, &mut Window, &mut App) + 'static>;
+type DragStart = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type CoverHandler = dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static;
 type CoverClick = Box<CoverHandler>;
 
@@ -453,7 +453,7 @@ impl PageHero {
 
     pub(crate) fn drag_start(
         mut self,
-        handler: impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static,
+        handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.drag_start = Some(Box::new(handler));
         self
@@ -668,10 +668,10 @@ impl RenderOnce for PageHero {
                             let touch_drag_start = drag_start.clone();
                             this.relative()
                                 .on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                                    drag_start(&event.position, window, cx)
+                                    drag_start(event, window, cx)
                                 })
-                                .child(secondary_overlay(move |position, window, cx| {
-                                    touch_drag_start(position, window, cx)
+                                .child(secondary_overlay(move |event, window, cx| {
+                                    touch_drag_start(event, window, cx)
                                 }))
                         });
                 match cover_click {
@@ -732,14 +732,12 @@ impl RenderOnce for PageHero {
                                             .on_mouse_down(
                                                 MouseButton::Right,
                                                 move |event, window, cx| {
-                                                    drag_start(&event.position, window, cx)
+                                                    drag_start(event, window, cx)
                                                 },
                                             )
-                                            .child(secondary_overlay(
-                                                move |position, window, cx| {
-                                                    touch_drag_start(position, window, cx)
-                                                },
-                                            ))
+                                            .child(secondary_overlay(move |event, window, cx| {
+                                                touch_drag_start(event, window, cx)
+                                            }))
                                     }),
                             )
                             .when(self.explicit, |this| {

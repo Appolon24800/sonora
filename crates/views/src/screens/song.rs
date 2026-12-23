@@ -244,11 +244,11 @@ impl SongView {
             .meta(meta)
             .actions(actions)
             .explicit(track.explicit)
-            .drag_start(move |position, window, cx| {
+            .drag_start(move |event, window, cx| {
                 window.prevent_default();
                 view.update(cx, |this, cx| {
                     this.track_menu.reset(cx);
-                    this.context_menu = Some(*position);
+                    this.context_menu = Some(event.position);
                     cx.notify();
                 })
                 .ok();
@@ -280,16 +280,16 @@ impl SongView {
     }
 
     /// The button that shows a local song's file in the system's file manager. `None` for a song
-    /// that is not a file on disk, and where the app cannot open a file manager.
+    /// that is not a file on disk.
     fn reveal_button(track: &Track) -> Option<Button> {
         let path = track.id.as_ref()?.local()?.to_owned();
-        host::capabilities().reveal_in_files.then(|| {
+        Some(
             Button::new("song-reveal")
                 .outline()
                 .icon("icons/folder-open.svg")
                 .label(t!("song-show-in-folder"))
-                .on_click(move |_, _, cx| cx.reveal_path(&path))
-        })
+                .on_click(move |_, _, cx| cx.reveal_path(&path)),
+        )
     }
 
     /// The heart that likes the song, filled while the listener does, with how many listeners

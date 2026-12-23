@@ -516,7 +516,6 @@ impl FullscreenView {
             || self.scrollbar_held(cx);
         (self.inside && parked)
             || self.volume.held
-            || self.volume.menu_open()
             || self.pending.is_some()
             || self.context_menu.is_some()
             || cx.has_active_drag()
@@ -928,12 +927,12 @@ impl FullscreenView {
                             .child(ui::ClippedText::new("text", title))
                             .relative()
                             .child(secondary_overlay(cx.listener(
-                                move |this, position: &Point<Pixels>, window, cx| {
+                                move |this, event: &MouseDownEvent, window, cx| {
                                     let Some(track) = this.playback.read(cx).shown_track(cx) else {
                                         return;
                                     };
                                     window.prevent_default();
-                                    this.open_context_menu(track, *position, cx);
+                                    this.open_context_menu(track, event.position, cx);
                                     cx.stop_propagation();
                                 },
                             ))),
@@ -1096,11 +1095,8 @@ impl FullscreenView {
                 hide,
             )
             .into_any_element(),
-            Volume::Rising => dozing(
-                rising_volume(&self.volume, &self.playback, false, touch, cx),
-                hide,
-            )
-            .into_any_element(),
+            Volume::Rising => dozing(rising_volume(&self.volume, &self.playback, false, cx), hide)
+                .into_any_element(),
         });
         let parts = BarParts {
             now_playing: div()
@@ -1447,7 +1443,7 @@ impl FullscreenView {
     }
 
     fn sound(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        rising_volume(&self.volume, &self.playback, ambient::shown(cx), false, cx)
+        rising_volume(&self.volume, &self.playback, ambient::shown(cx), cx)
     }
 
     /// Covers the whole view while the controls sleep and the cursor is hidden, so nothing under

@@ -4,8 +4,8 @@ use std::sync::Arc;
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, Hsla, Interactivity, MouseButton,
-    MouseDownEvent, Pixels, Point, SharedString, Stateful, StyleRefinement, Window, div, px,
-    relative, rems, svg,
+    MouseDownEvent, Pixels, SharedString, Stateful, StyleRefinement, Window, div, px, relative,
+    rems, svg,
 };
 
 use crate::artwork::{Artwork, Avatar, cover_palette, prefetching};
@@ -40,7 +40,7 @@ const TEXT_GAP: f32 = 0.375;
 pub const CARD_GROUP: &str = "card";
 
 type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
-type Summon = Rc<dyn Fn(&Point<Pixels>, &mut Window, &mut App) + 'static>;
+type Summon = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type DragStart = Rc<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
 type Warm = Rc<dyn Fn(&mut Window, &mut App) + 'static>;
 type Ahead = Box<dyn Fn(bool, &mut App) + 'static>;
@@ -372,7 +372,7 @@ impl Card {
 
     pub fn menu(
         mut self,
-        handler: impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static,
+        handler: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.menu = Some(Rc::new(handler));
         self
@@ -796,7 +796,7 @@ impl RenderOnce for Card {
                 this.on_mouse_down(MouseButton::Right, move |event, window, cx| {
                     window.prevent_default();
                     cx.stop_propagation();
-                    menu(&event.position, window, cx);
+                    menu(event, window, cx);
                 })
             })
             .child(match drag_start.clone() {
@@ -884,8 +884,8 @@ impl RenderOnce for Card {
                     .child(action)
             }))
             .when_some(touch_menu, |this, menu| {
-                this.child(secondary_overlay(move |position, window, cx| {
-                    menu(position, window, cx);
+                this.child(secondary_overlay(move |event, window, cx| {
+                    menu(event, window, cx);
                 }))
             });
 

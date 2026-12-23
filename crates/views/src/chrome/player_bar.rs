@@ -371,7 +371,7 @@ impl PlayerBar {
     }
 
     /// The volume control, drawn the way `volume` says.
-    fn sound(&self, volume: Volume, touch: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn sound(&self, volume: Volume, cx: &mut Context<Self>) -> Option<AnyElement> {
         (!ui::touch::touch_layout()).then(|| match volume {
             Volume::Slider(width) => volume_slider(
                 &self.volume,
@@ -383,7 +383,7 @@ impl PlayerBar {
             )
             .into_any_element(),
             Volume::Rising => {
-                rising_volume(&self.rising, &self.playback, false, touch, cx).into_any_element()
+                rising_volume(&self.rising, &self.playback, false, cx).into_any_element()
             }
         })
     }
@@ -519,8 +519,8 @@ impl PlayerBar {
             })
             .when_some(album, |this, album| this.aria_label(album))
             .when(track.is_some(), |this| {
-                let menu = cx.listener(move |this, position: &Point<Pixels>, _, cx| {
-                    this.open_playing_menu(*position, cx);
+                let menu = cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    this.open_playing_menu(event.position, cx);
                 });
                 this.on_mouse_down(
                     MouseButton::Right,
@@ -529,11 +529,7 @@ impl PlayerBar {
                         this.open_playing_menu(event.position, cx);
                     }),
                 )
-                .child(secondary_overlay(move |position, window, cx| {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    menu(position, window, cx);
-                }))
+                .child(secondary_overlay(menu))
             })
             .child(
                 // The fullscreen player's cover flies to and from this one, which stays undrawn
@@ -1715,7 +1711,6 @@ impl Render for PlayerBar {
                         .child(buttons)
                         .children(self.sound(
                             island_volume.unwrap_or(Volume::Slider(px(VOLUME_WIDTH))),
-                            touch,
                             cx,
                         ))
                         .child(self.fullscreen_button(touch, cx)),
@@ -1766,7 +1761,7 @@ impl Render for PlayerBar {
                             .items_center()
                             .gap_2()
                             .child(buttons)
-                            .children(self.sound(Volume::Rising, touch, cx))
+                            .children(self.sound(Volume::Rising, cx))
                             .child(self.fullscreen_button(touch, cx)),
                     )
             }
@@ -1786,7 +1781,6 @@ impl Render for PlayerBar {
                     tools: Some(buttons.into_any_element()),
                     sound: self.sound(
                         island_volume.unwrap_or_else(|| Self::volume_in(row, window, cx)),
-                        touch,
                         cx,
                     ),
                     corner: self.fullscreen_button(touch, cx),

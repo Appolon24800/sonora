@@ -1,5 +1,5 @@
 use gpui::prelude::*;
-use gpui::{App, Context, Entity, Global, Pixels, Point, Window, div};
+use gpui::{App, Context, Entity, Global, MouseDownEvent, Pixels, Point, Window, div};
 use state::{Playback, Sonora};
 use ui::{Popup, Scrollbar};
 
@@ -58,12 +58,12 @@ impl CardMenu {
     pub(crate) fn opener(
         item: Item,
         playback: Entity<Playback>,
-    ) -> impl Fn(&Point<Pixels>, &mut Window, &mut App) + 'static {
-        move |position, _, cx| {
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        move |event, _, cx| {
             let opened = Opened {
                 item: item.clone(),
                 playback: playback.clone(),
-                at: *position,
+                at: event.position,
             };
             Self::entity(cx).update(cx, |this, cx| {
                 this.menus.reset(cx);

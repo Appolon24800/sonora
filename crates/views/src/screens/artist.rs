@@ -995,13 +995,13 @@ impl ArtistView {
             this.track_context = None;
             cx.notify();
         }))
-        .on_context_menu(move |place, position, _, cx| {
+        .on_context_menu(move |place, event, _, cx| {
             let Some(view) = opened.upgrade() else {
                 return;
             };
             view.update(cx, |this, cx| {
                 this.track_menu.reset(cx);
-                this.track_context = Some((place, *position));
+                this.track_context = Some((place, event.position));
                 cx.notify();
             });
         })
