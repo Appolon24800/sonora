@@ -54,6 +54,7 @@ class SonoraActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
+        SplashHost.hold(surfaceParent, surfaceView)
         keyboard = KeyboardHost(
             activity = this,
             fallbackFocusView = surfaceView,
@@ -328,6 +329,8 @@ internal object ActivityBridge {
 
     @JvmStatic
     fun statusBar(reserve: Boolean, visible: Boolean, dark: Boolean) {
+        // The app first says this as it builds its first page.
+        SplashHost.release()
         mainThread.post {
             showStatus = visible
             darkIcons = dark
