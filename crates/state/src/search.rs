@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque, hash_map::Entry};
 use std::mem::DropGuard;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use gpui::{App, Context, Entity, Task};
@@ -19,6 +19,9 @@ use crate::{
 };
 
 const DEBOUNCE: Duration = Duration::from_millis(250);
+/// How long after its suggestions landed a submitted query is shown from them. Past this it is
+/// searched for again.
+const SUGGESTED: Duration = Duration::from_secs(60);
 /// How many artists' portraits are remembered between searches.
 const KEPT_PORTRAITS: usize = 512;
 const LIMIT: usize = 20;
@@ -346,6 +349,8 @@ struct SearchRows<'a> {
 pub struct Search {
     query: String,
     served: Option<String>,
+    /// When the provider answered the last request in full, `None` until it has.
+    answered: Option<Instant>,
     /// The typed query or the linked item's name used to rank matching results.
     matching: String,
     /// The resolved item kept ahead of ordinary matches for the same name.
@@ -401,6 +406,7 @@ impl Search {
         Self {
             query: String::new(),
             served: None,
+            answered: None,
             matching: String::new(),
             linked: None,
             catalog: Catalog::default(),
@@ -482,13 +488,29 @@ impl Search {
     }
 
     /// Asks `query` like [`ask`](Self::ask), starting from what `suggested` already found for it
-    /// in full, so a submitted query shows the suggested hits at once while the whole answer
-    /// loads.
+    /// in full, so a submitted query shows the suggested hits at once. The provider is only
+    /// asked again when its suggestions are less than its search or landed a while ago.
     pub fn ask_after(&mut self, query: &str, suggested: &Entity<Search>, cx: &mut Context<Self>) {
         let query = query.trim();
         let them = suggested.read(cx);
-        if self.query != query && them.served.as_deref() == Some(query) && them.linked.is_none() {
+        let landed = them.served.as_deref() == Some(query) && them.linked.is_none();
+        let answered = them.answered.filter(|at| at.elapsed() < SUGGESTED);
+        if self.query != query && landed {
             self.catalog = them.catalog.clone();
+            let client = self.session.read(cx).browsing_client();
+            if answered.is_some() && client.is_some_and(|client| client.suggests_fully()) {
+                self.task = None;
+                self.loading = false;
+                self.error = None;
+                self.preview_hits = None;
+                self.linked = None;
+                self.query = query.to_owned();
+                self.matching = query.to_owned();
+                self.served = Some(query.to_owned());
+                self.answered = answered;
+                self.rank(cx);
+                return;
+            }
         }
         self.ask(query, cx);
     }
@@ -502,6 +524,7 @@ impl Search {
             return;
         }
         self.query = query.clone();
+        self.answered = None;
         self.preview_hits = None;
         self.matching = query.clone();
         self.linked = None;
@@ -668,6 +691,7 @@ impl Search {
                             Network::reached(cx);
                         }
                         this.served = Some(query);
+                        this.answered = Some(Instant::now());
                     }
                 }
                 trouble.dedup();

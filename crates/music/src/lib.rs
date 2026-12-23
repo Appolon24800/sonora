@@ -592,9 +592,17 @@ pub trait MusicApi: Send + Sync {
 
     /// The hits a panel suggests while `query` is typed, handed to `preview` as they land like
     /// [`search_with_preview`](Self::search_with_preview). The default searches as fully as the
-    /// search page does. A provider with a quicker search across every kind answers from that.
+    /// search page does. A provider with a quicker search across every kind answers from that, and
+    /// says so in [`suggests_fully`](Self::suggests_fully).
     async fn suggest(&self, query: &str, preview: tokio::sync::mpsc::Sender<SearchPart>) -> Found {
         self.search_with_preview(query, preview).await
+    }
+
+    /// Whether [`suggest`](Self::suggest) finds all that
+    /// [`search_with_preview`](Self::search_with_preview) does, so a query submitted right after
+    /// its suggestions landed needs no search of its own.
+    fn suggests_fully(&self) -> bool {
+        true
     }
 
     async fn home(&self) -> Result<HomeFeed> {

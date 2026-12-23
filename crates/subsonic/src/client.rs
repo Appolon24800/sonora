@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context as _, Result, bail};
 use async_trait::async_trait;
 use engine::Loudness;
-use futures::{StreamExt as _, stream};
+use futures::{FutureExt as _, StreamExt as _, TryFutureExt as _, stream};
 use music::Library;
 use music::cover::{self, CoverLimits};
 use music::escape;
@@ -17,10 +17,11 @@ use music::features::{
 use music::order;
 use music::smart::SmartPlaylistUpdate;
 use music::{
-    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, Codec, CoverSize, Genre,
+    Album, AlbumCatalogue, AlbumDetail, Artist, ArtistProfile, Codec, CoverSize, Found, Genre,
     GenreDetail, GenreItem, GenreSection, HomeFeed, ItemId, MediaKind, MusicApi, Playlist,
-    PlaylistDetail, RadioSeed, RadioStation, Report, SUGGESTIONS, SavedArtist, SmartPlaylist,
-    SmartRules, StationDraft, Track, Transcode, UserProfile, distinct_covers, iso_8601_to_epoch,
+    PlaylistDetail, RadioSeed, RadioStation, Report, SUGGESTIONS, SavedArtist, SearchPart,
+    SmartPlaylist, SmartRules, StationDraft, Track, Transcode, UserProfile, distinct_covers,
+    iso_8601_to_epoch,
 };
 use opensubsonic::api::lists::AlbumListType;
 use opensubsonic::data::{AlbumId3, AlbumWithSongsId3, ArtistId3, Child, Genre as SourceGenre};
@@ -28,7 +29,7 @@ use opensubsonic::{
     AlbumListOptions, Auth, Client, RandomSongsOptions, Search3Options, StreamOptions,
     UpdatePlaylistOptions,
 };
-use tokio::sync::{Mutex, OnceCell};
+use tokio::sync::{Mutex, OnceCell, mpsc};
 use tokio::task::JoinSet;
 
 use crate::auth::Signature;
@@ -45,6 +46,10 @@ const HOME_ALBUMS: i32 = 12;
 /// How many albums playing an artist reads at once.
 const ALBUM_READS: usize = 4;
 const LIBRARY_PAGE: i32 = 500;
+/// How many songs, albums and artists a search asks for.
+const FOUND_SONGS: i32 = 50;
+const FOUND_ALBUMS: i32 = 30;
+const FOUND_ARTISTS: i32 = 30;
 /// One page of the library membership walk.
 const SCOPE_PAGE: i32 = 500;
 /// The most pages the walk reads before it calls the library too large to verify.
@@ -1005,6 +1010,22 @@ impl SubsonicClient {
         self.cover_url(art.filter(|id| !id.is_empty()).unwrap_or(fallback), size)
     }
 
+    /// The artists of a search answer.
+    fn found_artists(&self, artists: &[ArtistId3]) -> Vec<SavedArtist> {
+        artists
+            .iter()
+            .map(|artist| {
+                let cover = self.artist_cover(
+                    artist.cover_art.as_deref(),
+                    artist.artist_image_url.as_deref(),
+                    &artist.id,
+                    COVER,
+                );
+                wire::saved_artist(artist, cover)
+            })
+            .collect()
+    }
+
     /// Up to `SUGGESTIONS` of the artist's own albums in the chosen library, without the album
     /// the page is already showing.
     async fn more_from_artist(&self, album_id: &str, artist_id: &str) -> Result<Vec<Album>> {
@@ -1664,7 +1685,10 @@ impl MusicApi for SubsonicClient {
     async fn search(&self, query: &str) -> Result<Vec<Track>> {
         let found = self
             .client
-            .search3(query, &self.scoped(Search3Options::new().song_count(50)))
+            .search3(
+                query,
+                &self.scoped(Search3Options::new().song_count(FOUND_SONGS)),
+            )
             .await
             .map_err(bare)
             .context("cannot search")?;
@@ -1674,7 +1698,10 @@ impl MusicApi for SubsonicClient {
     async fn search_albums(&self, query: &str) -> Result<Vec<Album>> {
         let found = self
             .client
-            .search3(query, &self.scoped(Search3Options::new().album_count(30)))
+            .search3(
+                query,
+                &self.scoped(Search3Options::new().album_count(FOUND_ALBUMS)),
+            )
             .await
             .map_err(bare)
             .context("cannot search albums")?;
@@ -1692,7 +1719,7 @@ impl MusicApi for SubsonicClient {
                 query,
                 &self.scoped(
                     Search3Options::new()
-                        .artist_count(30)
+                        .artist_count(FOUND_ARTISTS)
                         .album_count(0)
                         .song_count(0),
                 ),
@@ -1700,19 +1727,7 @@ impl MusicApi for SubsonicClient {
             .await
             .map_err(bare)
             .context("cannot search artists")?;
-        Ok(found
-            .artist
-            .iter()
-            .map(|artist| {
-                let cover = self.artist_cover(
-                    artist.cover_art.as_deref(),
-                    artist.artist_image_url.as_deref(),
-                    &artist.id,
-                    COVER,
-                );
-                wire::saved_artist(artist, cover)
-            })
-            .collect())
+        Ok(self.found_artists(&found.artist))
     }
 
     async fn search_playlists(&self, query: &str) -> Result<Vec<Playlist>> {
@@ -1723,6 +1738,44 @@ impl MusicApi for SubsonicClient {
             .into_iter()
             .filter(|playlist| playlist.name.to_lowercase().contains(&needle))
             .collect())
+    }
+
+    async fn search_all(&self, query: &str) -> Found {
+        let (preview, _) = mpsc::channel(1);
+        self.search_with_preview(query, preview).await
+    }
+
+    /// One `search3` answers songs, albums and artists together, and the playlists are matched
+    /// beside it.
+    async fn search_with_preview(&self, query: &str, preview: mpsc::Sender<SearchPart>) -> Found {
+        let options = Search3Options::new()
+            .song_count(FOUND_SONGS)
+            .album_count(FOUND_ALBUMS)
+            .artist_count(FOUND_ARTISTS);
+        let found = async {
+            let found = self.client.search3(query, &self.scoped(options)).await;
+            let found = found.map_err(bare).context("cannot search");
+            found.map(Arc::new).map_err(|error| format!("{error:#}"))
+        }
+        .shared();
+        let answer = || found.clone().map_err(anyhow::Error::msg);
+        let songs = answer().map_ok(|found| {
+            let songs = found.song.iter().cloned();
+            songs.map(|song| self.song(song)).collect()
+        });
+        let albums = answer().map_ok(|found| {
+            let albums = found.album.iter().cloned();
+            albums.map(|album| self.convert_album(album)).collect()
+        });
+        let artists = answer().map_ok(|found| self.found_artists(&found.artist));
+        Found::streamed(
+            songs,
+            albums,
+            self.search_playlists(query),
+            artists,
+            &preview,
+        )
+        .await
     }
 
     async fn home(&self) -> Result<HomeFeed> {
@@ -2745,6 +2798,9 @@ mod tests {
             "getStarred2" => r#""starred2": {"song": [], "album": [], "artist": []}"#.to_owned(),
             "getAlbumList2" => r#""albumList2": {"album": []}"#.to_owned(),
             "getArtists" => r#""artists": {"index": []}"#.to_owned(),
+            "search3" if target.contains("query=wish") => {
+                r#""searchResult3": {"song": [{"id": "s-in", "isDir": false, "title": "Wish You Were Here"}], "album": [{"id": "al-in", "name": "Morning View"}], "artist": [{"id": "ar-1", "name": "Incubus"}]}"#.to_owned()
+            }
             "search3" => r#""searchResult3": {"song": [], "album": [], "artist": []}"#.to_owned(),
             "getRandomSongs" => r#""randomSongs": {"song": []}"#.to_owned(),
             "getPlaylists" => r#""playlists": {"playlist": []}"#.to_owned(),
@@ -2853,6 +2909,45 @@ mod tests {
                 "{endpoint} should carry the library scope: {request}"
             );
         }
+    }
+
+    /// A query costs one `search3` for every kind and hands each kind over as it lands.
+    #[tokio::test]
+    async fn a_search_asks_for_every_kind_at_once() {
+        let stub = Stub::start().await;
+        let client = stub.client(Some(7));
+        let (preview, mut parts) = mpsc::channel(8);
+
+        let found = client.suggest("wish", preview).await;
+
+        assert_eq!(found.tracks.unwrap()[0].name, "Wish You Were Here");
+        assert_eq!(found.albums.unwrap()[0].name, "Morning View");
+        assert_eq!(found.artists.unwrap()[0].name, "Incubus");
+        assert!(found.playlists.unwrap().is_empty());
+        let mut handed = 0;
+        while parts.recv().await.is_some() {
+            handed += 1;
+        }
+        assert_eq!(handed, 4);
+        let mut asked = endpoints(&stub.asked());
+        asked.sort();
+        assert_eq!(asked, ["getPlaylists", "search3"]);
+    }
+
+    /// A search the server refuses says so for each kind it would have answered.
+    #[tokio::test]
+    async fn a_refused_search_fails_songs_albums_and_artists() {
+        let stub = Stub::start().await;
+        let found = stub.client(Some(13)).search_all("wish").await;
+
+        for error in [
+            found.tracks.unwrap_err(),
+            found.albums.unwrap_err(),
+            found.artists.unwrap_err(),
+        ] {
+            assert!(format!("{error:#}").contains("cannot read the library"));
+        }
+        assert!(found.playlists.is_ok());
     }
 
     fn stars_read(stub: &Stub) -> usize {

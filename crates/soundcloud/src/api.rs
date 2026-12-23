@@ -734,6 +734,10 @@ impl MusicApi for SoundCloudClient {
             .collect())
     }
 
+    fn suggests_fully(&self) -> bool {
+        false
+    }
+
     /// One request across every kind, the one SoundCloud's own search box asks, which answers in
     /// a fraction of the four the search page sends, since it lists the sets without their songs.
     async fn suggest(&self, query: &str, _preview: tokio::sync::mpsc::Sender<SearchPart>) -> Found {
