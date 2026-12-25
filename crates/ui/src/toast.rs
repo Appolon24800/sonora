@@ -242,6 +242,13 @@ impl RenderOnce for Toast {
 
         let theme = *cx.theme();
         let pad = theme.metrics.pad * 2;
+        // The close button brings a finger-sized area of its own, so on touch the card keeps
+        // little room around it and the text brings its own.
+        let touch = crate::touch::touch_layout();
+        let breath = match touch {
+            true => theme.metrics.pad / 2.,
+            false => Pixels::ZERO,
+        };
         let overrides = std::mem::take(base.style());
         // The card reads as one status named for its message, since the text
         // runs inside carry no nodes of their own.
@@ -289,7 +296,7 @@ impl RenderOnce for Toast {
             .to_pixels(theme.text(Text::Label).into(), window.rem_size());
         // Half a line of slack keeps a message and a smaller detail line, which together sit just
         // over two message lines, beside the buttons.
-        let tallest_beside = line * (LINES_BESIDE + 0.5);
+        let tallest_beside = line * (LINES_BESIDE + 0.5) + breath * 2.;
         // Set in the frame that moves the buttons under the text, whose height is never reported.
         let moving = Rc::new(Cell::new(false));
 
@@ -322,6 +329,7 @@ impl RenderOnce for Toast {
             .flex_1()
             .min_w_0()
             .gap_0p5()
+            .py(breath)
             .child(
                 div()
                     .min_w_0()
@@ -396,6 +404,9 @@ impl RenderOnce for Toast {
             .gap_3()
             .w_full()
             .p(pad)
+            .when(touch, |body| {
+                body.py(theme.metrics.pad / 2.).pr(theme.metrics.pad / 2.)
+            })
             .opacity(shown)
             .children(leading)
             .map(|body| match under {
@@ -406,6 +417,7 @@ impl RenderOnce for Toast {
                         .flex_1()
                         .min_w_0()
                         .gap_2()
+                        .pb(breath)
                         .child(
                             div()
                                 .flex()

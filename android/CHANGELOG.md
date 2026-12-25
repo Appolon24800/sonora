@@ -26,8 +26,12 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- Menus on phones take less room, and their top buttons close them.
+- Messages on phones are smaller and keep Undo beside the text.
+- Page buttons left of the camera stand at the left edge.
 - Covers load twice as many at a time while you scroll.
 - Home opens with today's page instead of the one from last time.
+- On its side, the player shows the title and artist under the cover.
 - On its side, the player keeps a large cover beside the controls, lyrics or queue.
 - The back gesture keeps up with the finger, over pages and over the player.
 - The widget's cover grows into the player's as a tap on it opens the player.
@@ -85,6 +89,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Fixed
 
+- Music reaches a headset you connect while it is paused.
 - Music plays again when Android drops the sound output during a pause.
 - Titles and album facts stay whole while a phone header folds.
 - Home's Quick picks no longer load forever in guest mode.

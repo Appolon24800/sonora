@@ -1066,7 +1066,8 @@ impl RenderOnce for Menu {
                 .gap_3()
                 .px_3()
                 .when_else(detailed, |this| this.py_2(), |this| this.py_1())
-                .when(compact, |this| this.min_h(theme.metrics.touch_target))
+                // as tall as the drawer's rows, since a menu of full touch targets fills the phone
+                .when(compact, |this| this.min_h(theme.metrics.control))
                 .rounded(tucked)
                 .role(gpui::accesskit::Role::MenuItem)
                 .aria_label(label.clone())
