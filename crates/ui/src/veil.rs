@@ -138,7 +138,10 @@ pub fn veil(
         true => div()
             .absolute()
             .inset_0()
-            .child(column(blur / LIGHT, &|held| ramp.at(held * LIGHT)))
+            // A phone's GPU has no time for a second blur in every frame.
+            .when(!crate::touch::touch_layout(), |this| {
+                this.child(column(blur / LIGHT, &|held| ramp.at(held * LIGHT)))
+            })
             .child(column(blur, &|held| ramp.at(held))),
         false => div().absolute().inset_0().map(round).bg(background),
     }

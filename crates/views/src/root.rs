@@ -1462,6 +1462,16 @@ fn update_focus_for_wake(window: &Window, cx: &mut App) {
     wake.update(cx, |wake, cx| wake.set_focused(focused, cx));
 }
 
+/// Fades the fullscreen player over the workspace. On a computer it fades as one layer, so the
+/// visualizer's band blurs only the player. Drawing the player offscreen first costs a
+/// phone's GPU frames, so there each part fades on its own.
+fn fading<E: Styled>(player: E, opacity: f32) -> E {
+    match ui::touch::touch_layout() {
+        true => player.opacity(opacity),
+        false => player.layer_opacity(opacity.min(NEARLY_WHOLE)),
+    }
+}
+
 /// How much of the see-through shell underneath has to show while the one over it shows `over`
 /// of itself, so the two let the desktop through exactly as much as one shell alone whose ground
 /// keeps `ground` of the desktop out, and their colours blend in step with `over`. Fading both
@@ -1844,9 +1854,7 @@ impl Render for Root {
                     .when(hidden > 0. && dissolving, |this| {
                         this.opacity(stacked(hidden, parted.background.a))
                     })
-                    .when(zooming > 0., |this| {
-                        this.layer_opacity(1. - zooming).occlude()
-                    })
+                    .when(zooming > 0., |this| fading(this, 1. - zooming).occlude())
                     .when(phone && opening, |this| {
                         this.relative().top(travel * zooming)
                     })
@@ -1881,13 +1889,13 @@ impl Render for Root {
                         .right_0()
                         .bottom_0()
                         .top(-bar)
-                        .layer_opacity(
-                            match grounded {
+                        .map(|this| {
+                            let shown = match grounded {
                                 true => hidden,
                                 false => left * left,
-                            }
-                            .min(NEARLY_WHOLE),
-                        )
+                            };
+                            fading(this, shown)
+                        })
                         .children(peeled.map(|pose| pose.shade(1., cx)))
                         .child(
                             parting(
