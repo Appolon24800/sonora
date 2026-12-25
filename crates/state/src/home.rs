@@ -46,8 +46,10 @@ const ADDED_LIMIT: usize = 20;
 
 /// How long the stored editors' picks stand in for the provider's own at the start of a run.
 const KEEP_EDITORS: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-/// How long the stored feed may stand in for the provider's own at the start of a run.
+/// How old the stored feed may be to stand in for the provider's own when that cannot be had.
 const KEEP_FEED: Duration = Duration::from_secs(14 * 24 * 60 * 60);
+/// How long a page with nothing on it waits for the provider before the stored feed is drawn.
+const PATIENCE: Duration = Duration::from_secs(8);
 
 /// The Fluent keys the added shelves are titled with, the names of the pages they open.
 const RELEASES_TITLE: &str = "nav-releases";
@@ -108,8 +110,22 @@ pub struct Home {
     pending: Option<HomeFeed>,
     task: Option<Task<()>>,
     naming: Option<Task<()>>,
-    /// The stored feed the page shows until the provider's own lands.
+    /// The stored feed on the page, which stays until the provider's own lands.
     snapshot: Option<Snapshot>,
+    /// The stored feed as it was read, kept off the page while the provider's own may still come.
+    kept: Option<Kept>,
+    /// Reads the stored feed, then waits out `PATIENCE`.
+    recalling: Option<Task<()>>,
+    /// Whether the stored feed is this run's own, so it may be drawn at once.
+    current: bool,
+}
+
+/// A stored feed and the shelves Sonora made to go with it.
+struct Kept {
+    key: String,
+    account: String,
+    feed: HomeFeed,
+    own: Option<StoredOwn>,
 }
 
 /// Which stored feed is on the page: the key it is kept under and the account it was read for.
@@ -205,6 +221,7 @@ impl Home {
         cx.observe(&session, |this, _, cx| {
             this.mix(cx);
             this.make(cx);
+            this.stand_in(cx);
             cx.notify();
         })
         .detach();
@@ -242,6 +259,9 @@ impl Home {
             task: None,
             naming: None,
             snapshot: None,
+            kept: None,
+            recalling: None,
+            current: false,
         };
         home.feed(cx);
         home
@@ -294,15 +314,18 @@ impl Home {
         Some(feed_key(slug))
     }
 
-    /// Whether the stored feed on the page belongs to the account that just signed in, so it
-    /// stays there until the provider's own feed replaces it.
+    /// Whether the stored feed belongs to the account that just signed in, so it need not be read
+    /// again, and stays where it is drawn until the provider's own feed replaces it.
     fn keeps_snapshot(&self, cx: &App) -> bool {
-        let Some(snapshot) = &self.snapshot else {
-            return false;
-        };
+        let drawn = self
+            .snapshot
+            .as_ref()
+            .map(|drawn| (&drawn.key, &drawn.account));
+        let kept = self.kept.as_ref().map(|kept| (&kept.key, &kept.account));
         let signed = account(self.session.read(cx));
-        self.feed_key(cx).as_ref() == Some(&snapshot.key)
-            && signed.as_ref() == Some(&snapshot.account)
+        drawn.or(kept).is_some_and(|(key, account)| {
+            self.feed_key(cx).as_ref() == Some(key) && signed.as_ref() == Some(account)
+        })
     }
 
     /// Asks the provider for the feed again and keeps what the page shows meanwhile.
@@ -340,10 +363,12 @@ impl Home {
         self.failures = 0;
         self.pending = None;
         self.snapshot = None;
+        self.kept = None;
+        self.recalling = None;
+        self.current = false;
     }
 
-    /// Drops the feed and asks the provider for it again, showing the stored feed meanwhile, or
-    /// the loading shelves when there is none.
+    /// Drops the feed and asks the provider for it again, showing the loading shelves meanwhile.
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         self.clear();
         self.feed(cx);
@@ -351,7 +376,8 @@ impl Home {
     }
 
     /// Fetches the feed again and refreshes the library it mixes Quick picks from. Local folders
-    /// are rescanned first, so files added outside Sonora appear too.
+    /// are rescanned first, so files added outside Sonora appear too. The feed this run already
+    /// drew stays on the page until the next one lands.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.seed = fastrand::u64(..);
         let history = self.history.read(cx);
@@ -364,11 +390,13 @@ impl Home {
             true => library.reload(shelf, cx),
             false => library.refresh(shelf, cx),
         });
+        let current = !self.sections.is_empty() && self.snapshot.is_none();
         self.reload(cx);
+        self.current = current;
     }
 
-    /// Draws the feed stored by an earlier run, when the page has nothing yet, and asks the
-    /// provider for its own once the account is signed in.
+    /// Asks the provider for the feed once the account is signed in, and reads the one an earlier
+    /// run stored in case the provider's cannot be had.
     pub fn feed(&mut self, cx: &mut Context<Self>) {
         if self.feeding || (!self.sections.is_empty() && self.snapshot.is_none()) {
             return;
@@ -376,59 +404,23 @@ impl Home {
         let client = self.client(cx);
         let key = self.feed_key(cx);
         let signed = account(self.session.read(cx));
-        let stored = key.clone().filter(|_| self.snapshot.is_none());
-        if client.is_none() && stored.is_none() {
+        if let Some(key) = &key {
+            self.recall(key.clone(), signed.clone(), cx);
+        }
+        let Some(client) = client else {
             return;
-        }
+        };
 
-        if client.is_some() {
-            self.feeding = true;
-            self.error = None;
-            self.pick(cx);
-            self.released = self.releases.update(cx, |releases, cx| {
-                releases.peek(cx);
-                releases.latest()
-            });
-        }
+        self.feeding = true;
+        self.error = None;
+        self.pick(cx);
+        self.released = self.releases.update(cx, |releases, cx| {
+            releases.peek(cx);
+            releases.latest()
+        });
         let io = self.io.clone();
         let cache = self.cache.clone();
         self.task = Some(cx.spawn(async move |this, cx| {
-            if let Some(key) = stored {
-                let read = {
-                    let (cache, key, signed) = (cache.clone(), key.clone(), signed.clone());
-                    io.spawn_blocking(move || {
-                        let (account, feed) = remembered_feed(&cache, &key, signed.as_deref())?;
-                        let own = remembered_own(&cache, &own_key(&key), &account);
-                        Some((account, feed, own))
-                    })
-                    .await
-                };
-                if let Ok(Some((account, feed, own))) = read {
-                    let kept = this.update(cx, |this, cx| {
-                        if let Some(stored) = own {
-                            this.own = stored.own;
-                            if this.heard == Heard::default() {
-                                this.heard = stored.heard;
-                                this.recalled = true;
-                            }
-                        }
-                        this.take(feed, cx);
-                        this.snapshot = Some(Snapshot {
-                            key,
-                            account,
-                            early: None,
-                        });
-                        cx.notify();
-                    });
-                    if kept.is_err() {
-                        return;
-                    }
-                }
-            }
-            let Some(client) = client else {
-                return;
-            };
-
             let opened = join(io.spawn(async move { client.home_paged().await })).await;
             let mut feed = match opened {
                 Ok(feed) => feed,
@@ -472,6 +464,84 @@ impl Home {
         }));
     }
 
+    /// Reads the feed stored under `key`, unless it was read already, and draws it only when
+    /// [`Self::stand_in`] finds a reason to. One drawn while the provider's own is on its way
+    /// would show an earlier run's page and swap it under the listener's eyes a moment later.
+    fn recall(&mut self, key: String, signed: Option<String>, cx: &mut Context<Self>) {
+        if self.recalling.is_some() || self.snapshot.is_some() {
+            return;
+        }
+        let io = self.io.clone();
+        let cache = self.cache.clone();
+        self.recalling = Some(cx.spawn(async move |this, cx| {
+            let read = io
+                .spawn_blocking(move || {
+                    let (account, feed) = remembered_feed(&cache, &key, signed.as_deref())?;
+                    let own = remembered_own(&cache, &own_key(&key), &account);
+                    Some(Kept {
+                        key,
+                        account,
+                        feed,
+                        own,
+                    })
+                })
+                .await;
+            let Ok(Some(kept)) = read else {
+                return;
+            };
+            let waits = this.update(cx, |this, cx| {
+                this.kept = Some(kept);
+                this.stand_in(cx);
+                this.kept.is_some()
+            });
+            if !waits.unwrap_or(false) {
+                return;
+            }
+            cx.background_executor().timer(PATIENCE).await;
+            this.update(cx, |this, cx| this.draw_kept(cx)).ok();
+        }));
+    }
+
+    /// Draws the stored feed when the provider's own cannot be had: the run is offline or a fetch
+    /// brought nothing. After a refresh it is this run's own page, which stays up meanwhile.
+    fn stand_in(&mut self, cx: &mut Context<Self>) {
+        let stranded = !self.feeding
+            && !self.session.read(cx).is_pending()
+            && (self.failures > 0 || self.client(cx).is_none());
+        if self.current || stranded {
+            self.draw_kept(cx);
+        }
+    }
+
+    /// Puts the stored feed on a page that has nothing on it yet.
+    fn draw_kept(&mut self, cx: &mut Context<Self>) {
+        if !self.sections.is_empty() || !self.recent.is_empty() {
+            return;
+        }
+        let Some(kept) = self.kept.take() else {
+            return;
+        };
+        if let Some(stored) = kept.own {
+            self.recollect(stored);
+        }
+        self.take(kept.feed, cx);
+        self.snapshot = Some(Snapshot {
+            key: kept.key,
+            account: kept.account,
+            early: None,
+        });
+        cx.notify();
+    }
+
+    /// Takes back the shelves an earlier run made from the library and the history.
+    fn recollect(&mut self, stored: StoredOwn) {
+        self.own = stored.own;
+        if self.heard == Heard::default() {
+            self.heard = stored.heard;
+            self.recalled = true;
+        }
+    }
+
     /// Puts a lot on the page. With the page in view only what is missing lands: a shelf
     /// already drawn keeps its rows even when the lot has other ones for it, Quick picks may
     /// only grow at their end, and the lot is kept whole to land once the page is out of
@@ -479,6 +549,12 @@ impl Home {
     fn land(&mut self, feed: HomeFeed, cx: &mut Context<Self>) {
         self.error = None;
         Network::reached(cx);
+        // Shelves made earlier today are the ones this run would make too, so they come along.
+        let kept = self.kept.take_if(|_| !feed.sections.is_empty());
+        let own = kept.and_then(|kept| kept.own);
+        if let Some(stored) = own.filter(|stored| day(stored.saved) == today()) {
+            self.recollect(stored);
+        }
         // A stored feed stands in for this one until a lot brings shelves, then goes whole.
         if let Some(snapshot) = &mut self.snapshot {
             if feed.sections.is_empty() {
@@ -817,13 +893,15 @@ impl Home {
         self.make(cx);
         let brought = !self.sections.is_empty() || !self.recent.is_empty();
         if self.snapshot.is_some() || !brought {
-            if let Some(&after) = RETRIES.get(self.failures) {
-                self.failures += 1;
+            let after = RETRIES.get(self.failures);
+            self.failures += 1;
+            if let Some(&after) = after {
                 self.task = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(after).await;
                     this.update(cx, |this, cx| this.feed(cx)).ok();
                 }));
             }
+            self.stand_in(cx);
         } else {
             self.failures = 0;
         }
@@ -895,6 +973,10 @@ impl Home {
     /// already there. A signed-out run has no feed, so it mixes as soon as the library is ready.
     fn mix(&mut self, cx: &mut Context<Self>) {
         if self.feeding || !self.picks.is_empty() || self.session.read(cx).is_pending() {
+            return;
+        }
+        // An account that just signed in is heard of here before its feed is asked for.
+        if self.task.is_none() && self.client(cx).is_some() {
             return;
         }
         let shelf = self.shelf(cx);
@@ -1067,7 +1149,12 @@ fn editors_key(slug: &str, account: &str) -> String {
 
 /// The number of the day, which what Home picks at random changes with.
 fn today() -> u64 {
-    now() / (24 * 60 * 60)
+    day(now())
+}
+
+/// The number of the day `seconds` after the epoch are in.
+fn day(seconds: u64) -> u64 {
+    seconds / (24 * 60 * 60)
 }
 
 fn now() -> u64 {
