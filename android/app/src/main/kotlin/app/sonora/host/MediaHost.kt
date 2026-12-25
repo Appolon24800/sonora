@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.view.KeyEvent
 import android.os.Looper
@@ -128,13 +129,23 @@ internal object MediaHost {
 
     fun notification(): Int = NOTIFICATION
 
-    /** Opens Sonora on the player, from the widget. */
+    /** Android 12 wants this said, and earlier versions need nothing. */
+    private val mutable =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+
+    /**
+     * Opens Sonora on the player, from the widget. Android shows a picture of the page the app was
+     * left on while it opens for an intent it has seen before, but never for one with an extra.
+     * It is mutable for the launcher to add where the widget stands, which [MediaWidget.shape] reads.
+     */
     fun openPlayer(context: Context): PendingIntent =
         PendingIntent.getActivity(
             context,
             0,
-            Intent(context, SonoraActivity::class.java).setAction(SonoraActivity.OPEN_PLAYER),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            Intent(context, SonoraActivity::class.java)
+                .setAction(SonoraActivity.OPEN_PLAYER)
+                .putExtra(SonoraActivity.OPEN_PLAYER, true),
+            mutable or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
     /** Opens Sonora from the notification, or from a widget without a track. */

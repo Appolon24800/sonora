@@ -174,6 +174,14 @@ impl Flight {
         self
     }
 
+    /// Notes `name` as seen at `bounds`, for a flight that starts where no element of the window
+    /// stands.
+    pub fn sight(name: impl Into<SharedString>, bounds: Bounds<Pixels>, cx: &mut App) {
+        cx.default_global::<Sightings>()
+            .0
+            .insert(name.into(), (bounds, Instant::now()));
+    }
+
     /// Starts this element, the first frame it draws, where the element seen as `name` was last
     /// seen, and flies it to its own place.
     pub fn lands_from(mut self, name: impl Into<SharedString>) -> Self {

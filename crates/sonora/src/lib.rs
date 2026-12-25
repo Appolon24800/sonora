@@ -609,12 +609,12 @@ fn open_android_window(cx: &mut App) {
     android_host::apply_appearance();
     cx.spawn(async move |cx| {
         opening.await;
-        let (asked, mut asks) = unbounded_channel::<()>();
-        android_host::on_open_player(move || {
-            asked.send(()).ok();
+        let (asked, mut asks) = unbounded_channel::<Option<f32>>();
+        android_host::on_open_player(move |widget| {
+            asked.send(widget).ok();
         });
-        while asks.recv().await.is_some() {
-            cx.update(|cx| router::navigate(Destination::Fullscreen, cx));
+        while let Some(widget) = asks.recv().await {
+            cx.update(|cx| Root::summon_player(widget, cx));
         }
     })
     .detach();

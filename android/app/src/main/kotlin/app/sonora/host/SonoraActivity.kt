@@ -223,7 +223,7 @@ class SonoraActivity : Activity() {
     private fun forwardIntent(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
-            OPEN_PLAYER -> nativeOpenPlayer()
+            OPEN_PLAYER -> nativeOpenPlayer(MediaWidget.shape(this, intent.sourceBounds))
             else -> ShareHost.receive(this, intent) { nativeOpenUrl(it) }
         }
     }
@@ -293,7 +293,8 @@ class SonoraActivity : Activity() {
 
     private external fun nativeOpenUrl(url: String)
 
-    private external fun nativeOpenPlayer()
+    /** `shape` is the height of the widget that was tapped over its width, or 0 without one. */
+    private external fun nativeOpenPlayer(shape: Float)
 
     private external fun nativeBack()
 

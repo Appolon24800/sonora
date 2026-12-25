@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.support.v4.media.MediaMetadataCompat
@@ -130,6 +131,17 @@ class MediaWidget : AppWidgetProvider() {
                     }
                 }
             }
+        }
+
+        /**
+         * The height of the widget over its width, from where its track was tapped, which is all of
+         * it above the buttons. 0 when the launcher did not say.
+         */
+        fun shape(context: Context, track: Rect?): Float {
+            if (track == null || track.isEmpty) return 0f
+            val buttons = context.resources.getDimension(R.dimen.widget_button_size) +
+                context.resources.getDimension(R.dimen.widget_bottom_inset)
+            return (track.height() + buttons) / track.width()
         }
 
         /**

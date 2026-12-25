@@ -3,10 +3,11 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use jni::{EnvUnowned, objects::JObject};
+use jni::{EnvUnowned, objects::JObject, sys::jfloat};
 
-/// Hands a request to the application, from either Android's or GPUI's thread.
-type OpenPlayer = Box<dyn Fn() + Send + Sync>;
+/// Hands a request to the application, from either Android's or GPUI's thread. It says how tall the
+/// widget is over its width, when the player opens straight out of it.
+type OpenPlayer = Box<dyn Fn(Option<f32>) + Send + Sync>;
 
 /// Holds a request made before the application has a window to show the player in.
 struct Requests {
@@ -20,11 +21,12 @@ static REQUESTS: Mutex<Requests> = Mutex::new(Requests {
 });
 
 /// Installs what shows the player, in place of an earlier handler, and hands it a request that
-/// came first. Call it once the window exists. The handler runs under a lock, so it only signals.
-pub fn on_open_player(handler: impl Fn() + Send + Sync + 'static) {
+/// came first. That one names no widget, since the splash screen has come between them. Call it
+/// once the window exists. The handler runs under a lock, so it only signals.
+pub fn on_open_player(handler: impl Fn(Option<f32>) + Send + Sync + 'static) {
     let mut requests = REQUESTS.lock().unwrap_or_else(PoisonError::into_inner);
     if std::mem::take(&mut requests.pending) {
-        handler();
+        handler(None);
     }
     requests.handler = Some(Box::new(handler));
 }
@@ -34,10 +36,11 @@ pub fn on_open_player(handler: impl Fn() + Send + Sync + 'static) {
 pub extern "system" fn Java_app_sonora_host_SonoraActivity_nativeOpenPlayer<'caller>(
     _env: EnvUnowned<'caller>,
     _this: JObject<'caller>,
+    shape: jfloat,
 ) {
     let mut requests = REQUESTS.lock().unwrap_or_else(PoisonError::into_inner);
     match &requests.handler {
-        Some(handler) => handler(),
+        Some(handler) => handler((shape > 0.).then_some(shape)),
         None => requests.pending = true,
     }
 }

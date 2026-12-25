@@ -83,6 +83,13 @@ const DECK_FLIGHT: &str = "fullscreen-deck";
 /// The name the bar's cover is seen under below `Room::Wide`, so a panel coming or going flies
 /// the big cover into it and back out of it.
 const STRIP_FLIGHT: &str = "fullscreen-strip-cover";
+/// The name the cover of the home screen widget is seen under as a tap on it opens the player.
+const WIDGET_FLIGHT: &str = "widget-cover";
+/// How long the cover stays where the widget has it. A launcher takes about this long from the tap
+/// to show the window it grows out of the widget, and a cover that set off sooner would move unseen.
+const WIDGET_HOLD: Duration = Duration::from_millis(150);
+/// The flight name of no cover at all, for a player whose own starts in its place.
+const NO_FLIGHT: &str = "no-cover";
 /// The space between the pill and the leave button in the corner, and between the transport and
 /// the volume where the volume follows it.
 const CORNER_GAP: f32 = 8.;
@@ -175,6 +182,10 @@ pub struct FullscreenView {
     /// Whether the player is the shell on show. While it fades out over the workspace its cover
     /// flies back into the player bar.
     on_show: bool,
+    /// The name of what the cover flies in from as the player opens.
+    origin: &'static str,
+    /// Keeps the cover where the widget has it for `WIDGET_HOLD`, while it is there.
+    held: Option<Task<()>>,
     /// Where a back gesture drew the player as it was let go, which its cover flies from.
     lens: Option<Lens>,
     /// The player's own top left corner, which a fading panel is placed against.
@@ -348,6 +359,8 @@ impl FullscreenView {
             root_bounds: Rc::new(Cell::new(Bounds::default())),
             cover_zoom: Rc::default(),
             on_show: false,
+            origin: COVER_FLIGHT,
+            held: None,
             lens: None,
             root_origin: Rc::default(),
             panel_bounds: Rc::new(Cell::new(Bounds::default())),
@@ -375,6 +388,8 @@ impl FullscreenView {
     /// hides the cursor over the workspace. Either way the view next shows with its controls up.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.on_show = shown;
+        self.origin = COVER_FLIGHT;
+        self.held = None;
         match shown {
             true => {
                 self.lens = None;
@@ -392,6 +407,25 @@ impl FullscreenView {
         }
         self.sync_aside(cx);
         cx.notify();
+    }
+
+    /// Has the cover of a player just shown in place of a page nobody saw start where the home
+    /// screen `widget` draws its own, or in its place without one.
+    pub(crate) fn summon(&mut self, widget: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
+        let Some(cover) = widget.filter(|_| !cx.reduce_motion()) else {
+            self.origin = NO_FLIGHT;
+            return;
+        };
+        Flight::sight(WIDGET_FLIGHT, cover, cx);
+        self.origin = WIDGET_FLIGHT;
+        self.held = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(WIDGET_HOLD).await;
+            this.update(cx, |this, cx| {
+                this.held = None;
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     /// Takes where a back gesture let the player go, as it is about to close.
@@ -820,10 +854,14 @@ impl FullscreenView {
             .transfer_spring(Springs::ARTWORK_FLIGHT)
             .lands_from(match narrow && self.switch.is_some() {
                 true => STRIP_FLIGHT,
-                false => COVER_FLIGHT,
+                false => self.origin,
             })
             // Once the player closes, its cover flies back down onto the player bar's.
-            .heads_to((!self.on_show).then_some(COVER_FLIGHT))
+            .heads_to(match (self.on_show, &self.held) {
+                (false, _) => Some(COVER_FLIGHT),
+                (true, Some(_)) => Some(WIDGET_FLIGHT),
+                (true, None) => None,
+            })
             .leaves_through(self.lens)
             .reports(self.cover_zoom.clone())
             .follows(self.switch.is_some())

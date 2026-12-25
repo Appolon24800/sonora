@@ -1,3 +1,3 @@
-Sonora 0.55.1, Android build 30. This stable ARM64 release changes one thing.
+Sonora 0.55.1, Android build 32. This stable ARM64 release changes one thing.
 
-- With the phone held sideways, the full-screen player no longer leaves room for the hidden gesture bar. The cover is larger and the controls stand lower.
+- When you tap the widget, its cover grows into the cover of the full-screen player.

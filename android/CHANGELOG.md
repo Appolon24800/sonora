@@ -26,6 +26,8 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- The widget's cover grows into the player's as a tap on it opens the player.
+- Tapping the widget goes straight to the player, without showing the last page first.
 - The player of a phone held sideways no longer leaves room for the hidden gesture bar.
 - Back closes an open dialog on Android, the sign-in ones included.
 - Turning the phone sideways opens the player while a song is loaded, and turning it back closes it.
