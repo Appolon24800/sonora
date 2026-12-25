@@ -26,6 +26,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- On its side, the player keeps a large cover beside the controls, lyrics or queue.
 - The back gesture keeps up with the finger, over pages and over the player.
 - The widget's cover grows into the player's as a tap on it opens the player.
 - Tapping the widget goes straight to the player, without showing the last page first.

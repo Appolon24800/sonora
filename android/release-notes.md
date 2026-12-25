@@ -1,5 +1,4 @@
-Sonora 0.55.1, Android build 33. This stable ARM64 release makes three things smoother.
+Sonora 0.55.1, Android build 35. This stable ARM64 release polishes the player with the phone on its side.
 
-- The back gesture keeps up with your finger, over pages and over the player.
-- Swiping Quick picks stops on one page of five songs, and never between two.
-- Tapping the widget opens the player cleanly: the cover no longer grows too large, and no dark circle opens over it.
+- The tab buttons stand along the right edge, clear of the lyrics and the queue.
+- Long titles take several lines and are no longer cut after a few words.
