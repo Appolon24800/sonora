@@ -7,8 +7,8 @@ use gpui::accesskit::Role;
 use gpui::prelude::*;
 use gpui::{
     App, Context, DispatchPhase, Entity, EntityId, Global, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, SpringConfig, Window, canvas, div, point,
-    px,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Render, SharedString, SpringConfig, Window,
+    canvas, div, point, px,
 };
 use router::{Destination, SettingsPage, navigate};
 use state::{Outcome, Target, Toasts};
@@ -48,6 +48,8 @@ const NUDGE: f32 = 0.4;
 /// somewhere. At 0 it gathers speed like a spring let go from rest, at 1 it starts at full speed,
 /// which looks abrupt.
 const ONSET: f32 = 0.5;
+/// How many letters of a name a toast shows on a phone, so the message fits beside its buttons.
+const NAME: usize = 28;
 
 /// The band along the window's foot that the screen on show keeps for its own controls, which
 /// the toasts stand above. Each shell declares its own through [`Shell`](crate::shells::Shell),
@@ -483,7 +485,14 @@ impl ToastStack {
         let toast = &slot.toast;
         let id = toast.id;
         let mut args = i18n::FluentArgs::new();
-        if let Some(name) = &toast.name {
+        let name = toast
+            .name
+            .clone()
+            .map(|name| match ui::touch::touch_layout() {
+                true => shortened(name),
+                false => name,
+            });
+        if let Some(name) = &name {
             args.set("name", i18n::Value::value(name.as_ref()));
         }
         if let Some(count) = toast.count {
@@ -513,7 +522,7 @@ impl ToastStack {
             .when(sway != 0. || drop != 0., |card| {
                 card.layer_translate(point(px(sway), px(drop)))
             })
-            .when_some(toast.name.clone(), Toast::strong)
+            .when_some(name, Toast::strong)
             .when(toast.single_line, Toast::single_line)
             .when_some(
                 toast
@@ -846,6 +855,15 @@ impl Spring {
         self.sprung
             .follow(self.target, self.config, self.rest, window, cx);
     }
+}
+
+/// The start of a `name` longer than [`NAME`] letters, ending in an ellipsis.
+fn shortened(name: SharedString) -> SharedString {
+    if name.chars().count() <= NAME {
+        return name;
+    }
+    let start: String = name.chars().take(NAME - 1).collect();
+    format!("{}…", start.trim_end()).into()
 }
 
 /// The space between the front toast and the top of the band the screen keeps at its foot.

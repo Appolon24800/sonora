@@ -26,6 +26,9 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- Menus on phones take less room, and their top buttons close them.
+- Messages on phones are smaller and keep Undo beside the text.
+- Page buttons left of the camera stand at the left edge.
 - Covers load twice as many at a time while you scroll.
 - Home opens with today's page instead of the one from last time.
 - On its side, the player shows the title and artist under the cover.
