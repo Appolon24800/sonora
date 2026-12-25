@@ -906,9 +906,10 @@ impl PlayerBar {
 
     /// The end slot as the fullscreen player draws it in the bar's corner: `leave` where the
     /// fullscreen button stands, or last when the slot leaves it out, with every other item that
-    /// still does something over the fullscreen player beside it.
+    /// still does something over the fullscreen player beside it. A touch layout draws no `leave`,
+    /// since Back closes the player there, and so does a pull down on the cover.
     pub(crate) fn corner_like(leave: AnyElement, window: &Window, cx: &App) -> Div {
-        let mut leave = Some(leave);
+        let mut leave = (!ui::touch::touch_layout()).then_some(leave);
         let mut row: Vec<AnyElement> = panels::items(Slot::PlayerEnd, cx)
             .into_iter()
             .filter_map(|item| match item {
