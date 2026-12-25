@@ -1,7 +1,7 @@
 //! The player of a phone on its side. The cover stands on the left, as tall as the screen allows,
 //! and never moves. The pill picks what stands to its right: the controls, the lyrics or the
-//! queue. The pill and the leave button have a lane of their own along the right edge, so they
-//! never stand over the lyrics or the queue.
+//! queue. The pill has a lane of its own along the right edge, so it never stands over the lyrics
+//! or the queue.
 
 use gpui::prelude::*;
 use gpui::{Context, Div, Edges, Pixels, Window, div, px, relative};
@@ -112,8 +112,8 @@ impl FullscreenView {
             .entering(switching)
     }
 
-    /// The pill halfway down the right edge and the leave button at its foot, in the middle of the
-    /// room between the edge and what stands beside the cover.
+    /// The pill halfway down the right edge and the buttons of the bar's end slot at its foot, in
+    /// the middle of the room between the edge and what stands beside the cover.
     pub(super) fn lane(
         &self,
         hide: f32,
