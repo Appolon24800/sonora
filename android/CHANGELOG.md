@@ -26,6 +26,8 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- Covers load twice as many at a time while you scroll.
+- Home opens with today's page instead of the one from last time.
 - On its side, the player keeps a large cover beside the controls, lyrics or queue.
 - The back gesture keeps up with the finger, over pages and over the player.
 - The widget's cover grows into the player's as a tap on it opens the player.
