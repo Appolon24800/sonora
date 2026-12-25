@@ -43,7 +43,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use cpal::traits::{DeviceTrait as _, HostTrait as _};
+use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use rodio::{DeviceSinkBuilder, MixerDeviceSink, Source};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
@@ -724,7 +724,9 @@ impl Device {
     }
 
     /// Counts one more output playing and starts the stream if it had paused. A paused stream
-    /// whose device is no longer the one to play on is retired instead, so its outputs reopen.
+    /// whose device is no longer the one to play on is retired instead, so its outputs reopen, and
+    /// so is one that will not start. Android drops a stream whose output changed while it was
+    /// paused, and only the start says so.
     fn wake(&self) {
         let paused = {
             let activity = self.activity();
@@ -736,11 +738,23 @@ impl Device {
         }
         let mut activity = self.activity();
         let rested = activity.playing == 0 && activity.resting.take().is_none();
-        if rested && self.live() {
-            self.stream.play();
-        }
+        let started = match rested && self.live() {
+            true => self.stream.play(),
+            false => Ok(()),
+        };
         activity.playing += 1;
         drop(activity);
+        match started {
+            Ok(()) => {}
+            // the start was asked for and only takes long, as a Bluetooth link waking up can
+            Err(error) if error.kind() == cpal::ErrorKind::DeviceBusy => {
+                log::warn!("output: {} is slow to start: {error}", self.info.id);
+            }
+            Err(error) => {
+                log::warn!("output: cannot start {}, reopening: {error}", self.info.id);
+                self.retire();
+            }
+        }
         if rested {
             NUDGE.wake();
         }
@@ -984,11 +998,15 @@ impl Stream {
         }
     }
 
-    fn play(&self) {
+    /// Starts the stream, or says why it would not, which rodio's own `play` keeps to itself.
+    fn play(&self) -> Result<(), cpal::Error> {
         match self {
-            Self::Shared(stream) => stream.play(),
+            Self::Shared(stream) => stream.cpal_stream().play(),
             #[cfg(windows)]
-            Self::Exclusive(stream) => stream.play(),
+            Self::Exclusive(stream) => {
+                stream.play();
+                Ok(())
+            }
         }
     }
 
@@ -1107,6 +1125,11 @@ impl Output {
     /// longer be heard as it should. Every output on the stream sees it.
     pub fn failed(&self) -> bool {
         !self.device.live()
+    }
+
+    /// Gives up on the stream, so every output on it reopens on a new one.
+    pub fn retire(&self) {
+        self.device.retire();
     }
 }
 

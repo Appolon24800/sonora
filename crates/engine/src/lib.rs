@@ -1582,6 +1582,10 @@ fn audio_loop<F: Fetch>(
             continue;
         }
 
+        if playing && paced.check().is_err() {
+            return;
+        }
+
         let Some(held) = &mut current else { continue };
         if idle {
             continue;

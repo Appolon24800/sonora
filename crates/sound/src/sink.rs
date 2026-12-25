@@ -6,7 +6,7 @@
 use std::num::NonZero;
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use ardftsrc::RealtimeResampler;
@@ -33,6 +33,11 @@ const WATCH_POLL: Duration = Duration::from_secs(1);
 /// count is the position every report reads, so it lags by at most this, under a millisecond at
 /// any rate a device runs at, for one atomic add where there was one per sample.
 const REPORT_EVERY: u32 = 64;
+/// How long what is queued may go unplayed before the output counts as dead.
+const STALL: Duration = Duration::from_secs(4);
+/// How many looks at the queue that takes too. Android freezes an app in the background, and the
+/// time it spent frozen says nothing about the output.
+const STALL_LOOKS: u32 = 20;
 
 /// What the cue does with the next write. It rides in an `AtomicU8`, so it converts at that
 /// boundary and stays a type everywhere else.
@@ -383,6 +388,31 @@ impl Drop for Chunk {
     }
 }
 
+/// Watches the queue for an output that takes nothing from it any more.
+#[derive(Default)]
+struct Stall {
+    /// The count of played samples at the first look that found it standing still, and when.
+    since: Option<(u64, Instant)>,
+    looks: u32,
+}
+
+impl Stall {
+    /// Looks at the queue once at `now`, and says whether the output has stopped for good.
+    fn look(&mut self, queued: bool, played: u64, now: Instant) -> bool {
+        match self.since {
+            Some((stood, since)) if queued && stood == played => {
+                self.looks += 1;
+                self.looks >= STALL_LOOKS && now.duration_since(since) >= STALL
+            }
+            _ => {
+                self.since = queued.then_some((played, now));
+                self.looks = 0;
+                false
+            }
+        }
+    }
+}
+
 /// The shared rodio output with a paced queue in front of it. A write blocks once enough is
 /// queued, which keeps a decoder in step with playback. A write on an output that has to reopen
 /// reports it gone; the output also says so on `changed` itself, playing or not.
@@ -390,6 +420,7 @@ pub struct Paced {
     output: Output,
     queue: Queue,
     changed: UnboundedSender<()>,
+    stall: Stall,
 }
 
 /// What one player is fed, all at the device's rate already, so a pause or a clear acts on it at
@@ -428,6 +459,7 @@ impl Paced {
             output,
             queue,
             changed,
+            stall: Stall::default(),
         })
     }
 
@@ -436,6 +468,7 @@ impl Paced {
             return Err(self.disconnected());
         }
         self.queue.draining = false;
+        self.stall = Stall::default();
         self.output.play();
         // a stream that paused on a device the system no longer plays on retires as it wakes
         if self.output.failed() {
@@ -486,6 +519,24 @@ impl Paced {
     /// Whether the queue holds all it should, so the next packet can wait.
     pub fn full(&self) -> bool {
         self.queue.full()
+    }
+
+    /// Reports the output gone when it has stopped playing what is queued without saying so, as an
+    /// Android stream can after the system changed the audio behind it. Call it on each look at
+    /// the queue while playing. Desktop sound servers hold a stream back on purpose, so it is
+    /// only watched on Android.
+    pub fn check(&mut self) -> Result<(), Gone> {
+        if !cfg!(target_os = "android") {
+            return Ok(());
+        }
+        let queued = self.queue.live.load(Ordering::Relaxed) > 0;
+        let played = self.queue.cue.played();
+        if !self.stall.look(queued, played, Instant::now()) {
+            return Ok(());
+        }
+        log::warn!("sink: the output stopped taking audio, reopening");
+        self.output.retire();
+        Err(self.disconnected())
     }
 
     /// Flush the resampler. This ends the stream, so it is for when nothing follows: the end of
@@ -793,6 +844,27 @@ mod tests {
         );
         player.play();
         assert!(chain.take(256).any(|sample| sample != 0.));
+    }
+
+    /// An output counts as dead only once a queue stood still for long enough, over enough
+    /// looks, so neither a pause, a slow start nor the time an app spent frozen reopens it.
+    #[test]
+    fn only_a_queue_that_stands_still_is_stalled() {
+        let start = Instant::now();
+        let at = |look: u32| start + STALL * look / STALL_LOOKS;
+        let mut stall = Stall::default();
+        assert!((0..STALL_LOOKS).all(|look| !stall.look(true, 7, at(look))));
+        assert!(stall.look(true, 7, at(STALL_LOOKS)));
+
+        let mut playing = Stall::default();
+        assert!((0..100).all(|look| !playing.look(true, u64::from(look), at(look))));
+
+        let mut empty = Stall::default();
+        assert!((0..100).all(|look| !empty.look(false, 7, at(look))));
+
+        let mut frozen = Stall::default();
+        frozen.look(true, 7, start);
+        assert!(!frozen.look(true, 7, start + STALL * 100));
     }
 
     /// A paused source must leave the shared mixer when its engine goes away,
