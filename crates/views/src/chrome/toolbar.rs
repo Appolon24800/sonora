@@ -320,7 +320,7 @@ impl Render for Toolbar {
                 .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx)))
         });
         let split = !leading.is_empty();
-        // Tools that do not fit right of the camera stand left of it, next to it.
+        // Tools that do not fit right of the camera stand at the page's left edge.
         let icons = div()
             .flex()
             .min_w_0()
@@ -335,7 +335,6 @@ impl Render for Toolbar {
                             .flex_none()
                             .w(fit.left)
                             .items_center()
-                            .justify_end()
                             .gap(spacing)
                             .children(leading),
                     )

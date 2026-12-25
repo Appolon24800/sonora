@@ -774,7 +774,8 @@ impl FluentBuilder for Tile {}
 /// The row of toggles on top of an item menu: the favorite, the library where it is apart from
 /// the favorites, the download and the pin. The tiles share the row evenly, only a tile that is on
 /// has a fill, and they leave the menu open when picked. Letting go of the press that opened the
-/// menu over a tile picks it, as it does over a row.
+/// menu over a tile picks it, as it does over a row. Under a finger a tile closes the menu like a
+/// row does, since an open menu reads as a tap that did nothing and a second tap undoes the first.
 #[derive(IntoElement)]
 struct Tiles(Vec<Tile>, Option<MenuPress>);
 
@@ -824,7 +825,12 @@ impl RenderOnce for Tiles {
                     .when_some(on_click, |button, click| {
                         let released = click.clone();
                         button
-                            .on_click(move |_, window, cx| click(window, cx))
+                            .on_click(move |_, window, cx| {
+                                click(window, cx);
+                                if ui::touch::touch_layout() {
+                                    ui::close_menu(window, cx);
+                                }
+                            })
                             .when_some(press.clone(), |button, press| {
                                 button.on_mouse_up(press.button(), move |event, window, cx| {
                                     if press.release(event, cx).is_some() {
