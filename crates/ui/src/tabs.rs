@@ -58,6 +58,7 @@ pub struct TabBar {
     name: Option<SharedString>,
     items: Vec<Button>,
     blurred: bool,
+    upright: bool,
     reveal: Option<usize>,
 }
 
@@ -70,6 +71,7 @@ impl TabBar {
             name: None,
             items: Vec::new(),
             blurred: false,
+            upright: false,
             reveal: None,
         }
     }
@@ -114,6 +116,12 @@ impl TabBar {
 
     pub fn blurred(mut self) -> Self {
         self.blurred = true;
+        self
+    }
+
+    /// Stacks the items in a column. A bar like that takes no `max_w`, since it never scrolls.
+    pub fn upright(mut self) -> Self {
+        self.upright = true;
         self
     }
 
@@ -241,6 +249,7 @@ impl RenderOnce for TabBar {
             name,
             items,
             blurred,
+            upright,
             reveal,
         } = self;
         let theme = *cx.theme();
@@ -295,6 +304,7 @@ impl RenderOnce for TabBar {
             .role(gpui::accesskit::Role::TabList)
             .when_some(name, |row, name| row.aria_label(name))
             .flex()
+            .when(upright, |row| row.flex_col())
             .items_center()
             .gap_1()
             .min_w_0()

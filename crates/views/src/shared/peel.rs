@@ -2,6 +2,11 @@
 //! over the page a release goes back to. Letting go carries it off, and taking the finger back
 //! lays it down again. The sizes and curves are those Android documents for predictive back.
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
 use gpui::prelude::*;
 use gpui::{
     AnyElement, App, BorderStyle, Bounds, Corners, Div, Element, ElementId, GlobalElementId, Hsla,
@@ -32,13 +37,20 @@ pub enum BackEdge {
     Right,
 }
 
-/// A step of the system's back gesture. `progress` runs from 0 to 1 and `y` is where the finger
-/// is, down from the top of the window. The end that goes back is `system_back`, which a press of
+/// A step of the system's back gesture. `progress` runs from 0 to 1 at `time`, a refresh of the
+/// display, and `y` is where the finger is, down from the top of the window. The end that goes back is `system_back`, which a press of
 /// a back button reaches without any of these.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BackGesture {
-    Started { edge: BackEdge, y: Pixels },
-    Moved { progress: f32, y: Pixels },
+    Started {
+        edge: BackEdge,
+        y: Pixels,
+    },
+    Moved {
+        progress: f32,
+        y: Pixels,
+        time: Instant,
+    },
     Cancelled,
 }
 
@@ -66,8 +78,6 @@ pub(crate) struct Peel {
     lift: Sprung,
     /// How far through leaving the page is, from 0 to 1.
     exit: Sprung,
-    /// How much of its opacity the last frame kept, since each frame fades the one before.
-    kept: f32,
 }
 
 /// How a peel stands this frame.
@@ -79,8 +89,6 @@ pub(crate) struct Pose {
     exit: f32,
     /// How much of its opacity the page keeps.
     shown: f32,
-    /// What to fade the last frame by to get this one.
-    fade: f32,
 }
 
 impl Peel {
@@ -92,7 +100,6 @@ impl Peel {
             lean: 0.,
             lift: Sprung::at(0.),
             exit: Sprung::at(0.),
-            kept: 1.,
         }
     }
 
@@ -135,7 +142,6 @@ impl Peel {
             lift: self.lift.position().clamp(0., 1.),
             exit: 0.,
             shown: 1.,
-            fade: 1.,
         }
     }
 
@@ -157,13 +163,9 @@ impl Peel {
             }
         }
         let exit = self.exit.position().clamp(0., 1.);
-        let shown = (1. - exit) * (1. - exit);
-        let fade = (shown / self.kept.max(f32::EPSILON)).min(1.);
-        self.kept = shown;
         Some(Pose {
             exit,
-            shown,
-            fade,
+            shown: (1. - exit) * (1. - exit),
             ..self.still()
         })
     }
@@ -308,10 +310,82 @@ struct Marked {
     page: AnyElement,
 }
 
+/// The names of pictures, past every number of pages turned.
+static PICTURES: AtomicU64 = AtomicU64::new(1 << 63);
+
+/// Notices when what a gesture moves or uncovers looks as it did in the last frame, so that the
+/// renderer draws it once and only moves the picture until a view in it renders again. The views
+/// in it have to be cached, and nothing around it may fade it.
+#[derive(Clone, Default)]
+pub(crate) struct Picture(Rc<Cell<Seen>>);
+
+#[derive(Clone, Copy, Default)]
+struct Seen {
+    /// What the picture is called, once a frame has shown it unchanged.
+    name: Option<u64>,
+    /// Whether a view in it rendered in this frame.
+    changed: bool,
+}
+
+impl Picture {
+    /// Starts a frame.
+    fn begin(&self) {
+        self.0.set(Seen {
+            changed: false,
+            ..self.0.get()
+        });
+    }
+
+    /// Runs a step of the layout of what is in the picture.
+    fn watch<R>(&self, window: &mut Window, step: impl FnOnce(&mut Window) -> R) -> R {
+        let before = window.views_rendered();
+        let result = step(window);
+        if window.views_rendered() != before {
+            self.0.set(Seen {
+                name: None,
+                changed: true,
+            });
+        }
+        result
+    }
+
+    /// What this frame calls the picture, `None` when it differs from the last one's.
+    fn name(&self) -> Option<u64> {
+        let seen = self.0.get();
+        if seen.changed {
+            return None;
+        }
+        let name = seen
+            .name
+            .unwrap_or_else(|| PICTURES.fetch_add(1, Ordering::Relaxed));
+        self.0.set(Seen {
+            name: Some(name),
+            ..seen
+        });
+        Some(name)
+    }
+}
+
+/// What lies under a page a gesture moves, drawn once for as long as it does not change.
+pub(crate) struct Uncovered {
+    page: AnyElement,
+    picture: Picture,
+}
+
+impl Uncovered {
+    /// `page` fills the box it is placed in and paints a ground of its own under any glass in it.
+    pub(crate) fn new(page: impl IntoElement, picture: Picture) -> Self {
+        Self {
+            page: page.into_any_element(),
+            picture,
+        }
+    }
+}
+
 /// What a [`Peeled`] draws.
 enum Page {
-    /// A page still drawn by its view.
-    Live(AnyElement),
+    /// A page still drawn by its view, with what knows whether it changed.
+    Live(AnyElement, Option<Picture>),
     /// The last frame of the page shown after this many turns. Only its pixels come back, and
     /// nothing in it answers a touch.
     Past(SpanId),
@@ -328,8 +402,19 @@ pub(crate) struct Peeled {
 }
 
 impl Peeled {
-    pub(crate) fn live(page: impl IntoElement, pose: Pose, window: &Window, cx: &App) -> Self {
-        Self::of(Page::Live(page.into_any_element()), pose, window, cx)
+    pub(crate) fn live(
+        page: impl IntoElement,
+        picture: Option<Picture>,
+        pose: Pose,
+        window: &Window,
+        cx: &App,
+    ) -> Self {
+        Self::of(
+            Page::Live(page.into_any_element(), picture),
+            pose,
+            window,
+            cx,
+        )
     }
 
     /// What the page shown after `turn` turns last painted.
@@ -345,7 +430,7 @@ impl Peeled {
         Self {
             page,
             pose,
-            ground: theme.background.opacity(pose.shown),
+            ground: theme.background,
             edge: theme
                 .border
                 .opacity(pose.shown * (pose.lift / EDGE).min(1.)),
@@ -358,7 +443,7 @@ impl Peeled {
 pub(crate) trait Peeling: IntoElement + Sized {
     fn peeled(self, pose: Option<Pose>, window: &Window, cx: &App) -> AnyElement {
         match pose {
-            Some(pose) => Peeled::live(self, pose, window, cx).into_any_element(),
+            Some(pose) => Peeled::live(self, None, pose, window, cx).into_any_element(),
             None => self.into_any_element(),
         }
     }
@@ -435,7 +520,9 @@ impl Element for Peeled {
         cx: &mut App,
     ) -> (LayoutId, ()) {
         let page = match &mut self.page {
-            Page::Live(page) => Some(page.request_layout(window, cx)),
+            Page::Live(page, picture) => Some(watched(picture, true, window, |window| {
+                page.request_layout(window, cx)
+            })),
             Page::Past(_) => None,
         };
         let mut style = Style {
@@ -458,8 +545,8 @@ impl Element for Peeled {
         window: &mut Window,
         cx: &mut App,
     ) {
-        if let Page::Live(page) = &mut self.page {
-            page.prepaint(window, cx);
+        if let Page::Live(page, picture) = &mut self.page {
+            watched(picture, false, window, |window| page.prepaint(window, cx));
         }
     }
 
@@ -473,33 +560,125 @@ impl Element for Peeled {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let lens = self.pose.lens(bounds);
         let filter = LayerFilter {
-            scale: Some(self.pose.scale()),
-            translate: Some(self.pose.shift(bounds.size)),
+            scale: Some(lens.scale),
+            translate: Some(lens.shift),
             clip_corners: true,
+            faded: Some(1. - self.pose.shown),
+            // The last frame is the same picture for as long as the gesture lasts, so it is drawn
+            // once and only moved.
+            still: match &self.page {
+                Page::Live(_, picture) => picture.as_ref().and_then(Picture::name),
+                Page::Past(turn) => Some(*turn),
+            },
             ..LayerFilter::default()
         };
         let corners = Corners::all(self.radius);
-        let (ground, edge, fade) = (self.ground, self.edge, self.pose.fade);
+        let (ground, edge) = (self.ground, self.edge);
         let page = &mut self.page;
         window.with_clipped_filter(bounds, filter, corners, 0., Pixels::ZERO, |window| {
             window.paint_quad(fill(bounds, ground));
             match page {
-                Page::Live(page) => page.paint(window, cx),
+                Page::Live(page, _) => page.paint(window, cx),
                 Page::Past(turn) => {
                     for part in Part::ALL {
-                        window.replay_span(part.span(*turn), fade);
+                        window.replay_span(part.span(*turn), 1.);
                     }
                 }
             }
+        });
+        // The line changes as the page lifts, so it is not part of the picture that stands still.
+        let size = bounds.size.map(|side| side * lens.scale);
+        let lifted = Bounds::centered_at(lens.center + lens.shift, size);
+        window.with_pixel_snapping(false, |window| {
             window.paint_quad(quad(
-                bounds,
-                corners,
+                lifted,
+                corners.map(|radius| *radius * lens.scale),
                 gpui::transparent_black(),
                 px(1.),
                 edge,
                 BorderStyle::default(),
             ));
+        });
+    }
+}
+
+/// Runs a step of the layout of a page, the `first` one of the frame or a later one, under the
+/// eyes of its picture if it has one.
+fn watched<R>(
+    picture: &Option<Picture>,
+    first: bool,
+    window: &mut Window,
+    step: impl FnOnce(&mut Window) -> R,
+) -> R {
+    let Some(picture) = picture else {
+        return step(window);
+    };
+    if first {
+        picture.begin();
+    }
+    picture.watch(window, step)
+}
+
+impl Element for Uncovered {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        self.picture.begin();
+        let page = &mut self.page;
+        let layout = self
+            .picture
+            .watch(window, |window| page.request_layout(window, cx));
+        (layout, ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let page = &mut self.page;
+        self.picture
+            .watch(window, |window| page.prepaint(window, cx));
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _request_layout: &mut (),
+        _prepaint: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let filter = LayerFilter {
+            still: self.picture.name(),
+            ..LayerFilter::default()
+        };
+        let page = &mut self.page;
+        window.with_filter(bounds, filter, Pixels::ZERO, |window| {
+            page.paint(window, cx)
         });
     }
 }

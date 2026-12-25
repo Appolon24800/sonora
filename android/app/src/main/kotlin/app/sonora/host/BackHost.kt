@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.view.MotionEvent
+import android.view.animation.AnimationUtils
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
@@ -85,7 +86,7 @@ internal class BackHost(private val activity: Activity) {
 
         override fun onBackProgressed(event: BackEvent) = report(MOVED, event)
 
-        override fun onBackCancelled() = nativeBackGesture(CANCELLED, false, 0f, 0f)
+        override fun onBackCancelled() = nativeBackGesture(CANCELLED, false, 0f, 0f, 0L)
 
         override fun onBackInvoked() = goBack()
 
@@ -95,6 +96,8 @@ internal class BackHost(private val activity: Activity) {
             event.progress,
             // A back button has no place on the screen.
             event.touchY.takeUnless { it.isNaN() } ?: 0f,
+            // The system moves the gesture on in its frames, so this is the refresh of the frame.
+            AnimationUtils.currentAnimationTimeMillis(),
         )
     }
 
@@ -108,13 +111,17 @@ internal class BackHost(private val activity: Activity) {
         private const val MOVED = 1
         private const val CANCELLED = 2
 
-        /** Reports a step of the gesture. `y` is in the window's physical pixels. */
+        /**
+         * Reports a step of the gesture at `millis` of the animation clock. `y` is in the window's
+         * physical pixels.
+         */
         @JvmStatic
         private external fun nativeBackGesture(
             step: Int,
             right: Boolean,
             progress: Float,
             y: Float,
+            millis: Long,
         )
     }
 }

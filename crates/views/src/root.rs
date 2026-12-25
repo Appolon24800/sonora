@@ -1,4 +1,6 @@
 mod back;
+mod follow;
+mod summon;
 mod turn;
 
 use gpui::{AnyView, Context, Entity, MouseButton, NavigationDirection, Render, Task};

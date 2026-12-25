@@ -107,6 +107,7 @@ class SonoraActivity : Activity() {
 
     override fun onStop() {
         nativeLifecycle(1)
+        SplashHost.skipOnReturn(this)
         super.onStop()
     }
 
@@ -223,7 +224,13 @@ class SonoraActivity : Activity() {
     private fun forwardIntent(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
-            OPEN_PLAYER -> nativeOpenPlayer()
+            OPEN_PLAYER -> {
+                val track = intent.sourceBounds
+                nativeOpenPlayer(
+                    (track?.width() ?: 0) / resources.displayMetrics.widthPixels.toFloat(),
+                    MediaWidget.shape(this, track),
+                )
+            }
             else -> ShareHost.receive(this, intent) { nativeOpenUrl(it) }
         }
     }
@@ -293,7 +300,11 @@ class SonoraActivity : Activity() {
 
     private external fun nativeOpenUrl(url: String)
 
-    private external fun nativeOpenPlayer()
+    /**
+     * `width` is the share of the screen the tapped widget takes, and `shape` its height over its
+     * width, or 0 when the cover has nothing to come out of.
+     */
+    private external fun nativeOpenPlayer(width: Float, shape: Float)
 
     private external fun nativeBack()
 
@@ -356,6 +367,12 @@ internal object ActivityBridge {
     private var hideGestures = false
     private val rehide = Runnable { applyBars() }
 
+    /** By now the bar has gone. One that is still there takes its room again. */
+    private val barLeft = Runnable {
+        InsetsHost.barLeaves = false
+        current?.get()?.window?.decorView?.requestApplyInsets()
+    }
+
     private fun applyBars() {
         val window = current?.get()?.window ?: return
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -385,7 +402,11 @@ internal object ActivityBridge {
             if (hideGestures == hidden) return@post
             hideGestures = hidden
             mainThread.removeCallbacks(rehide)
+            mainThread.removeCallbacks(barLeft)
+            InsetsHost.barLeaves = hidden
+            if (hidden) mainThread.postDelayed(barLeft, 3000)
             applyBars()
+            current?.get()?.window?.decorView?.requestApplyInsets()
         }
     }
 

@@ -91,9 +91,10 @@ fn system_back(back: android_host::Back, cx: &mut App) {
             },
             y: gpui::px(y / scale),
         },
-        Back::Moved { progress, y } => views::BackGesture::Moved {
+        Back::Moved { progress, y, time } => views::BackGesture::Moved {
             progress,
             y: gpui::px(y / scale),
+            time,
         },
         Back::Cancelled => views::BackGesture::Cancelled,
         Back::Invoked => {
@@ -306,16 +307,7 @@ fn start(
             backs.send(back).ok();
         });
         cx.spawn(async move |cx| {
-            while let Some(mut back) = backs_rx.recv().await {
-                // A frame shows only where the finger is by then.
-                while let android_host::Back::Moved { .. } = back
-                    && let Ok(next) = backs_rx.try_recv()
-                {
-                    if !matches!(next, android_host::Back::Moved { .. }) {
-                        cx.update(|cx| system_back(back, cx));
-                    }
-                    back = next;
-                }
+            while let Some(back) = backs_rx.recv().await {
                 cx.update(|cx| system_back(back, cx));
             }
         })
@@ -609,12 +601,12 @@ fn open_android_window(cx: &mut App) {
     android_host::apply_appearance();
     cx.spawn(async move |cx| {
         opening.await;
-        let (asked, mut asks) = unbounded_channel::<()>();
-        android_host::on_open_player(move || {
-            asked.send(()).ok();
+        let (asked, mut asks) = unbounded_channel::<Option<host::TappedWidget>>();
+        android_host::on_open_player(move |widget| {
+            asked.send(widget).ok();
         });
-        while asks.recv().await.is_some() {
-            cx.update(|cx| router::navigate(Destination::Fullscreen, cx));
+        while let Some(widget) = asks.recv().await {
+            cx.update(|cx| Root::summon_player(widget, cx));
         }
     })
     .detach();

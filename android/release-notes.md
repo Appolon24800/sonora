@@ -1,4 +1,4 @@
-Sonora 0.55.1, Android build 29. This stable ARM64 release fixes two bugs.
+Sonora 0.55.1, Android build 35. This stable ARM64 release polishes the player with the phone on its side.
 
-- Going back while a dialog is open closes the dialog. On the sign-in screen it left the app.
-- After a tap on the artist in the mini player, the next tap elsewhere no longer opens the player.
+- The tab buttons stand along the right edge, clear of the lyrics and the queue.
+- Long titles take several lines and are no longer cut after a few words.

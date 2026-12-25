@@ -1,8 +1,10 @@
 package app.sonora.host
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.drawable.Animatable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -59,6 +61,16 @@ internal object SplashHost {
     /** Lets Android's splash screen go, now that the app has built its first page. */
     fun release() {
         built = true
+    }
+
+    /**
+     * Android covers an app that comes back from a tap on the widget with an empty splash screen,
+     * and uncovers it in a growing circle. This takes that away as soon as the app has drawn. Call
+     * it as `activity` stops, so that a start keeps the moving logo and the way it leaves.
+     */
+    fun skipOnReturn(activity: Activity) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        activity.splashScreen.setOnExitAnimationListener { it.remove() }
     }
 
     /** Calls `shown` once `surface` has a frame. */

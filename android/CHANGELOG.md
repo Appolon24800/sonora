@@ -26,10 +26,16 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- On its side, the player keeps a large cover beside the controls, lyrics or queue.
+- The back gesture keeps up with the finger, over pages and over the player.
+- The widget's cover grows into the player's as a tap on it opens the player.
+- Tapping the widget goes straight to the player, without showing the last page first.
+- The player of a phone held sideways no longer leaves room for the hidden gesture bar.
 - Back closes an open dialog on Android, the sign-in ones included.
 - Turning the phone sideways opens the player while a song is loaded, and turning it back closes it.
 - The gesture bar hides while the Android full-screen player is open.
 - A phone held sideways shows the computer layout, its player and its menus.
+- Swiping Quick picks on Android stops on one page of five songs.
 - Home opens with the albums you played lately and new releases.
 - The Sonora logo moves while the app opens, in place of a black screen.
 - The Android app is based on Sonora 0.55.1.

@@ -1,4 +1,6 @@
 mod dismiss;
+mod sideways;
+mod unfold;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -12,7 +14,8 @@ use gpui::{
     MouseUpEvent, Pixels, Point, Render, ScrollEvent, SharedString, SpringConfig, SpringState,
     Stateful, StyleRefinement, Task, TextRun, TextShadow,
 };
-use gpui::{Div, Window, anchored, canvas, div, phi, px, rems};
+use gpui::{Div, Window, anchored, canvas, div, phi, px, rems, size};
+use host::TappedWidget;
 use i18n::t;
 use input::{
     ToggleFullscreen, ToggleLyrics, ToggleQueue, ToggleWindowFullscreen, WORKSPACE_CONTEXT,
@@ -27,6 +30,8 @@ use ui::{
     secondary_overlay, snapped,
 };
 
+use self::sideways::Halves;
+use self::unfold::Unfold;
 use crate::chrome::{
     Aside, BarParts, COVER_GAP, Chrome, Footing, PerchMoved, PlayerBar, SessionsButton,
     TitleBarOptions, Volume, jam, members,
@@ -70,12 +75,6 @@ const PAGE_SIDE: f32 = 2.;
 const ROW_GAP: f32 = 2.;
 const DOCK: f32 = 1.15;
 const DOCK_FULL: f32 = 1.7;
-/// What a phone on its side reserves for the controls, just what they take, and how much of its
-/// height the cover may have. A window that low has nothing to spare around either.
-const DOCK_SIDEWAYS: f32 = 1.;
-const COVER_TALL_SIDEWAYS: f32 = 0.6;
-/// The room over the cover on a phone on its side, in rems, which a title bar gives elsewhere.
-const SIDEWAYS_HEAD: f32 = 1.;
 const SINK: f32 = 24.;
 /// The name the seek bar with the transport is seen under, so it slides to where a panel
 /// moves it.
@@ -83,6 +82,12 @@ const DECK_FLIGHT: &str = "fullscreen-deck";
 /// The name the bar's cover is seen under below `Room::Wide`, so a panel coming or going flies
 /// the big cover into it and back out of it.
 const STRIP_FLIGHT: &str = "fullscreen-strip-cover";
+/// The name the cover of the home screen widget is seen under as a tap on it opens the player.
+const WIDGET_FLIGHT: &str = "widget-cover";
+/// Puts the cover where it is told to be in the very next frame.
+const WIDGET_PACE: SpringConfig = ui::spring(0.004, 0.);
+/// The flight name of no cover at all, for a player whose own starts in its place.
+const NO_FLIGHT: &str = "no-cover";
 /// The space between the pill and the leave button in the corner, and between the transport and
 /// the volume where the volume follows it.
 const CORNER_GAP: f32 = 8.;
@@ -175,6 +180,10 @@ pub struct FullscreenView {
     /// Whether the player is the shell on show. While it fades out over the workspace its cover
     /// flies back into the player bar.
     on_show: bool,
+    /// The name of what the cover flies in from as the player opens.
+    origin: &'static str,
+    /// The cover's way out of the home screen widget, while it is on it.
+    unfold: Option<Unfold>,
     /// Where a back gesture drew the player as it was let go, which its cover flies from.
     lens: Option<Lens>,
     /// The player's own top left corner, which a fading panel is placed against.
@@ -348,6 +357,8 @@ impl FullscreenView {
             root_bounds: Rc::new(Cell::new(Bounds::default())),
             cover_zoom: Rc::default(),
             on_show: false,
+            origin: COVER_FLIGHT,
+            unfold: None,
             lens: None,
             root_origin: Rc::default(),
             panel_bounds: Rc::new(Cell::new(Bounds::default())),
@@ -375,6 +386,8 @@ impl FullscreenView {
     /// hides the cursor over the workspace. Either way the view next shows with its controls up.
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.on_show = shown;
+        self.origin = COVER_FLIGHT;
+        self.unfold = None;
         match shown {
             true => {
                 self.lens = None;
@@ -392,6 +405,40 @@ impl FullscreenView {
         }
         self.sync_aside(cx);
         cx.notify();
+    }
+
+    /// Has the cover of a player just shown in place of a page nobody saw come out of the home
+    /// screen `widget`, or start in its place without one.
+    pub(crate) fn summon(&mut self, widget: Option<TappedWidget>, cx: &App) {
+        self.origin = NO_FLIGHT;
+        self.unfold = widget.filter(|_| !cx.reduce_motion()).map(Unfold::new);
+    }
+
+    /// Notes where the cover coming out of a widget is this frame, for its flight to go there.
+    /// Answers whether it is still on its way to its place, `side` wide.
+    fn unfold(&mut self, side: Pixels, window: &mut Window, cx: &mut App) -> bool {
+        let Some(unfold) = self.unfold else {
+            return false;
+        };
+        let home = self.cover_bounds.get();
+        let home = match home.size.width > Pixels::ZERO {
+            true => Bounds::centered_at(home.center(), size(side, side)),
+            // The first frame has not laid the cover out yet, and the widget still hides it.
+            false => Bounds::new(Point::default(), size(side, side)),
+        };
+        match unfold.cover(home, window.viewport_size(), window.frame_time()) {
+            Some(cover) => {
+                Flight::sight(WIDGET_FLIGHT, cover, cx);
+                window.request_animation_frame();
+                true
+            }
+            None => {
+                self.unfold = None;
+                // The corners read the last report, which must not take this for a flight's start.
+                self.cover_zoom.set(Zoom::default());
+                false
+            }
+        }
     }
 
     /// Takes where a back gesture let the player go, as it is about to close.
@@ -705,9 +752,15 @@ impl FullscreenView {
         raster_side: Pixels,
         presented_side: Pixels,
         narrow: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let radius = self.cover_radius(narrow, cx);
+    ) -> impl IntoElement + use<> {
+        let unfolding = self.unfold(presented_side, window, cx);
+        let radius = match unfolding {
+            // The window cuts the corners off for as long as they are out of place.
+            true => cx.theme().radius * 2.,
+            false => self.cover_radius(narrow, cx),
+        };
         let pad = px(COVER_LAYER_PAD);
         let inset = (layout_side - raster_side) / 2. - pad;
         let (album, small, local_id, named) = match self.playback.read(cx).shown_track(cx) {
@@ -817,13 +870,21 @@ impl FullscreenView {
         // Below `Room::Wide` the cover that a closing panel brings back grows out of the one the
         // bar along the bottom held, and a panel opening shrinks it back in there.
         Flight::new("fullscreen-cover", cover)
-            .transfer_spring(Springs::ARTWORK_FLIGHT)
+            .transfer_spring(match unfolding {
+                true => WIDGET_PACE,
+                false => Springs::ARTWORK_FLIGHT,
+            })
             .lands_from(match narrow && self.switch.is_some() {
                 true => STRIP_FLIGHT,
-                false => COVER_FLIGHT,
+                false if unfolding => WIDGET_FLIGHT,
+                false => self.origin,
             })
             // Once the player closes, its cover flies back down onto the player bar's.
-            .heads_to((!self.on_show).then_some(COVER_FLIGHT))
+            .heads_to(match (self.on_show, unfolding) {
+                (false, _) => Some(COVER_FLIGHT),
+                (true, true) => Some(WIDGET_FLIGHT),
+                (true, false) => None,
+            })
             .leaves_through(self.lens)
             .reports(self.cover_zoom.clone())
             .follows(self.switch.is_some())
@@ -863,6 +924,12 @@ impl FullscreenView {
         // is a blur layer of its own, so they wait out the player opening or closing, while the
         // meta is still fading and every frame already carries the most layers.
         let shadowed = shared::effects() && ShellSwap::global(cx).phase == Phase::Settled;
+        // Beside the cover of a phone on its side there is height to spare and little width.
+        let wraps = ui::touch::touch_layout();
+        let (step, lines) = match wraps {
+            true => sideways::fitted(&title),
+            false => (Text::Title, 1),
+        };
         let shadow = TEXT_SHADOW.map(|blur| {
             TextShadow::new(theme.background.opacity(TEXT_SHADOW_STRENGTH)).blur(px(blur))
         });
@@ -932,9 +999,12 @@ impl FullscreenView {
                                 false => this.role(Role::Label).aria_value(title.clone()),
                             })
                             .min_w_0()
-                            .whitespace_nowrap()
+                            .map(|this| match wraps {
+                                true => sideways::wrapped(this, lines),
+                                false => this.whitespace_nowrap(),
+                            })
                             .text_ellipsis()
-                            .text_size(theme.text(Text::Title))
+                            .text_size(theme.text(step))
                             .font_weight(FontWeight::SEMIBOLD)
                             .when_some(page, |this, page| {
                                 this.cursor_pointer()
@@ -953,7 +1023,10 @@ impl FullscreenView {
                                 }),
                             )
                             .when(shadowed, |this| this.text_shadow(shadow))
-                            .child(ui::ClippedText::new("text", title))
+                            .map(|this| match wraps {
+                                true => this.child(title),
+                                false => this.child(ui::ClippedText::new("text", title)),
+                            })
                             .relative()
                             .child(secondary_overlay(cx.listener(
                                 move |this, event: &MouseDownEvent, window, cx| {
@@ -1403,7 +1476,7 @@ impl FullscreenView {
             })
     }
 
-    fn pill(&self, touch: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn pill(&self, touch: bool, upright: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = *cx.theme();
         let frosted = ambient::shown(cx);
         let lyrics = self.settings.read(cx).lyrics_enabled();
@@ -1426,7 +1499,10 @@ impl FullscreenView {
                     button.min_hit_size(theme.metrics.touch_target)
                 })
                 .icon(icon)
-                .tooltip_above(hint)
+                .map(|button| match upright {
+                    true => button.tooltip_trailing(hint),
+                    false => button.tooltip_above(hint),
+                })
                 .selected(showing)
                 .rounded(theme.radius)
                 .tint(match showing {
@@ -1443,6 +1519,7 @@ impl FullscreenView {
             .child(
                 TabBar::new("fullscreen-pill-bar")
                     .name(t!("fullscreen-panels"))
+                    .when(upright, TabBar::upright)
                     .when(frosted, TabBar::blurred)
                     .rounded(theme.radius + gap)
                     .items(
@@ -1585,7 +1662,7 @@ impl FullscreenView {
                         .relative()
                         .top(px(SINK) * hide)
                         .opacity(1. - hide)
-                        .child(self.pill(false, cx)),
+                        .child(self.pill(false, false, cx)),
                 )
             })
             .child(self.corner_leave(idle, window, cx))
@@ -1648,7 +1725,7 @@ impl FullscreenView {
                     .opacity(1. - hide)
                     // The panel scrolls on under the pill, but a click on it stays with the pill.
                     .block_mouse_except_scroll()
-                    .child(self.pill(PlayerBar::touch_controls(window), cx)),
+                    .child(self.pill(PlayerBar::touch_controls(window), false, cx)),
             )
     }
 
@@ -1722,6 +1799,13 @@ impl Shell for FullscreenView {
                 PlayerBar::strip_height(window, cx) + px(PILL_LIFT) + Self::pill_height(window, cx),
             );
         }
+        let rem = window.rem_size();
+        // A phone on its side has nothing under whatever stands beside the cover.
+        if ui::touch::touch_layout() {
+            let halves = Halves::of(window);
+            return Footing::open(rem * sideways::HEAD)
+                .across(viewport - halves.right - halves.beside, halves.beside);
+        }
         if self.panel.is_none() {
             // The dock's band runs well above the controls in it, so the toasts stand on the
             // controls as measured once they have drawn.
@@ -1732,7 +1816,6 @@ impl Shell for FullscreenView {
             };
             return Footing::open(Self::deck_foot(window, cx) + dock);
         }
-        let rem = window.rem_size();
         let column = (viewport - rem * (PAGE_SIDE * 2. + ROW_GAP)) / 2.;
         let corner = snapped(metrics.player_bar, window) - PlayerBar::fullscreen_drop(window, cx);
         Footing::open(corner).across(viewport - rem * PAGE_SIDE - column, column)
@@ -1748,18 +1831,11 @@ impl Render for FullscreenView {
         let viewport = Chrome::viewport(window);
         let room = Chrome::window_room(window);
         let narrow = !room.fits(Room::Wide);
-        let split = !narrow && self.panel.is_some();
         let edges = window.insets().effective();
         let sideways = !narrow && ui::touch::touch_layout();
-        // A cutout takes room at one side only. The player keeps as much clear at the other, so
-        // the cover and the controls stand in the middle of the screen.
-        let margin = edges.left.max(edges.right);
-        let across = match sideways {
-            true => viewport.width + edges.left + edges.right - margin * 2.,
-            false => viewport.width,
-        };
+        let split = !narrow && !sideways && self.panel.is_some();
         let head = match sideways {
-            true => window.rem_size() * SIDEWAYS_HEAD,
+            true => window.rem_size() * sideways::HEAD,
             false => Pixels::ZERO,
         };
         self.watch(window, cx);
@@ -1787,10 +1863,7 @@ impl Render for FullscreenView {
         let (tall, wide, ceiling, tall_rest, wide_rest, ceiling_rest) = match room.fits(Room::Wide)
         {
             true => (
-                match sideways {
-                    true => COVER_TALL_SIDEWAYS,
-                    false => COVER_TALL,
-                },
+                COVER_TALL,
                 COVER_WIDE,
                 px(COVER_MAX),
                 COVER_TALL_REST,
@@ -1820,7 +1893,11 @@ impl Render for FullscreenView {
         };
         // The controls fill the split column, so beside no panel they stop at the column's width
         // too and a panel coming or going never stretches them while they fly.
-        let column = (across - rem * (PAGE_SIDE * 2. + ROW_GAP)) / 2.;
+        let halves = Halves::of(window);
+        let column = match sideways {
+            true => halves.beside,
+            false => (viewport.width - rem * (PAGE_SIDE * 2. + ROW_GAP)) / 2.,
+        };
         let deck = px(SEEK_MAX).min(column).max(Pixels::ZERO);
         // The page ends as much nearer the window's bottom edge as the corner sits lower, so
         // the transport along the bottom stays level with the corner. Below `Room::Wide` it ends
@@ -1828,6 +1905,7 @@ impl Render for FullscreenView {
         // cover is on show.
         let pill = Self::pill_height(window, cx);
         let foot = match (narrow, self.panel.is_some()) {
+            _ if sideways => head,
             (false, _) => Self::deck_foot(window, cx),
             (true, true) => PlayerBar::strip_height(window, cx),
             (true, false) => PlayerBar::strip_height(window, cx) + pill + px(PILL_LIFT * 2.),
@@ -1840,7 +1918,6 @@ impl Render for FullscreenView {
         // it is hidden, which is the whole difference between the awake and the resting fit.
         let dock = match (narrow, split) {
             (true, _) => Pixels::ZERO,
-            (false, _) if sideways => theme.metrics.player_bar * DOCK_SIDEWAYS,
             (false, true) => theme.metrics.player_bar * DOCK,
             (false, false) => theme.metrics.player_bar * DOCK_FULL,
         };
@@ -1851,17 +1928,24 @@ impl Render for FullscreenView {
                 .min(ceiling)
                 .max(px(COVER_MIN))
         };
-        let near = fit(tall, wide, stack + dock, ceiling);
+        let near = match sideways {
+            true => halves.cover,
+            false => fit(tall, wide, stack + dock, ceiling),
+        };
         // The resting cover is the raster, scaled down while the controls are up, so the layer
         // the compositor scales is that much wider than the cover on screen and reaches well
         // past it on every side. A layer is clipped to the window before it is scaled, so one
         // that overhangs the top edge loses a strip off the cover itself, which is the whole
         // reason the resting size can never reach further up than the room above the cover.
-        let slack = (viewport.height - stack - dock - near).max(Pixels::ZERO);
+        let slack = match sideways {
+            // A pull moves the cover down to the screen's edge at most.
+            true => viewport.height - near,
+            false => (viewport.height - stack - dock - near).max(Pixels::ZERO),
+        };
         let above = Self::crown(window, cx) + slack / 2. - px(COVER_LAYER_PAD);
         // Below `Room::Wide` the bar keeps its footprint while the controls sleep, so the cover
         // has nothing to grow into.
-        let far = match narrow {
+        let far = match narrow || sideways {
             true => near,
             false => fit(tall_rest, wide_rest, stack, ceiling_rest)
                 .min(near + above * 2.)
@@ -1873,11 +1957,11 @@ impl Render for FullscreenView {
         // animate only the fixed large raster surface in the compositor.
         let side = snapped(near, window);
         let raster_side = snapped(far, window);
-        let staged = self.panel.is_none() || split;
+        let staged = self.panel.is_none() || !narrow;
         // The column settles by half of what the dock gives up and the meta by half of what the
         // cover grows, both straight along `hide` to a rest that sits on the device grid.
         let settle = |rest: Pixels| snapped(rest, window) * hide;
-        let shift = match staged && !narrow {
+        let shift = match staged && !narrow && !sideways {
             true => settle(self.dock_natural.get() / 2.),
             false => Pixels::ZERO,
         };
@@ -1911,9 +1995,14 @@ impl Render for FullscreenView {
         let visualizer_presence = self.visualizer.presence();
         let bottom = |bounds: Bounds<Pixels>| bounds.origin.y + bounds.size.height;
         // The peaks stop an inset short of the artist line, so the glow never reaches the text.
-        let visualizer_max =
-            (bottom(self.root_bounds.get()) - bottom(self.meta_bounds.get()) - theme.metrics.inset)
-                .max(px(VISUALIZER_MIN));
+        // A phone on its side has that line beside the cover, and on one tab only.
+        let visualizer_max = match sideways {
+            true => px(VISUALIZER_MIN),
+            false => (bottom(self.root_bounds.get())
+                - bottom(self.meta_bounds.get())
+                - theme.metrics.inset)
+                .max(px(VISUALIZER_MIN)),
+        };
         let root_bounds = self.root_bounds.clone();
         // The visualizer and its veil sit flush with the window's bottom corners.
         #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "android"))]
@@ -2019,7 +2108,7 @@ impl Render for FullscreenView {
         // The panel's scrollbar runs down its right edge, which the corner's leave button
         // stands over from `Room::Wide` up, so the bar stops at the corner's top. A closed panel
         // keeps the clearance while it fades out where it stood.
-        let clearance = match narrow || (self.panel.is_none() && leaving.is_none()) {
+        let clearance = match narrow || sideways || (self.panel.is_none() && leaving.is_none()) {
             true => Pixels::ZERO,
             false => {
                 let corner = self.root_origin.get().y + self.root_bounds.get().size.height - ground
@@ -2067,14 +2156,14 @@ impl Render for FullscreenView {
                     false => rem * 1.25,
                 };
                 let (left, right) = match sideways {
-                    true => (margin, margin),
-                    false => (edges.left, edges.right),
+                    true => (halves.left, halves.right),
+                    false => (page + edges.left, page + edges.right),
                 };
                 // A touch layout has no title bar over the player, so the cutout's room at the
                 // top is the player's own to keep clear.
                 this.when(ui::touch::touch_layout(), |this| this.pt(edges.top + head))
-                    .pl(page + left)
-                    .pr(page + right)
+                    .pl(left)
+                    .pr(right)
             })
             .pb(foot + ground)
             .on_click(|event: &ClickEvent, window, cx| {
@@ -2153,7 +2242,7 @@ impl Render for FullscreenView {
                 |this| this.child(self.dismiss_zone(narrow, foot + ground, cx)),
             )
             .child({
-                let column = staged.then(|| {
+                let column = (staged && !sideways).then(|| {
                     div()
                         .flex()
                         .flex_col()
@@ -2166,7 +2255,7 @@ impl Render for FullscreenView {
                         // A split column carries the pill in its dock, and its cover
                         // holds still while the panel beside it enters.
                         .when(!split, |this| this.entering(switching))
-                        .child(self.artwork(side, raster_side, presented_side, narrow, cx))
+                        .child(self.artwork(side, raster_side, presented_side, narrow, window, cx))
                         // The title and artist travel with the cover when a panel
                         // comes or goes. Below `Room::Wide` the bar along the bottom carries
                         // them, and an empty line under the cover only marks where the
@@ -2206,6 +2295,26 @@ impl Render for FullscreenView {
                         })
                         .into_any_element()
                 });
+                let column = match sideways {
+                    true => Some(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .top(pull)
+                            .child(self.artwork(
+                                side,
+                                raster_side,
+                                presented_side,
+                                narrow,
+                                window,
+                                cx,
+                            ))
+                            .into_any_element(),
+                    ),
+                    false => column,
+                };
+                let controls = (sideways && self.panel.is_none())
+                    .then(|| self.controls_beside(hide, switching, deck, window, cx));
                 let panel = self.panel.is_some().then(|| {
                     div()
                         .id("fullscreen-panel")
@@ -2260,7 +2369,7 @@ impl Render for FullscreenView {
                 // Children paint in order, so the reversed row lists the panel first and still
                 // stands the column on the left.
                 match over {
-                    false => row.children(column).children(panel),
+                    false => row.children(column).children(controls).children(panel),
                     true => row
                         .flex_row_reverse()
                         .children(panel)
@@ -2302,7 +2411,7 @@ impl Render for FullscreenView {
                     // After the bar, so the cover it flies down onto has been seen this frame.
                     .when(self.landing, |this| this.children(self.landing(cx))),
                 false => this
-                    .when(!split, |this| {
+                    .when(!split && !sideways, |this| {
                         this.child(self.dock(
                             theme.metrics.player_bar * DOCK_FULL,
                             hide,
@@ -2312,8 +2421,9 @@ impl Render for FullscreenView {
                             cx,
                         ))
                     })
-                    .when(idle < 1. || hide < 1., |this| {
-                        this.child(self.corner(hide, idle, window, cx))
+                    .when(idle < 1. || hide < 1., |this| match sideways {
+                        true => this.children(self.lane(hide, idle, window, cx)),
+                        false => this.child(self.corner(hide, idle, window, cx)),
                     }),
             })
             .when(!self.awake && self.on_show, |this| {

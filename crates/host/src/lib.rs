@@ -1,6 +1,8 @@
 //! What only the operating system can do, behind one small seam. This crate knows neither GPUI
 //! nor JNI. A desktop build runs on the defaults here, and Android installs its services at start.
 
+mod widget;
+
 use std::fmt;
 use std::fs::File;
 use std::ops::Range;
@@ -9,6 +11,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures::channel::oneshot;
+
+pub use widget::TappedWidget;
 
 static SERVICES: OnceLock<Services> = OnceLock::new();
 static TOP_CUTOUT: Mutex<Option<Range<i32>>> = Mutex::new(None);

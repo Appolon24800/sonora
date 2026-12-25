@@ -77,6 +77,12 @@ The sizes and curves in [peel.rs](../../crates/views/src/shared/peel.rs) are the
 Android documents. From Android 15 the window works out the progress from the touches
 its views get, so the Activity hands them to Android once a gesture has begun.
 
+Android reports the finger once a refresh, close to the moment a frame begins.
+[follow.rs](../../crates/views/src/root/follow.rs) works out where the finger is in each
+frame, so the page moves by even steps. The page being left is drawn once and only moved
+after that, and so are the player and the workspace under it for as long as no view in
+them renders (`Picture` in `peel.rs`, `LayerFilter::still` in gpui).
+
 ## Music folders
 
 "Choose folder" opens the system's folder picker through
