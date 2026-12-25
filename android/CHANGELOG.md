@@ -85,6 +85,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Fixed
 
+- Music reaches a headset you connect while it is paused.
 - Music plays again when Android drops the sound output during a pause.
 - Titles and album facts stay whole while a phone header folds.
 - Home's Quick picks no longer load forever in guest mode.

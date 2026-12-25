@@ -476,6 +476,9 @@ struct Device {
 
     /// Which outputs play on the stream, and whether it still runs for none of them.
     activity: Mutex<Activity>,
+
+    /// What `offered` said as the stream opened.
+    offered: Vec<String>,
 }
 
 /// A stream on an output device: rodio's handle on a cpal stream, or on Windows Sonora's own
@@ -656,6 +659,8 @@ impl Device {
             (selection.wanted_rate(), selection.buffer)
         };
         let (name, _) = cpal_describe(&device);
+        // read before the stream opens, so an output that comes meanwhile counts as new
+        let offered = offered();
         let failed = Arc::new(AtomicBool::new(false));
         if exclusive {
             let (stream, info) = open_exclusive(&id, wanted, chosen, &failed)?;
@@ -665,6 +670,7 @@ impl Device {
                 stream,
                 true,
                 false,
+                offered,
             ));
         }
         let default = device
@@ -698,6 +704,7 @@ impl Device {
             Stream::Shared(stream),
             false,
             spatial,
+            offered,
         ))
     }
 
@@ -708,6 +715,7 @@ impl Device {
         stream: Stream,
         exclusive: bool,
         spatial: bool,
+        offered: Vec<String>,
     ) -> Self {
         let sink = read_sink(&info.id);
         Self {
@@ -720,19 +728,21 @@ impl Device {
             exclusive,
             spatial,
             activity: Mutex::default(),
+            offered,
         }
     }
 
     /// Counts one more output playing and starts the stream if it had paused. A paused stream
     /// whose device is no longer the one to play on is retired instead, so its outputs reopen, and
     /// so is one that will not start. Android drops a stream whose output changed while it was
-    /// paused, and only the start says so.
+    /// paused, and only the start says so. It can also start one on the output it paused on, with
+    /// a headset connected since and hearing nothing, so a change of outputs reopens it as well.
     fn wake(&self) {
         let paused = {
             let activity = self.activity();
             activity.playing == 0 && activity.resting.is_none()
         };
-        if paused && self.outdated() {
+        if paused && (self.outdated() || self.offered != offered()) {
             log::info!("output: {} changed while paused, reopening", self.info.id);
             self.retire();
         }
@@ -1941,6 +1951,18 @@ fn route_of(id: cpal::DeviceId) -> Option<Route> {
 #[cfg(not(target_os = "linux"))]
 fn route_of(id: cpal::DeviceId) -> Option<Route> {
     Some(Route::Device(id.id().to_owned()))
+}
+
+/// The outputs Android offers right now, by id. It gives a headset a new one each time it
+/// connects. Every other system answers nothing, since the device to play on tells there.
+fn offered() -> Vec<String> {
+    if !cfg!(target_os = "android") {
+        return Vec::new();
+    }
+    let Ok(devices) = host().output_devices() else {
+        return Vec::new();
+    };
+    devices.filter_map(|device| cpal_ident(&device)).collect()
 }
 
 /// The device saved as `id`, looked up on `host`, or on Linux on the ALSA host for a sound card's
