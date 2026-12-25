@@ -2,6 +2,7 @@ use crate::metrics::snapped;
 use crate::palette::{CoverPalette, of_image};
 use crate::skeleton::Skeleton;
 use crate::theme::{ActiveTheme as _, legible};
+use crate::touch::touch_layout;
 use fast_image_resize::images::CroppedImage;
 use fast_image_resize::{FilterType, ResizeAlg, ResizeError, ResizeOptions, Resizer};
 use futures::AsyncReadExt as _;
@@ -70,6 +71,9 @@ const MAX_PENDING: usize = 8;
 /// How many of the `MAX_PENDING` loads a prefetched cover may take, so a cover on screen always
 /// finds a free one.
 const PREFETCH_PENDING: usize = MAX_PENDING / 2;
+/// How many times those a phone takes. A mobile network answers late rather than slowly, so the
+/// covers of a fling have to be asked for together, and a refused cover asks only on a redraw.
+const PHONE_PENDING: usize = 2;
 /// How far past each edge of a scrolled region rows are laid out unseen so their covers load
 /// before they scroll in, as a share of the region's length.
 pub const PREFETCH_REACH: f32 = 0.5;
@@ -994,6 +998,9 @@ impl ArtworkCache {
         let room = match PREFETCHING.get() {
             true => PREFETCH_PENDING,
             false => MAX_PENDING,
+        } * match touch_layout() {
+            true => PHONE_PENDING,
+            false => 1,
         };
         if !self.pending.contains_key(&key) && self.pending.len() >= room {
             self.reap_pending(window, cx);
