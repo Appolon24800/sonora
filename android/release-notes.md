@@ -1,4 +1,5 @@
-Sonora 0.55.1, Android build 35. This stable ARM64 release polishes the player with the phone on its side.
+Sonora 0.55.1, Android build 36. This stable ARM64 release fixes playback that stopped for good, and opens Home on fresh content.
 
-- The tab buttons stand along the right edge, clear of the lyrics and the queue.
-- Long titles take several lines and are no longer cut after a few words.
+- Music plays again when Android drops the sound output during a pause.
+- Home opens on today's shelves instead of the ones from your last visit.
+- Covers load faster while you scroll.
