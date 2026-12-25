@@ -904,7 +904,13 @@ impl FullscreenView {
         cx.notify();
     }
 
-    fn meta(&self, hide: f32, lift: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
+    fn meta(
+        &self,
+        hide: f32,
+        lift: Pixels,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let theme = *cx.theme();
         let frosted = ambient::shown(cx);
         let shown = self.playback.read(cx).shown_track(cx);
@@ -924,11 +930,11 @@ impl FullscreenView {
         // is a blur layer of its own, so they wait out the player opening or closing, while the
         // meta is still fading and every frame already carries the most layers.
         let shadowed = shared::effects() && ShellSwap::global(cx).phase == Phase::Settled;
-        // Beside the cover of a phone on its side there is height to spare and little width.
+        // Under the cover of a phone on its side there is little width.
         let wraps = ui::touch::touch_layout();
-        let (step, lines) = match wraps {
-            true => sideways::fitted(&title),
-            false => (Text::Title, 1),
+        let step = match wraps {
+            true => sideways::fitted(&title, window, cx),
+            false => Text::Title,
         };
         let shadow = TEXT_SHADOW.map(|blur| {
             TextShadow::new(theme.background.opacity(TEXT_SHADOW_STRENGTH)).blur(px(blur))
@@ -1000,7 +1006,7 @@ impl FullscreenView {
                             })
                             .min_w_0()
                             .map(|this| match wraps {
-                                true => sideways::wrapped(this, lines),
+                                true => sideways::wrapped(this),
                                 false => this.whitespace_nowrap(),
                             })
                             .text_ellipsis()
@@ -1802,9 +1808,9 @@ impl Shell for FullscreenView {
         let rem = window.rem_size();
         // A phone on its side has nothing under whatever stands beside the cover.
         if ui::touch::touch_layout() {
-            let halves = Halves::of(window);
+            let halves = Halves::of(window, cx);
             return Footing::open(rem * sideways::HEAD)
-                .across(viewport - halves.right - halves.beside, halves.beside);
+                .across(viewport - halves.right - halves.half, halves.half);
         }
         if self.panel.is_none() {
             // The dock's band runs well above the controls in it, so the toasts stand on the
@@ -1893,9 +1899,9 @@ impl Render for FullscreenView {
         };
         // The controls fill the split column, so beside no panel they stop at the column's width
         // too and a panel coming or going never stretches them while they fly.
-        let halves = Halves::of(window);
+        let halves = Halves::of(window, cx);
         let column = match sideways {
-            true => halves.beside,
+            true => halves.half,
             false => (viewport.width - rem * (PAGE_SIDE * 2. + ROW_GAP)) / 2.,
         };
         let deck = px(SEEK_MAX).min(column).max(Pixels::ZERO);
@@ -1938,8 +1944,8 @@ impl Render for FullscreenView {
         // that overhangs the top edge loses a strip off the cover itself, which is the whole
         // reason the resting size can never reach further up than the room above the cover.
         let slack = match sideways {
-            // A pull moves the cover down to the screen's edge at most.
-            true => viewport.height - near,
+            // A pull moves the column down to the screen's edge at most.
+            true => (viewport.height - near - sideways::caption(window, cx)).max(Pixels::ZERO),
             false => (viewport.height - stack - dock - near).max(Pixels::ZERO),
         };
         let above = Self::crown(window, cx) + slack / 2. - px(COVER_LAYER_PAD);
@@ -1995,7 +2001,7 @@ impl Render for FullscreenView {
         let visualizer_presence = self.visualizer.presence();
         let bottom = |bounds: Bounds<Pixels>| bounds.origin.y + bounds.size.height;
         // The peaks stop an inset short of the artist line, so the glow never reaches the text.
-        // A phone on its side has that line beside the cover, and on one tab only.
+        // A phone on its side has that line close to the bottom edge.
         let visualizer_max = match sideways {
             true => px(VISUALIZER_MIN),
             false => (bottom(self.root_bounds.get())
@@ -2262,7 +2268,7 @@ impl Render for FullscreenView {
                         // visualizer stops.
                         .map(|this| match narrow {
                             false => this.child(lifted(
-                                Flight::new("fullscreen-meta", self.meta(hide, lift, cx))
+                                Flight::new("fullscreen-meta", self.meta(hide, lift, window, cx))
                                     .unscaled()
                                     .follows(self.switch.is_some()),
                                 // The column's own layer would clip the line while it
@@ -2296,21 +2302,15 @@ impl Render for FullscreenView {
                         .into_any_element()
                 });
                 let column = match sideways {
-                    true => Some(
-                        div()
-                            .relative()
-                            .flex_none()
-                            .top(pull)
-                            .child(self.artwork(
-                                side,
-                                raster_side,
-                                presented_side,
-                                narrow,
-                                window,
-                                cx,
-                            ))
-                            .into_any_element(),
-                    ),
+                    true => {
+                        let artwork = self
+                            .artwork(side, raster_side, presented_side, narrow, window, cx)
+                            .into_any_element();
+                        Some(
+                            self.cover_beside(artwork, hide, pull, window, cx)
+                                .into_any_element(),
+                        )
+                    }
                     false => column,
                 };
                 let controls = (sideways && self.panel.is_none())
