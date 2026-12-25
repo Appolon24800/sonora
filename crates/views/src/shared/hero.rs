@@ -16,7 +16,7 @@ use ui::{
 };
 
 use crate::chrome::Chrome;
-use crate::shared::tracks::{TrackSource, TrackTable as _};
+use crate::shared::tracks::{TrackSource, TrackTable as _, track_playback};
 
 pub(crate) use fit::Across;
 use fit::Places;
@@ -411,11 +411,12 @@ impl RenderOnce for HeroPlayButton {
             let playback = self.playback.read(cx);
             match self.listing.whence(cx) {
                 Some(origin) => playback.playing_from(&origin, cx),
-                None => playback
-                    .track()
-                    .and_then(|track| track.id.as_ref())
-                    .filter(|current| self.listing.holds(current, cx))
-                    .and_then(|_| playback.control()),
+                None => {
+                    let (current, control) = track_playback(playback, cx);
+                    current
+                        .filter(|current| self.listing.holds(current, cx))
+                        .and(control)
+                }
             }
         };
         let [play, pause] = Self::labels();

@@ -424,7 +424,7 @@ fn top_swipe_listener(
                 let (consume, refresh) = state.update(cx, |state, cx| {
                     state.step(
                         event.touch_phase,
-                        event.delta.pixel_delta(px(1.)),
+                        event.delta.pixel_delta(px(1.), Default::default()),
                         crate::scrolled(&scroll),
                         event.position.y <= hitbox.bounds.top() + gutter,
                         cx,

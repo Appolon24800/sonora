@@ -1259,7 +1259,7 @@ impl PlayerBar {
     /// song towards the next one or the previous one, and up it opens the player. The drag
     /// chooses once it has left the slop, so it never turns from one into the other.
     fn swipe(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(1.));
+        let delta = event.delta.pixel_delta(px(1.), Default::default());
         let now = Instant::now();
         // A swipe only exists from the moment the finger lands to the moment it lifts. What the
         // page's momentum sends after that belongs to no swipe.

@@ -565,7 +565,7 @@ impl Element for Peeled {
             scale: Some(lens.scale),
             translate: Some(lens.shift),
             clip_corners: true,
-            faded: Some(1. - self.pose.shown),
+            opacity: Some(self.pose.shown),
             // The last frame is the same picture for as long as the gesture lasts, so it is drawn
             // once and only moved.
             still: match &self.page {

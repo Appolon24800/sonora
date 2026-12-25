@@ -732,7 +732,13 @@ impl Render for Workspace {
                                                     // A swipe from the edge can open the drawer even over a rail.
                                                     let capture = sidebar.read(cx).dragging()
                                                         || (event.position.x <= page.left() + edge
-                                                            && event.delta.pixel_delta(px(1.)).x
+                                                            && event
+                                                                .delta
+                                                                .pixel_delta(
+                                                                    px(1.),
+                                                                    Default::default(),
+                                                                )
+                                                                .x
                                                                 > Pixels::ZERO);
                                                     if capture != (phase == DispatchPhase::Capture)
                                                     {

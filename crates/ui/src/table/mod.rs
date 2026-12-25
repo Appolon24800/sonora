@@ -3658,21 +3658,21 @@ mod tests {
     ) -> (
         Entity<TableState<Rows>>,
         ScrollHandle,
-        &mut VisualTestContext,
+        VisualTestContext,
         Pixels,
         Pixels,
     ) {
         cx.update(|cx| cx.set_global(Theme::dark()));
         let scroll = ScrollHandle::new();
         let followed = scroll.clone();
-        let (view, cx) = cx.add_window_view(move |_, cx| {
+        let (view, mut cx) = cx.add_window_view(move |_, cx| {
             let bar = cx.new(|_| Scrollbar::new(followed));
             let mut table =
                 TableState::new(TableDelegate::new(Rows, px(800.), cx), cx).follow(&bar, cx);
             table.set_viewport(seen_from(px(0.)));
             table
         });
-        let (row, head) = view.update_in(cx, |table, window, cx| {
+        let (row, head) = view.update_in(&mut cx, |table, window, cx| {
             let metrics = cx.theme().metrics;
             (
                 snapped(table.delegate.row_height(metrics), window),
@@ -3742,7 +3742,7 @@ mod tests {
 
     #[gpui::test]
     async fn a_cleared_search_scrolls_down_to_a_hidden_selection(cx: &mut TestAppContext) {
-        let (view, scroll, cx, row, head) = table(cx);
+        let (view, scroll, ref mut cx, row, head) = table(cx);
         let hero = px(200.);
         view.update(cx, |table, _| {
             table.set_viewport(Viewport {
@@ -3751,7 +3751,7 @@ mod tests {
             })
         });
         search_pick_clear(&view, 999, cx);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
 
         let shown = -scroll.offset().y - hero;
         let top = head + row * 999.;
@@ -3766,11 +3766,11 @@ mod tests {
 
     #[gpui::test]
     async fn a_cleared_search_scrolls_up_once(cx: &mut TestAppContext) {
-        let (view, scroll, cx, row, _) = table(cx);
+        let (view, scroll, ref mut cx, row, _) = table(cx);
         scroll.set_offset(point(px(0.), -row * 20.));
         view.update(cx, |table, _| table.set_viewport(seen_from(row * 20.)));
         search_pick_clear(&view, 1, cx);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(scroll.offset().y, -row);
 
         scroll.set_offset(point(px(0.), px(0.)));
@@ -3778,21 +3778,21 @@ mod tests {
             table.set_viewport(seen_from(px(0.)));
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(scroll.offset().y, px(0.));
     }
 
     #[gpui::test]
     async fn a_cleared_search_leaves_a_visible_selection_alone(cx: &mut TestAppContext) {
-        let (view, scroll, cx, _, _) = table(cx);
+        let (view, scroll, ref mut cx, _, _) = table(cx);
         search_pick_clear(&view, 1, cx);
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
         assert_eq!(scroll.offset().y, px(0.));
     }
 
     #[gpui::test]
     async fn a_pick_after_the_clear_moves_the_reveal(cx: &mut TestAppContext) {
-        let (view, scroll, cx, row, head) = table(cx);
+        let (view, scroll, ref mut cx, row, head) = table(cx);
         view.update(cx, |table, cx| {
             table.delegate.set_query("odd", cx);
             table.delegate.pick(999, false, false);
@@ -3800,7 +3800,7 @@ mod tests {
             table.delegate.pick(500, false, false);
             cx.notify();
         });
-        cx.run_until_parked();
+        cx.run_until_parked_with_frame();
 
         let shown = -scroll.offset().y;
         let top = head + row * 500.;
@@ -3843,7 +3843,7 @@ mod tests {
         cx.update(|cx| cx.set_global(Theme::dark()));
         let dropped = Rc::new(RefCell::new(None));
         let kept = dropped.clone();
-        let (probe, cx) = cx.add_window_view(move |_, cx| DropProbe {
+        let (probe, ref mut cx) = cx.add_window_view(move |_, cx| DropProbe {
             table: cx.new(|cx| {
                 let mut table = TableState::new(TableDelegate::new(Rows, px(800.), cx), cx);
                 table.set_viewport(seen_from(px(0.)));
@@ -3905,7 +3905,7 @@ mod tests {
     #[gpui::test]
     async fn a_selection_dropped_between_rows_asks_to_move_all_of_it(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_global(Theme::dark()));
-        let (view, cx) = cx.add_window_view(|_, cx| {
+        let (view, ref mut cx) = cx.add_window_view(|_, cx| {
             let mut table = TableState::new(TableDelegate::new(Rows, px(800.), cx), cx);
             table.set_viewport(seen_from(px(0.)));
             table
@@ -3955,7 +3955,7 @@ mod tests {
     #[gpui::test]
     async fn a_selection_apart_moves_at_a_gap_between_its_rows(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_global(Theme::dark()));
-        let (view, cx) = cx.add_window_view(|_, cx| {
+        let (view, ref mut cx) = cx.add_window_view(|_, cx| {
             let mut table = TableState::new(TableDelegate::new(Rows, px(800.), cx), cx);
             table.set_viewport(seen_from(px(0.)));
             table
@@ -4007,7 +4007,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         cx.update(|cx| cx.set_global(Theme::dark()));
-        let (view, cx) = cx.add_window_view(|_, cx| {
+        let (view, ref mut cx) = cx.add_window_view(|_, cx| {
             let mut table = TableState::new(TableDelegate::new(Rows, px(800.), cx), cx);
             table.set_viewport(seen_from(px(0.)));
             table

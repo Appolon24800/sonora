@@ -65,7 +65,7 @@ impl Turn {
         pages: usize,
         cx: &mut Context<Self>,
     ) {
-        let delta = event.delta.pixel_delta(px(1.));
+        let delta = event.delta.pixel_delta(px(1.), Default::default());
         if event.source == ScrollSource::Pointer {
             if delta.x != Pixels::ZERO {
                 self.loose = true;

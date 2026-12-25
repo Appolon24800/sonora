@@ -19,8 +19,8 @@ use gpui::{Window, div, px};
 use music::{ItemId, Shape, Track};
 use router::{Destination, Navigation, NavigationEvent, navigate, open_settings};
 use state::{
-    Addition, AppSettings, Leaving, Library, Origin, PinSort, Pins, Playback, Session, Shelf, Slot,
-    Sonora, Variant,
+    Addition, AppSettings, Leaving, Library, PinOrigin as _, PinSort, Pins, Playback, Session,
+    Shelf, Slot, Sonora, Variant,
 };
 
 use crate::chrome::panels;
@@ -304,7 +304,7 @@ impl SidebarLeft {
         if !self.cramped {
             return false;
         }
-        let delta = event.delta.pixel_delta(px(1.));
+        let delta = event.delta.pixel_delta(px(1.), Default::default());
         let now = Instant::now();
         let open = self.is_open();
         let breadth = (self.breadth() / px(1.)).max(1.);
@@ -978,7 +978,7 @@ impl SidebarLeft {
         };
 
         // a folder has no origin, so its row only opens
-        let origin = Origin::of_pin(&pin);
+        let origin = pin.plays();
         let (tuned, playing) = match (&station, &origin) {
             (Some(track), _) => track_status(track, &self.playback, cx),
             (None, Some(origin)) => (false, self.playback.read(cx).engaged(origin, cx)),
