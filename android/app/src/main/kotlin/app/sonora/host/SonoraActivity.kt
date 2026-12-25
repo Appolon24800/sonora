@@ -356,6 +356,12 @@ internal object ActivityBridge {
     private var hideGestures = false
     private val rehide = Runnable { applyBars() }
 
+    /** By now the bar has gone. One that is still there takes its room again. */
+    private val barLeft = Runnable {
+        InsetsHost.barLeaves = false
+        current?.get()?.window?.decorView?.requestApplyInsets()
+    }
+
     private fun applyBars() {
         val window = current?.get()?.window ?: return
         val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -385,7 +391,11 @@ internal object ActivityBridge {
             if (hideGestures == hidden) return@post
             hideGestures = hidden
             mainThread.removeCallbacks(rehide)
+            mainThread.removeCallbacks(barLeft)
+            InsetsHost.barLeaves = hidden
+            if (hidden) mainThread.postDelayed(barLeft, 3000)
             applyBars()
+            current?.get()?.window?.decorView?.requestApplyInsets()
         }
     }
 

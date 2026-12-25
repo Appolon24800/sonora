@@ -1,5 +1,6 @@
 package app.sonora.host
 
+import android.content.res.Configuration
 import android.view.RoundedCorner
 import android.view.SurfaceView
 import android.view.ViewOutlineProvider
@@ -14,6 +15,9 @@ import androidx.core.view.WindowInsetsCompat
 internal object InsetsHost {
     // Keep the content still during the system bar animation.
     var reserveStatus = false
+
+    /** Whether the gesture bar was just told to hide. It takes a moment to go. */
+    var barLeaves = false
 
     /** Whether the system is driven by gestures, so its bar holds no buttons. */
     var gestures = false
@@ -37,7 +41,7 @@ internal object InsetsHost {
             ActivityBridge.barsChanged(
                 insets.isVisible(WindowInsetsCompat.Type.navigationBars()),
             )
-            if (animations == 0) report(insets, outline)
+            if (animations == 0) report(view, insets, outline)
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.setWindowInsetsAnimationCallback(
@@ -53,14 +57,14 @@ internal object InsetsHost {
                     insets: WindowInsetsCompat,
                     running: MutableList<WindowInsetsAnimationCompat>,
                 ): WindowInsetsCompat {
-                    report(insets, outline)
+                    report(view, insets, outline)
                     return insets
                 }
 
                 override fun onEnd(animation: WindowInsetsAnimationCompat) {
                     animations = (animations - 1).coerceAtLeast(0)
                     if (animations > 0) return
-                    ViewCompat.getRootWindowInsets(view)?.let { report(it, outline) }
+                    ViewCompat.getRootWindowInsets(view)?.let { report(view, it, outline) }
                 }
             },
         )
@@ -68,7 +72,9 @@ internal object InsetsHost {
     }
 
     /** The system bars and cutout on every edge, and the keyboard wherever it covers one. */
-    private fun report(insets: WindowInsetsCompat, outline: RoundedSurfaceOutline?) {
+    private fun report(view: View, insets: WindowInsetsCompat, outline: RoundedSurfaceOutline?) {
+        val sideways =
+            view.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val safe = insets.getInsets(safeTypes)
         val status = WindowInsetsCompat.Type.statusBars()
         val top = if (reserveStatus) {
@@ -77,9 +83,16 @@ internal object InsetsHost {
             // A page without the icons does not move when a swipe brings them up over it.
             insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
         }
-        // The gesture bar keeps its room while the player hides it, so nothing moves.
+        // The gesture bar keeps its room while the player hides it, so nothing moves. A phone on
+        // its side has no height to spare, so there the bar takes room only while it shows, and
+        // gives it up as it starts to hide.
         val bar = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())
-        val bottom = if (gestures) maxOf(safe.bottom, bar.bottom) else safe.bottom
+        val bottom = when {
+            gestures && !sideways -> maxOf(safe.bottom, bar.bottom)
+            gestures && barLeaves ->
+                insets.getInsets(WindowInsetsCompat.Type.displayCutout()).bottom
+            else -> safe.bottom
+        }
         val ime: Insets = insets.getInsets(WindowInsetsCompat.Type.ime())
         // Toolbars stand on either side of the camera. Report it under the status bar too, or a
         // page's toolbar moves once the bar has gone.

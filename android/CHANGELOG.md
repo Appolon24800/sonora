@@ -26,6 +26,7 @@ What the Android app adds or changes on top of upstream. Upstream's own changes 
 
 ## Changed
 
+- The player of a phone held sideways no longer leaves room for the hidden gesture bar.
 - Back closes an open dialog on Android, the sign-in ones included.
 - Turning the phone sideways opens the player while a song is loaded, and turning it back closes it.
 - The gesture bar hides while the Android full-screen player is open.
