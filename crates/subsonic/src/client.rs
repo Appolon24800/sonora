@@ -1779,10 +1779,18 @@ impl MusicApi for SubsonicClient {
     }
 
     async fn home(&self) -> Result<HomeFeed> {
-        let random = self
-            .client
-            .get_random_songs(&self.scoped(RandomSongsOptions::new().size(HOME_SONGS)))
-            .await
+        // `byYear` counts down when `fromYear` is the later year, so the newest releases come
+        // first. 1900 is the floor Subsonic clients use for "every year".
+        let this_year = i32::from(jiff::ZonedDateTime::now().year());
+        let by_year = AlbumListOptions::new().from_year(this_year).to_year(1900);
+        let songs = self.scoped(RandomSongsOptions::new().size(HOME_SONGS));
+        let (random, added, releases, frequent) = tokio::join!(
+            self.client.get_random_songs(&songs),
+            self.album_list(AlbumListType::Newest, AlbumListOptions::new()),
+            self.album_list(AlbumListType::ByYear, by_year),
+            self.album_list(AlbumListType::Frequent, AlbumListOptions::new()),
+        );
+        let random = random
             .map_err(bare)
             .map(|songs| {
                 songs
@@ -1791,22 +1799,6 @@ impl MusicApi for SubsonicClient {
                     .collect::<Vec<_>>()
             })
             .unwrap_or_default();
-
-        let added = self
-            .album_list(AlbumListType::Newest, AlbumListOptions::new())
-            .await;
-        // `byYear` counts down when `fromYear` is the later year, so the newest releases come
-        // first. 1900 is the floor Subsonic clients use for "every year".
-        let this_year = i32::from(jiff::ZonedDateTime::now().year());
-        let releases = self
-            .album_list(
-                AlbumListType::ByYear,
-                AlbumListOptions::new().from_year(this_year).to_year(1900),
-            )
-            .await;
-        let frequent = self
-            .album_list(AlbumListType::Frequent, AlbumListOptions::new())
-            .await;
 
         let mut sections = Vec::new();
         if !added.is_empty() {
