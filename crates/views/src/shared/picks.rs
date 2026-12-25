@@ -1,4 +1,3 @@
-use std::ops::Range;
 use std::rc::Rc;
 
 use gpui::prelude::*;
@@ -11,10 +10,14 @@ use crate::shared::cards::{self, Standing};
 use crate::shared::shelves::{PagedHead, PagingClick};
 use crate::shared::track_card::{ContextHandler, StartHandler, TrackCard};
 
+mod turn;
+
+use turn::Turn;
+
 /// How many rows a column of the deck holds unless the screen asks for another depth.
 const ROWS: usize = 5;
 const MAX_COLUMNS: usize = 3;
-/// The gap between two columns in rems, the `gap_2` they are laid out with.
+/// The gap between two columns in rems, as `gap_2` lays them out, and between two pages.
 const COLUMN_GAP: f32 = 0.5;
 const MIN_COLUMN_WIDTH: Pixels = gpui::px(280.);
 
@@ -309,12 +312,17 @@ impl RenderOnce for Picks {
                     (empty || page + 1 >= shape.pages, on_next),
                 )
             });
-        let columns = match touch && !empty {
-            true => rows.len().div_ceil(depth).max(shape.columns),
-            false => shape.columns,
+        // A finger turns the pages of a phone's deck, so they all stand side by side there.
+        let pages = match touch && !empty {
+            true => shape.pages,
+            false => 1,
         };
-        let scroll = (columns > shape.columns)
-            .then(|| ui::RailScroll::open((gpui::ElementId::from(id), "columns"), window, cx));
+        let scroll = (pages > 1).then(|| {
+            let key = gpui::ElementId::from(id);
+            let rail = ui::RailScroll::open((key.clone(), "columns"), window, cx);
+            let turn = window.use_keyed_state((key, "turn"), cx, |_, _| Turn::default());
+            (rail, turn)
+        });
         div()
             .w_full()
             .flex()
@@ -357,25 +365,25 @@ impl RenderOnce for Picks {
                                 }))
                             },
                             |this| {
-                                let width = self.width / shape.columns as f32;
-                                let wide = width - theme.metrics.inset;
+                                let gap = snapped(window.rem_size() * COLUMN_GAP, window);
                                 let near = match scroll.as_ref() {
-                                    Some(rail) => near(
-                                        rail.handle().offset().x,
-                                        rail.handle().bounds().size.width,
-                                        wide + window.rem_size() * COLUMN_GAP,
-                                        columns,
-                                    ),
-                                    None => 0..columns,
+                                    Some((rail, turn)) => {
+                                        let scroll = rail.handle();
+                                        let pitch = scroll.bounds().size.width + gap;
+                                        let at = turn.update(cx, |turn, cx| {
+                                            turn.place(scroll, pitch, pages, window, cx)
+                                        });
+                                        turn::near(at, pages)
+                                    }
+                                    None => 0..pages,
                                 };
-                                let items = (0..columns).map(|column| {
-                                    let built = match near.contains(&column) {
+                                let column = |column: usize| {
+                                    let built = match near.contains(&(column / shape.columns)) {
                                         true => depth,
                                         false => 0,
                                     };
-                                    column_shell(column, theme.border)
-                                        .when(scroll.is_some(), |column| column.flex_none().w(wide))
-                                        .children((0..built).map(|slot| {
+                                    column_shell(column % shape.columns, theme.border).children(
+                                        (0..built).map(|slot| {
                                             let place = start + column * depth + slot;
 
                                             if place >= rows.len() {
@@ -405,38 +413,49 @@ impl RenderOnce for Picks {
                                             .w_full()
                                             .h(row)
                                             .into_any_element()
-                                        }))
+                                        }),
+                                    )
+                                };
+                                let Some((rail, turn)) = scroll.as_ref() else {
+                                    return this.children((0..shape.columns).map(column));
+                                };
+                                let deck = (0..pages).map(|page| {
+                                    let first = page * shape.columns;
+                                    div()
+                                        .flex_none()
+                                        .w_full()
+                                        .flex()
+                                        .gap_2()
+                                        .children((first..first + shape.columns).map(&column))
                                 });
-                                match scroll.as_ref() {
-                                    Some(rail) => this.child(
-                                        rail.surface(
-                                            div().flex().gap_2().w_full(),
-                                            (gpui::ElementId::from(id), "scroll"),
-                                            Pixels::ZERO,
-                                        )
-                                        .children(items),
-                                    ),
-                                    None => this.children(items),
-                                }
+                                let (scroll, turn) = (rail.handle().clone(), turn.clone());
+                                let laid = scroll.bounds().size.width;
+                                this.on_children_prepainted(move |bounds, window, _| {
+                                    // The pages stand by the width of the frame before, so a deck
+                                    // that is new or has turned with the phone draws once more.
+                                    if bounds.first().is_some_and(|deck| deck.size.width != laid) {
+                                        window.request_animation_frame();
+                                    }
+                                })
+                                .child(
+                                    rail.surface(
+                                        div().flex().gap(gap).w_full(),
+                                        (gpui::ElementId::from(id), "scroll"),
+                                        Pixels::ZERO,
+                                    )
+                                    .on_scroll(move |event, _, cx| {
+                                        let pitch = scroll.bounds().size.width + gap;
+                                        turn.update(cx, |turn, cx| {
+                                            turn.scrolled(event, &scroll, pitch, pages, cx);
+                                        });
+                                    })
+                                    .children(deck),
+                                )
                             },
                         ),
                 )
             })
     }
-}
-
-/// The columns of a deck scrolled sideways that show, and once it is scrolled the one past them on
-/// either side, whose covers load before it comes in. The scroll stands at `offset` and shows
-/// `shown` of the deck, whose columns start `pitch` apart. The others stand empty, since a deck
-/// lists far more rows than a phone shows and a row out of sight to the side cannot replay as the
-/// page scrolls.
-fn near(offset: Pixels, shown: Pixels, pitch: Pixels, columns: usize) -> Range<usize> {
-    let hidden = (-offset).max(Pixels::ZERO);
-    let ahead = usize::from(hidden > Pixels::ZERO);
-    let shown = shown.max(pitch);
-    let first = (hidden / pitch).floor() as usize;
-    let last = ((hidden + shown) / pitch).ceil() as usize;
-    first.saturating_sub(ahead).min(columns)..(last + ahead).min(columns)
 }
 
 /// One column of rows, parted from the column before it by a rule.
@@ -460,17 +479,7 @@ fn skeleton(id: &'static str, place: usize) -> Card {
 mod tests {
     use gpui::px;
 
-    use super::{ROWS, Shape, column_count, near};
-
-    #[test]
-    fn a_deck_scrolled_sideways_builds_the_columns_near_the_view() {
-        let near = |offset: f32, shown: f32| near(px(offset), px(shown), px(300.), 6);
-        assert_eq!(near(0., 340.), 0..2, "at rest, the next column peeks in");
-        assert_eq!(near(0., 0.), 0..1, "before the first layout");
-        assert_eq!(near(-1., 340.), 0..3, "one more loads once it moves");
-        assert_eq!(near(-900., 340.), 2..6);
-        assert_eq!(near(-1500., 340.), 4..6, "at the end");
-    }
+    use super::{ROWS, Shape, column_count};
 
     #[test]
     fn columns_follow_width_and_stop_at_three() {

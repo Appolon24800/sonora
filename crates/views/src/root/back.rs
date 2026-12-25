@@ -10,10 +10,11 @@ use router::{Destination, back, forward};
 use state::{ArtistDetail, Detail, GenreDetails, Profile, SongDetail};
 use ui::{ActiveTheme as _, INPUT_CONTEXT, Scrollbar};
 
+use super::follow::{Finger, Place};
 use super::{Ground, Root, RootView, Screens, parting};
 use crate::chrome::Chrome;
 use crate::screens::settings::WayBack;
-use crate::shared::peel::{BackGesture, Lifted, Peel, Peeled, Pose};
+use crate::shared::peel::{BackGesture, Lifted, Peel, Peeled, Picture, Pose, Uncovered};
 use crate::{ArtistView, DetailView, FolderView, GenreView, SongView, UserView};
 
 /// How many frames a page just turned draws again under the last frame of another. A page that
@@ -59,6 +60,12 @@ enum Preview {
 #[derive(Default)]
 pub(super) struct Backing {
     preview: Option<Preview>,
+    /// The finger the preview follows, until the gesture ends.
+    finger: Option<Finger>,
+    /// Whether the next frame moves the preview after the finger.
+    following: bool,
+    /// The player a gesture moves, and the workspace under it.
+    pictures: [Picture; 2],
     /// Where the root itself is turning to, which it shows without an entrance.
     turning: Option<Destination>,
     /// How many more frames the page on show draws again to settle.
@@ -192,9 +199,12 @@ impl Root {
     pub(crate) fn back_gesture(
         &mut self,
         gesture: BackGesture,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !matches!(gesture, BackGesture::Moved { .. }) {
+            self.backing.finger = None;
+        }
         match gesture {
             BackGesture::Started { edge, y } => {
                 if cx.reduce_motion() {
@@ -223,15 +233,14 @@ impl Root {
                     Answer::Plain | Answer::Leave => None,
                 };
             }
-            BackGesture::Moved { progress, y } => {
-                let height = window.viewport_size().height;
-                match self.backing.preview.as_mut() {
-                    Some(
-                        Preview::Turning(peel) | Preview::Page { peel, .. } | Preview::Player(peel),
-                    ) => peel.follow(progress, y, height),
-                    Some(Preview::Drawer) => self.recede(Some(progress), cx),
-                    None => return,
+            BackGesture::Moved { progress, y, time } => {
+                if self.backing.preview.is_none() {
+                    return;
                 }
+                let finger = self.backing.finger.get_or_insert_default();
+                finger.report(time, Place { progress, y });
+                self.follow_finger(window, cx);
+                return;
             }
             BackGesture::Cancelled => match self.backing.preview.as_mut() {
                 Some(Preview::Turning(_)) => self.backing.preview = None,
@@ -246,9 +255,38 @@ impl Root {
         cx.notify();
     }
 
+    /// Moves the preview to where the finger is in the next frame, and goes on for as long as the
+    /// finger moves.
+    fn follow_finger(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let behind = self.backing.finger.as_ref().is_some_and(Finger::is_behind);
+        if !behind || std::mem::replace(&mut self.backing.following, true) {
+            return;
+        }
+        cx.on_next_frame(window, |this, window, cx| {
+            this.backing.following = false;
+            let finger = this.backing.finger.as_mut();
+            if let Some(place) = finger.and_then(|finger| finger.at(window.frame_time())) {
+                this.follow(place, window, cx);
+                cx.notify();
+                this.follow_finger(window, cx);
+            }
+        });
+    }
+
+    fn follow(&mut self, Place { progress, y }: Place, window: &Window, cx: &mut Context<Self>) {
+        match self.backing.preview.as_mut() {
+            Some(Preview::Turning(peel) | Preview::Page { peel, .. } | Preview::Player(peel)) => {
+                peel.follow(progress, y, window.viewport_size().height);
+            }
+            Some(Preview::Drawer) => self.recede(Some(progress), cx),
+            None => {}
+        }
+    }
+
     /// Lets go of the preview as the user goes back. Answers whether that was all there was to
     /// do, as it is for a page the gesture had turned back already.
     pub(crate) fn commit_back(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        self.backing.finger = None;
         // A flick can end before the page it turns has drawn again.
         if let Some(Preview::Turning(peel)) = &self.backing.preview {
             self.backing.preview = self.turn_back(peel.clone(), cx);
@@ -490,6 +528,7 @@ impl Root {
         cx: &Context<Self>,
     ) -> AnyElement {
         let theme = self.parted.unwrap_or_else(|| *cx.theme());
+        let [moved, under] = &self.backing.pictures;
         let workspace = self
             .shells
             .workspace
@@ -499,22 +538,31 @@ impl Root {
             .size_full()
             .flex()
             .flex_col()
-            .when(ambient, |this| this.child(self.ambient.clone()))
+            .when(ambient, |this| {
+                this.child(
+                    self.ambient
+                        .clone()
+                        .cached(StyleRefinement::default().absolute().inset_0()),
+                )
+            })
             .child(player);
         div()
             .relative()
             .flex_1()
             .min_h_0()
             .w_full()
-            .child(div().absolute().inset_0().child(parting(
-                &theme,
-                Pixels::ZERO,
-                radius,
-                Some(Ground::Page),
-                self.workspace_under(workspace, window, cx),
+            .child(div().absolute().inset_0().child(Uncovered::new(
+                parting(
+                    &theme,
+                    Pixels::ZERO,
+                    radius,
+                    Some(Ground::Page),
+                    self.workspace_under(workspace, window, cx),
+                ),
+                under.clone(),
             )))
             .child(pose.shade(1., cx))
-            .child(Peeled::live(player, pose, window, cx))
+            .child(Peeled::live(player, Some(moved.clone()), pose, window, cx))
             .into_any_element()
     }
 

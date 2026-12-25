@@ -1,4 +1,5 @@
 mod dismiss;
+mod unfold;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -12,7 +13,8 @@ use gpui::{
     MouseUpEvent, Pixels, Point, Render, ScrollEvent, SharedString, SpringConfig, SpringState,
     Stateful, StyleRefinement, Task, TextRun, TextShadow,
 };
-use gpui::{Div, Window, anchored, canvas, div, phi, px, rems};
+use gpui::{Div, Window, anchored, canvas, div, phi, px, rems, size};
+use host::TappedWidget;
 use i18n::t;
 use input::{
     ToggleFullscreen, ToggleLyrics, ToggleQueue, ToggleWindowFullscreen, WORKSPACE_CONTEXT,
@@ -27,6 +29,7 @@ use ui::{
     secondary_overlay, snapped,
 };
 
+use self::unfold::Unfold;
 use crate::chrome::{
     Aside, BarParts, COVER_GAP, Chrome, Footing, PerchMoved, PlayerBar, SessionsButton,
     TitleBarOptions, Volume, jam, members,
@@ -85,9 +88,8 @@ const DECK_FLIGHT: &str = "fullscreen-deck";
 const STRIP_FLIGHT: &str = "fullscreen-strip-cover";
 /// The name the cover of the home screen widget is seen under as a tap on it opens the player.
 const WIDGET_FLIGHT: &str = "widget-cover";
-/// How long the cover stays where the widget has it. A launcher takes about this long from the tap
-/// to show the window it grows out of the widget, and a cover that set off sooner would move unseen.
-const WIDGET_HOLD: Duration = Duration::from_millis(150);
+/// Puts the cover where it is told to be in the very next frame.
+const WIDGET_PACE: SpringConfig = ui::spring(0.004, 0.);
 /// The flight name of no cover at all, for a player whose own starts in its place.
 const NO_FLIGHT: &str = "no-cover";
 /// The space between the pill and the leave button in the corner, and between the transport and
@@ -184,8 +186,8 @@ pub struct FullscreenView {
     on_show: bool,
     /// The name of what the cover flies in from as the player opens.
     origin: &'static str,
-    /// Keeps the cover where the widget has it for `WIDGET_HOLD`, while it is there.
-    held: Option<Task<()>>,
+    /// The cover's way out of the home screen widget, while it is on it.
+    unfold: Option<Unfold>,
     /// Where a back gesture drew the player as it was let go, which its cover flies from.
     lens: Option<Lens>,
     /// The player's own top left corner, which a fading panel is placed against.
@@ -360,7 +362,7 @@ impl FullscreenView {
             cover_zoom: Rc::default(),
             on_show: false,
             origin: COVER_FLIGHT,
-            held: None,
+            unfold: None,
             lens: None,
             root_origin: Rc::default(),
             panel_bounds: Rc::new(Cell::new(Bounds::default())),
@@ -389,7 +391,7 @@ impl FullscreenView {
     pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.on_show = shown;
         self.origin = COVER_FLIGHT;
-        self.held = None;
+        self.unfold = None;
         match shown {
             true => {
                 self.lens = None;
@@ -409,23 +411,38 @@ impl FullscreenView {
         cx.notify();
     }
 
-    /// Has the cover of a player just shown in place of a page nobody saw start where the home
-    /// screen `widget` draws its own, or in its place without one.
-    pub(crate) fn summon(&mut self, widget: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
-        let Some(cover) = widget.filter(|_| !cx.reduce_motion()) else {
-            self.origin = NO_FLIGHT;
-            return;
+    /// Has the cover of a player just shown in place of a page nobody saw come out of the home
+    /// screen `widget`, or start in its place without one.
+    pub(crate) fn summon(&mut self, widget: Option<TappedWidget>, cx: &App) {
+        self.origin = NO_FLIGHT;
+        self.unfold = widget.filter(|_| !cx.reduce_motion()).map(Unfold::new);
+    }
+
+    /// Notes where the cover coming out of a widget is this frame, for its flight to go there.
+    /// Answers whether it is still on its way to its place, `side` wide.
+    fn unfold(&mut self, side: Pixels, window: &mut Window, cx: &mut App) -> bool {
+        let Some(unfold) = self.unfold else {
+            return false;
         };
-        Flight::sight(WIDGET_FLIGHT, cover, cx);
-        self.origin = WIDGET_FLIGHT;
-        self.held = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(WIDGET_HOLD).await;
-            this.update(cx, |this, cx| {
-                this.held = None;
-                cx.notify();
-            })
-            .ok();
-        }));
+        let home = self.cover_bounds.get();
+        let home = match home.size.width > Pixels::ZERO {
+            true => Bounds::centered_at(home.center(), size(side, side)),
+            // The first frame has not laid the cover out yet, and the widget still hides it.
+            false => Bounds::new(Point::default(), size(side, side)),
+        };
+        match unfold.cover(home, window.viewport_size(), window.frame_time()) {
+            Some(cover) => {
+                Flight::sight(WIDGET_FLIGHT, cover, cx);
+                window.request_animation_frame();
+                true
+            }
+            None => {
+                self.unfold = None;
+                // The corners read the last report, which must not take this for a flight's start.
+                self.cover_zoom.set(Zoom::default());
+                false
+            }
+        }
     }
 
     /// Takes where a back gesture let the player go, as it is about to close.
@@ -739,9 +756,15 @@ impl FullscreenView {
         raster_side: Pixels,
         presented_side: Pixels,
         narrow: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let radius = self.cover_radius(narrow, cx);
+    ) -> impl IntoElement + use<> {
+        let unfolding = self.unfold(presented_side, window, cx);
+        let radius = match unfolding {
+            // The window cuts the corners off for as long as they are out of place.
+            true => cx.theme().radius * 2.,
+            false => self.cover_radius(narrow, cx),
+        };
         let pad = px(COVER_LAYER_PAD);
         let inset = (layout_side - raster_side) / 2. - pad;
         let (album, small, local_id, named) = match self.playback.read(cx).shown_track(cx) {
@@ -851,16 +874,20 @@ impl FullscreenView {
         // Below `Room::Wide` the cover that a closing panel brings back grows out of the one the
         // bar along the bottom held, and a panel opening shrinks it back in there.
         Flight::new("fullscreen-cover", cover)
-            .transfer_spring(Springs::ARTWORK_FLIGHT)
+            .transfer_spring(match unfolding {
+                true => WIDGET_PACE,
+                false => Springs::ARTWORK_FLIGHT,
+            })
             .lands_from(match narrow && self.switch.is_some() {
                 true => STRIP_FLIGHT,
+                false if unfolding => WIDGET_FLIGHT,
                 false => self.origin,
             })
             // Once the player closes, its cover flies back down onto the player bar's.
-            .heads_to(match (self.on_show, &self.held) {
+            .heads_to(match (self.on_show, unfolding) {
                 (false, _) => Some(COVER_FLIGHT),
-                (true, Some(_)) => Some(WIDGET_FLIGHT),
-                (true, None) => None,
+                (true, true) => Some(WIDGET_FLIGHT),
+                (true, false) => None,
             })
             .leaves_through(self.lens)
             .reports(self.cover_zoom.clone())
@@ -2204,7 +2231,7 @@ impl Render for FullscreenView {
                         // A split column carries the pill in its dock, and its cover
                         // holds still while the panel beside it enters.
                         .when(!split, |this| this.entering(switching))
-                        .child(self.artwork(side, raster_side, presented_side, narrow, cx))
+                        .child(self.artwork(side, raster_side, presented_side, narrow, window, cx))
                         // The title and artist travel with the cover when a panel
                         // comes or goes. Below `Room::Wide` the bar along the bottom carries
                         // them, and an empty line under the cover only marks where the

@@ -1,15 +1,17 @@
 //! The system's back action and the gesture that leads to it. Kotlin calls these exports on
 //! Android's UI thread.
 
-use std::sync::OnceLock;
+use std::{sync::OnceLock, time::Instant};
 
 use jni::{
     EnvUnowned, JValue,
     errors::Error,
     jni_sig, jni_str,
     objects::{JClass, JObject},
-    sys::{jboolean, jfloat, jint},
+    sys::{jboolean, jfloat, jint, jlong},
 };
+
+use gpui_mobile::android::refresh_instant;
 
 use crate::lifecycle::{BRIDGE, leave};
 
@@ -18,8 +20,12 @@ use crate::lifecycle::{BRIDGE, leave};
 pub enum Back {
     /// A finger came in from the left or `right` edge, `y` physical pixels down the window.
     Started { right: bool, y: f32 },
-    /// The finger is `progress` of the way, from 0 to 1.
-    Moved { progress: f32, y: f32 },
+    /// The finger is `progress` of the way, from 0 to 1, at `time`, a refresh of the display.
+    Moved {
+        progress: f32,
+        y: f32,
+        time: Instant,
+    },
     /// The finger went back to the edge, so nothing happens.
     Cancelled,
     /// The user goes back.
@@ -80,6 +86,7 @@ pub extern "system" fn Java_app_sonora_host_BackHost_nativeBackGesture<'caller>(
     right: jboolean,
     progress: jfloat,
     y: jfloat,
+    millis: jlong,
 ) {
     let step = match step {
         0 => {
@@ -88,7 +95,11 @@ pub extern "system" fn Java_app_sonora_host_BackHost_nativeBackGesture<'caller>(
             crate::input::cancel_touches();
             Back::Started { right, y }
         }
-        1 => Back::Moved { progress, y },
+        1 => Back::Moved {
+            progress,
+            y,
+            time: refresh_instant(millis),
+        },
         2 => Back::Cancelled,
         _ => return,
     };

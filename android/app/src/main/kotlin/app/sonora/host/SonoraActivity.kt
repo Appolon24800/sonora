@@ -107,6 +107,7 @@ class SonoraActivity : Activity() {
 
     override fun onStop() {
         nativeLifecycle(1)
+        SplashHost.skipOnReturn(this)
         super.onStop()
     }
 
@@ -223,7 +224,13 @@ class SonoraActivity : Activity() {
     private fun forwardIntent(intent: Intent?) {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         when (intent.action) {
-            OPEN_PLAYER -> nativeOpenPlayer(MediaWidget.shape(this, intent.sourceBounds))
+            OPEN_PLAYER -> {
+                val track = intent.sourceBounds
+                nativeOpenPlayer(
+                    (track?.width() ?: 0) / resources.displayMetrics.widthPixels.toFloat(),
+                    MediaWidget.shape(this, track),
+                )
+            }
             else -> ShareHost.receive(this, intent) { nativeOpenUrl(it) }
         }
     }
@@ -293,8 +300,11 @@ class SonoraActivity : Activity() {
 
     private external fun nativeOpenUrl(url: String)
 
-    /** `shape` is the height of the widget that was tapped over its width, or 0 without one. */
-    private external fun nativeOpenPlayer(shape: Float)
+    /**
+     * `width` is the share of the screen the tapped widget takes, and `shape` its height over its
+     * width, or 0 when the cover has nothing to come out of.
+     */
+    private external fun nativeOpenPlayer(width: Float, shape: Float)
 
     private external fun nativeBack()
 
