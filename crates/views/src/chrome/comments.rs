@@ -13,7 +13,7 @@ use gpui::prelude::*;
 use gpui::{
     AnyElement, App, Bounds, Context, Corners, Entity, EventEmitter, Focusable as _, FontWeight,
     Hsla, ListAlignment, ListOffset, ListState, Pixels, Render, SharedString, SpringConfig,
-    StyleRefinement, StyledText, Window, canvas, div, list, px, svg,
+    StyleRefinement, StyledText, Task, Window, canvas, div, list, px, svg,
 };
 use i18n::t;
 use music::features::AccountPages;
@@ -105,7 +105,8 @@ pub(crate) struct Comments {
     composed: Rc<Cell<Pixels>>,
     /// The song the comments are of, so a reply in progress goes with the song it answers.
     track: Option<TrackId>,
-    _moment: gpui::Task<()>,
+    /// Keeps the moment at the field's end up with playback while the panel is open.
+    moment: Option<Task<()>>,
 }
 
 /// What the list asks of the panel around it.
@@ -151,6 +152,7 @@ impl Comments {
             } else if gone {
                 this.drop_reply(cx);
             }
+            this.follow_moment(cx);
             cx.notify();
         })
         .detach();
@@ -193,7 +195,7 @@ impl Comments {
         cx.observe(&library, |_, _, cx| cx.notify()).detach();
         let reposts = Sonora::global(cx).reposts.clone();
         cx.observe(&reposts, |_, _, cx| cx.notify()).detach();
-        Self {
+        let mut this = Self {
             list,
             pops,
             field,
@@ -203,15 +205,19 @@ impl Comments {
             foot: None,
             composed: Rc::new(Cell::new(cx.theme().metrics.control)),
             track: thread.read(cx).track().cloned(),
-            // the field says where a comment written now lands, which moves as the song plays
-            _moment: cx.spawn(async move |this, cx| {
-                loop {
-                    cx.background_executor().timer(MOMENT_BEAT).await;
-                    if this.update(cx, |this, cx| this.show_moment(cx)).is_err() {
-                        break;
-                    }
-                }
-            }),
+            moment: None,
+        };
+        this.follow_moment(cx);
+        this
+    }
+
+    /// Follows playback with the moment at the field's end while the panel is open, since where
+    /// a comment written now lands moves as the song plays. A closed panel wakes nothing.
+    fn follow_moment(&mut self, cx: &mut Context<Self>) {
+        let open = Sonora::global(cx).comments.read(cx).wanted();
+        if open != self.moment.is_some() {
+            self.moment = open.then(|| every(MOMENT_BEAT, Self::show_moment, cx));
+            self.show_moment(cx);
         }
     }
 
@@ -1395,6 +1401,22 @@ pub(crate) fn hearted(comment: &Comment, ground: Hsla, cx: &App) -> Option<impl 
     )
 }
 
+/// Runs `step` on the view once every `beat`, for as long as the task is held.
+fn every<T: 'static>(
+    beat: Duration,
+    step: fn(&mut T, &mut Context<T>),
+    cx: &mut Context<T>,
+) -> Task<()> {
+    cx.spawn(async move |this, cx| {
+        loop {
+            cx.background_executor().timer(beat).await;
+            if this.update(cx, step).is_err() {
+                break;
+            }
+        }
+    })
+}
+
 /// What a comment says, without the name a reply opens with when that only names whoever wrote
 /// the comment it sits under.
 fn said(comment: &Comment, answered: Option<&Comment>) -> SharedString {
@@ -1497,22 +1519,18 @@ struct Pops {
     /// were worked out from.
     runs: Vec<usize>,
     ran: (usize, usize),
-    _beat: gpui::Task<()>,
+    /// Looks at what playback passed while the panel is open.
+    beat: Option<Task<()>>,
 }
 
 impl EventEmitter<PopEvent> for Pops {}
 
 impl Pops {
     fn new(cx: &mut Context<Self>) -> Self {
-        let beat = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(BEAT).await;
-                if this.update(cx, |this, cx| this.check(cx)).is_err() {
-                    break;
-                }
-            }
-        });
-        Self {
+        let thread = Sonora::global(cx).comments.clone();
+        cx.observe(&thread, |this: &mut Self, _, cx| this.follow(cx))
+            .detach();
+        let mut this = Self {
             pops: Vec::new(),
             track: None,
             last: Duration::ZERO,
@@ -1525,7 +1543,19 @@ impl Pops {
             landing: None,
             runs: Vec::new(),
             ran: (0, 0),
-            _beat: beat,
+            beat: None,
+        };
+        this.follow(cx);
+        this
+    }
+
+    /// Checks playback on a beat while the panel is open, and once as it opens or closes, so a
+    /// closed panel lets its pops go and wakes nothing.
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        let open = Sonora::global(cx).comments.read(cx).wanted();
+        if open != self.beat.is_some() {
+            self.beat = open.then(|| every(BEAT, Self::check, cx));
+            self.check(cx);
         }
     }
 
