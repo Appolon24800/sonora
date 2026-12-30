@@ -404,6 +404,7 @@ impl Comments {
             self.chosen = None;
         }
         self.follow(cx);
+        cx.notify();
     }
 
     /// Reads the next page of the listing, unless one is on its way or none is left.
