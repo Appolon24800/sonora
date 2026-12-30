@@ -12,28 +12,28 @@ repository = "https://github.com/sonorahq/sonora"
 [workspace.dependencies]
 # The crates every Sonora app shares, all at one revision of the Android fork of sonorahq/sonora-core.
 # Move them together.
-agent = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-apple = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-archive = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-artwork = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-deezer = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-host = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-jellyfin = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-local = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-logic = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-lyrics = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-lyric-sources = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-music = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-plex = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-rooms = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-scrobble = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-soloist = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-soundcloud = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-spotify = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-storage = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-subsonic = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-tidal = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
-youtube = { git = "https://github.com/Appolon24800/sonora-core", rev = "b322497ab14cc91c863177cfb96132bc012e5d11" }
+agent = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+apple = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+archive = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+artwork = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+deezer = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+host = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+jellyfin = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+local = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+logic = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+lyrics = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+lyric-sources = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+music = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+plex = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+rooms = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+scrobble = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+soloist = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+soundcloud = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+spotify = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+storage = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+subsonic = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+tidal = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
+youtube = { git = "https://github.com/Appolon24800/sonora-core", rev = "dcfe33ce4ff3925559ca539098cae0237b365461" }
 
 android_host = { path = "crates/android_host" }
 cli = { path = "crates/cli" }
